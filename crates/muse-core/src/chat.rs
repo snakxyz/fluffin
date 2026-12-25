@@ -117,11 +117,15 @@ pub fn rough_tokens(s: &str) -> usize {
     ascii / 3 + other + 4
 }
 
+/// Eight pictures from a video and a few more.
+const MAX_IMAGES: usize = 12;
+
 /// Drop the oldest turns when a conversation no longer fits, keeping the system prompt
 /// and the newest message. Returns how many messages were left out.
 pub fn trim(msgs: &mut Vec<Msg>, context: u32, reserve: u32) -> usize {
     let budget = (context.saturating_sub(reserve.min(context / 2)).saturating_sub(64)) as usize;
-    let cost = |m: &Msg| rough_tokens(&m.content) + m.images.len() * 800;
+    // The small pictures taken from a video cost far less than a photo.
+    let cost = |m: &Msg| rough_tokens(&m.content) + m.images.iter().map(|i| if i.len() < 160_000 { 300 } else { 800 }).sum::<usize>();
     let start = usize::from(msgs.first().is_some_and(|m| m.role == "system"));
     let mut total: usize = msgs.iter().map(cost).sum();
     let mut cut = 0;
@@ -291,8 +295,8 @@ impl Chats {
             return Err(Error::Invalid("That message is too long.".into()));
         }
         let b64 = |s: &String| s.len() <= 16 << 20 && !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b));
-        if images.len() > 6 || !images.iter().all(b64) {
-            return Err(Error::Invalid("Attach up to 6 images of at most 12 MB each.".into()));
+        if images.len() > MAX_IMAGES || !images.iter().all(b64) {
+            return Err(Error::Invalid(format!("Attach up to {MAX_IMAGES} images of at most 12 MB each.")));
         }
         let c = self.get(conv)?;
         let m = self.insert(conv, "user", content, &images, None, "done")?;

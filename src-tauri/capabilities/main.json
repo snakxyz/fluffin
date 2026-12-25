@@ -38,6 +38,7 @@
     "allow-stop-ollama",
     "allow-plan-llama",
     "allow-install-llama",
+    "allow-setup-engine",
     "allow-cancel-install",
     "allow-local-models",
     "allow-load-model",

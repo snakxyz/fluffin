@@ -4,7 +4,7 @@ mod nvidia;
 #[cfg(not(windows))]
 mod other;
 #[cfg(windows)]
-mod windows;
+pub(crate) mod windows;
 #[cfg(not(windows))]
 use other as platform;
 #[cfg(windows)]

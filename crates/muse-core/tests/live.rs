@@ -186,3 +186,27 @@ async fn journey_download_and_chat() {
     let kept = m.chats.messages(&conv).unwrap().remove(1);
     assert!(kept.content.contains("Paris") || kept.reasoning.is_some_and(|r| r.contains("Paris")), "history survives a restart");
 }
+
+/// What a new user gets: nothing installed, one click, a working engine.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs internet"]
+async fn setup_installs_a_working_engine() {
+    let d = tempfile::tempdir().unwrap();
+    let m = open(d.path());
+    m.scan(Duration::ZERO).await.unwrap();
+    m.setup_engine().await.unwrap();
+    let bin = m.llama.find_binary().unwrap();
+    assert!(bin.starts_with(d.path()), "{bin:?}");
+    println!("installed {bin:?}");
+    // The runtime installer is fetched and its signature checked even where the runtime is present.
+    let vc = muse_core::runtime::install::vc::fetch(&m.net, d.path()).await.unwrap();
+    println!("runtime installer {} bytes, missing here: {}", std::fs::metadata(vc).unwrap().len(), muse_core::runtime::install::vc::missing());
+    if let Ok(p) = std::env::var("MUSE_GGUF") {
+        let i = m.import_model(Path::new(&p)).unwrap();
+        let a = ask(&m, &format!("llamacpp:{}", i.id), "What is the capital of France?", 32).await;
+        assert_eq!(a.status, "done");
+        assert!(a.content.contains("Paris"), "{}", a.content);
+    }
+    m.shutdown();
+}

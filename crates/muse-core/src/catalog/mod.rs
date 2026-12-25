@@ -259,7 +259,14 @@ impl Catalog {
     // ---- feeds -----------------------------------------------------------------
 
     fn feeds(&self) -> Vec<(String, String)> {
-        let mut f: Vec<_> = MAKERS.iter().map(|m| (format!("hf:{m}"), self.hf.feed_url(&[("author", m), ("search", "muse-"), ("filter", "gguf"), ("sort", "downloads"), ("direction", "-1")], 50))).collect();
+        let mut f: Vec<_> = MAKERS.iter().map(|m| {
+            let mut q = vec![("author", *m), ("search", "muse-"), ("sort", "downloads"), ("direction", "-1")];
+            // Everything Meta publishes is listed, also what needs other software. Packagers count for GGUF only.
+            if *m != MAKERS[0] {
+                q.push(("filter", "gguf"));
+            }
+            (format!("hf:{m}"), self.hf.feed_url(&q, 50))
+        }).collect();
         f.push(("ollama:library".into(), self.ollama.library_url()));
         f
     }

@@ -109,6 +109,12 @@ pub fn has_library(id: &str) -> bool {
     sys.join(file).is_file() || id == "rocm" && (sys.join("amdhip64.dll").is_file() || sys.join("amdhip64_7.dll").is_file())
 }
 
+/// Version of the installed Visual C++ runtime, which the official llama.cpp build needs.
+pub fn vc_runtime() -> Option<String> {
+    let k = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(r"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64", KEY_READ).ok()?;
+    k.get_value("Version").ok()
+}
+
 pub fn os() -> Os {
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
     let cur = hklm.open_subkey_with_flags(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", KEY_READ).ok();
@@ -118,7 +124,7 @@ pub fn os() -> Os {
     let n: u32 = build.as_deref().and_then(|b| b.parse().ok()).unwrap_or(0);
     // The registry still says "Windows 10" on Windows 11; the build number is authoritative.
     let name = s("ProductName").map(|p| if n >= 22000 { p.replace("Windows 10", "Windows 11") } else { p });
-    let vc: Option<String> = hklm.open_subkey_with_flags(r"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64", KEY_READ).ok().and_then(|k| k.get_value("Version").ok());
+    let vc = vc_runtime();
     let wv = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
     let webview = hklm
         .open_subkey_with_flags(format!(r"SOFTWARE\WOW6432Node\{wv}"), KEY_READ)

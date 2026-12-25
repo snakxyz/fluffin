@@ -87,10 +87,10 @@ pub async fn plan(net: &Net, h: &HardwareReport, dir: &Path) -> Result<Plan> {
 }
 
 #[derive(Serialize)]
-struct Progress {
-    done: u64,
-    total: u64,
-    step: &'static str,
+pub struct Progress {
+    pub done: u64,
+    pub total: u64,
+    pub step: &'static str,
 }
 
 /// Download, verify, unpack into a fresh folder and only then make it visible.
@@ -154,6 +154,65 @@ async fn fetch_and_unpack(net: &Net, ev: &Events, b: &Build, staging: &Path, can
         std::fs::remove_file(&zip)?;
     }
     Ok(())
+}
+
+/// Microsoft's own installer for the Visual C++ runtime. A Windows computer that never
+/// had a program needing it lacks it, and llama.cpp then cannot start.
+#[cfg(windows)]
+pub mod vc {
+    use super::*;
+    use crate::{hardware::windows::vc_runtime, util::quiet_command};
+    use std::time::Duration;
+
+    const URL: &str = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
+
+    pub fn missing() -> bool {
+        let sys = std::env::var_os("SystemRoot").map(|r| Path::new(&r).join("System32"));
+        vc_runtime().is_none() && !sys.is_some_and(|s| ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"].iter().all(|f| s.join(f).is_file()))
+    }
+
+    /// Download the installer and accept it only with a valid signature from Microsoft.
+    pub async fn fetch(net: &Net, dir: &Path) -> Result<PathBuf> {
+        std::fs::create_dir_all(dir)?;
+        let file = dir.join(format!("vc_redist-{}.exe", crate::util::new_id()));
+        let r = async {
+            std::fs::write(&file, read_capped(net.get_retry(URL).await?, 64 << 20).await?)?;
+            // The path travels as a variable, so nothing in it can be read as a command.
+            let script = "$s = Get-AuthenticodeSignature -LiteralPath $env:MUSE_FILE; $s.Status; $s.SignerCertificate.Subject";
+            let out = quiet_command(powershell()).args(["-NoProfile", "-NonInteractive", "-Command", script]).env("MUSE_FILE", &file).env_remove("PSModulePath").output().await?;
+            let text = String::from_utf8_lossy(&out.stdout).to_string();
+            if signed_by_microsoft(&text) { Ok(()) } else { Err(Error::Invalid(format!("The Visual C++ runtime was not signed by Microsoft, so it was not run ({}).", text.trim()))) }
+        }
+        .await;
+        if r.is_err() {
+            let _ = std::fs::remove_file(&file);
+        }
+        r.map(|()| file)
+    }
+
+    /// Windows itself asks for permission before this changes the system.
+    pub async fn install(net: &Net, dir: &Path) -> Result<()> {
+        let file = fetch(net, dir).await?;
+        let status = tokio::time::timeout(Duration::from_secs(600), quiet_command(&file).args(["/install", "/passive", "/norestart"]).status()).await;
+        let _ = std::fs::remove_file(&file);
+        match status.map_err(|_| Error::Runtime("The Visual C++ runtime installer did not finish.".into()))??.code() {
+            // Done, a newer version is present, or done with a restart due later.
+            Some(0 | 1638 | 3010) => Ok(()),
+            Some(1602 | 1223) => Err(Error::Invalid("The Visual C++ runtime was not installed because permission was refused. llama.cpp needs it to start.".into())),
+            c => Err(Error::Runtime(format!("The Visual C++ runtime could not be installed (code {}).", c.unwrap_or(-1)))),
+        }
+    }
+
+    fn powershell() -> PathBuf {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        Path::new(&root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
+    }
+}
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn signed_by_microsoft(out: &str) -> bool {
+    let mut l = out.lines().map(str::trim).filter(|l| !l.is_empty());
+    l.next() == Some("Valid") && l.next().is_some_and(|s| s.split(", ").any(|p| p == "O=Microsoft Corporation"))
 }
 
 /// Extract regular files only, refusing paths that leave the folder and archives that inflate absurdly.
@@ -237,6 +296,13 @@ mod tests {
         }
         assert!(plan_from_release(&r, &hw(""), Path::new("/x")).is_err());
         assert!(plan_from_release(&json!({"tag_name":"../../x","assets":[]}), &hw(""), Path::new("/x")).is_err());
+    }
+    #[test]
+    fn only_microsofts_signature_counts() {
+        assert!(signed_by_microsoft("Valid\r\nCN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US\r\n"));
+        assert!(!signed_by_microsoft("NotSigned\r\n"));
+        assert!(!signed_by_microsoft("HashMismatch\r\nCN=Microsoft Corporation, O=Microsoft Corporation, C=US\r\n"));
+        assert!(!signed_by_microsoft("Valid\r\nCN=O=Microsoft Corporation Fake, O=Someone, C=US\r\n"));
     }
     #[test]
     fn zip_slip_is_blocked() {

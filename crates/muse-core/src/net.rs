@@ -16,6 +16,8 @@ pub const HOSTS: &[(&str, &str)] = &[
     ("api.github.com", "llama.cpp releases, Muse AI update check"),
     ("github.com", "llama.cpp downloads"),
     ("githubusercontent.com", "GitHub file storage (subdomains)"),
+    ("aka.ms", "Microsoft Visual C++ runtime, only if it is missing"),
+    ("download.visualstudio.microsoft.com", "Microsoft Visual C++ runtime, only if it is missing"),
 ];
 
 pub fn host_allowed(host: &str) -> bool {

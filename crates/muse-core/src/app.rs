@@ -413,6 +413,32 @@ impl Muse {
         *self.install_token.lock() = None;
         r.map(|p| tracing::info!("installed llama.cpp at {}", p.display()))
     }
+    /// Get llama.cpp ready without further questions: choose the build for this hardware, add the
+    /// Microsoft runtime if Windows lacks it, install, and check that the engine starts.
+    pub async fn setup_engine(&self) -> Result<()> {
+        if self.llama.find_binary().is_some() {
+            return Ok(());
+        }
+        if !cfg!(windows) {
+            return Err(Error::Invalid("Automatic setup is only available on Windows. Choose a llama-server program in Settings.".into()));
+        }
+        let step = |step| self.events.emit("runtime:install", &install::Progress { done: 0, total: 0, step });
+        step("plan");
+        let plan = self.plan_llama().await?;
+        let build = plan.builds.iter().find(|b| b.recommended).or(plan.builds.first()).ok_or_else(|| Error::NotFound("No llama.cpp build fits this computer.".into()))?;
+        #[cfg(windows)]
+        if install::vc::missing() {
+            step("runtime");
+            install::vc::install(&self.net, &self.paths.data.join("runtimes")).await?;
+        }
+        self.install_llama(&plan.version, &build.id).await?;
+        step("check");
+        let s = self.llama.status().await;
+        if s.version.is_none() {
+            return Err(Error::Runtime("llama.cpp was installed but does not start. Try another build in Installed > Engines.".into()));
+        }
+        Ok(())
+    }
     pub fn cancel_install(&self) {
         if let Some(t) = &*self.install_token.lock() {
             t.cancel();

@@ -43,6 +43,8 @@ pub struct Settings {
     pub local_only: bool,
     pub save_history: bool,
     // Application
+    /// Install the engine without asking when it is missing.
+    pub auto_setup: bool,
     pub update_repo: String,
     pub onboarded: bool,
 }
@@ -73,6 +75,7 @@ impl Default for Settings {
             custom_servers: vec![],
             local_only: false,
             save_history: true,
+            auto_setup: true,
             update_repo: option_env!("MUSE_UPDATE_REPO").unwrap_or("").into(),
             onboarded: false,
         }
