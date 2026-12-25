@@ -286,7 +286,7 @@ impl Muse {
         } else {
             j.dir = self.model_dir(&self.settings.read(), &e.id).to_string_lossy().into();
             for (f, projector) in v.files.iter().map(|f| (f, false)).chain(d.projector.iter().map(|f| (f, true))) {
-                j.files.push(JobFile { path: f.path.clone(), url: self.catalog.hf.file_url(&e.id, &f.path)?, size: f.size, sha256: f.sha256.clone(), projector, done: false });
+                j.files.push(JobFile { path: f.path.clone(), url: self.catalog.hf.file_url(&e.id, &f.path)?, size: f.size, sha256: f.sha256.clone(), projector, done: false, fetched: false });
             }
         }
         self.downloads.add(j)

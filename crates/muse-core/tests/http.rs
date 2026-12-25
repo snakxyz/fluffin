@@ -277,6 +277,51 @@ async fn pause_restart_resume_and_cancel() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn cancel_reports_files_it_cannot_delete() {
+    let e = env(|w| w.slow = AtomicBool::new(true)).await;
+    let j = start(&e).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    e.m.downloads.pause(&j.id).unwrap();
+    wait(&e.m, &j.id, State::Paused).await;
+    let tmp = e.dir.path().join("models/unsloth/Muse-First-1B-GGUF").join(format!("{VAR}.part"));
+    // A folder with the same name cannot be deleted as a file on any system.
+    std::fs::remove_file(&tmp).unwrap();
+    std::fs::create_dir(&tmp).unwrap();
+    e.m.downloads.cancel(&j.id).unwrap();
+    assert!(e.m.downloads.resume(&j.id).is_err(), "not while its files are being removed");
+    let c = wait(&e.m, &j.id, State::Cancelled).await;
+    assert!(c.error.unwrap().contains(VAR));
+    assert!(e.m.downloads.dismiss(&j.id).is_err(), "stays listed while the file is there");
+    std::fs::remove_dir(&tmp).unwrap();
+    std::fs::write(&tmp, b"left over").unwrap();
+    // The next start tries again.
+    let m2 = open(e.dir.path(), &e.base, e.ev.clone());
+    assert!(!tmp.exists());
+    assert_eq!(m2.downloads.list()[0].error, None);
+    m2.downloads.dismiss(&j.id).unwrap();
+}
+
+/// Windows refuses to delete a file that another program opened without sharing it.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn cancel_waits_for_a_locked_file() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let e = env(|w| w.slow = AtomicBool::new(true)).await;
+    let j = start(&e).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    e.m.downloads.pause(&j.id).unwrap();
+    wait(&e.m, &j.id, State::Paused).await;
+    let tmp = e.dir.path().join("models/unsloth/Muse-First-1B-GGUF").join(format!("{VAR}.part"));
+    let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&tmp).unwrap();
+    e.m.downloads.cancel(&j.id).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(tmp.exists());
+    drop(held);
+    let c = wait(&e.m, &j.id, State::Cancelled).await;
+    assert!(c.error.is_none() && !tmp.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn consent_and_local_only_are_enforced() {
     let e = env(|_| {}).await;
     e.m.scan(Duration::ZERO).await.unwrap();

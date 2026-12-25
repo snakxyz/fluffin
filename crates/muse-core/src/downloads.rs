@@ -44,6 +44,8 @@ pub struct JobFile {
     pub sha256: Option<String>,
     pub projector: bool,
     pub done: bool,
+    /// This download created the finished file, so cancelling may remove it again.
+    pub fetched: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -96,7 +98,14 @@ impl Downloads {
             j.eta_seconds = None;
             j.downloaded = bytes_on_disk(j);
         }
-        Ok(Arc::new(Self { db, net, events, settings, jobs: Mutex::new(jobs), running: Default::default(), rt: tokio::runtime::Handle::current() }))
+        let me = Arc::new(Self { db, net, events, settings, jobs: Mutex::new(jobs), running: Default::default(), rt: tokio::runtime::Handle::current() });
+        // Another program may have held these files when the download was cancelled.
+        for j in me.list().into_iter().filter(|j| j.state == State::Cancelled && j.error.is_some()) {
+            if me.clean(&j).is_empty() {
+                me.edit(&j.id, true, |j| j.error = None);
+            }
+        }
+        Ok(me)
     }
 
     pub fn list(&self) -> Vec<Job> {
@@ -195,19 +204,26 @@ impl Downloads {
         Ok(())
     }
 
-    /// Stop and delete the partial files.
-    pub fn cancel(&self, id: &str) -> Result<()> {
-        match self.state_of(id)? {
-            State::Downloading | State::Verifying => self.stop(id, State::Cancelled),
-            State::Completed | State::Cancelled => return Err(Error::Invalid("This download has already ended.".into())),
-            _ => {
-                if self.running.lock().contains_key(id) {
-                    self.stop(id, State::Cancelled);
-                } else {
-                    self.finish_cancel(id);
-                }
-            }
+    /// Stop and delete what was downloaded. The state changes once the files are gone.
+    pub fn cancel(self: &Arc<Self>, id: &str) -> Result<()> {
+        if self.state_of(id)?.finished() {
+            return Err(Error::Invalid("This download has already ended.".into()));
         }
+        let mut running = self.running.lock();
+        if let Some(r) = running.get_mut(id) {
+            r.1 = State::Cancelled;
+            r.0.cancel();
+            return Ok(());
+        }
+        // Listed as running so that it cannot be resumed while its files are being removed.
+        running.insert(id.into(), (CancellationToken::new(), State::Cancelled));
+        drop(running);
+        let (me, id) = (self.clone(), id.to_string());
+        self.rt.spawn(async move {
+            me.finish_cancel(&id).await;
+            me.running.lock().remove(&id);
+            me.pump();
+        });
         Ok(())
     }
 
@@ -218,32 +234,73 @@ impl Downloads {
         }
     }
 
-    fn finish_cancel(&self, id: &str) {
-        if let Some(j) = self.edit(id, true, |j| {
+    async fn finish_cancel(&self, id: &str) {
+        let Ok(job) = self.job(id) else { return };
+        let mut left = self.clean(&job);
+        // On Windows a virus scanner or indexer can hold a new file for a moment.
+        for ms in [50, 150, 400, 900, 1500] {
+            if left.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            left = self.clean(&job);
+        }
+        if !left.is_empty() {
+            tracing::warn!("download {id}: could not delete {left:?}");
+        }
+        self.edit(id, true, |j| {
             j.state = State::Cancelled;
             j.speed = 0.0;
             j.eta_seconds = None;
+            j.error = left_message(&left);
             j.finished_at = Some(now_iso());
-        }) {
-            for f in &j.files {
-                if let Ok(p) = target(&j, f) {
-                    let _ = std::fs::remove_file(part(&p));
-                }
+        });
+    }
+
+    /// Delete what this download wrote and return the files that could not be deleted.
+    /// Files used by an installed model or by another download are kept.
+    fn clean(&self, j: &Job) -> Vec<PathBuf> {
+        if j.ollama.is_some() || j.dir.is_empty() {
+            return vec![];
+        }
+        let targets = |j: &Job| j.files.iter().filter_map(|f| target(j, f).ok()).collect::<Vec<_>>();
+        let others: Vec<PathBuf> = self.jobs.lock().iter().filter(|o| o.id != j.id && !o.state.finished()).flat_map(targets).collect();
+        let installed = Store(self.db.clone()).list().map(|l| l.into_iter().flat_map(|m| m.files.into_iter().chain(m.projector)).map(PathBuf::from).collect::<Vec<_>>());
+        let mut left = vec![];
+        let mut remove = |p: PathBuf| match std::fs::remove_file(&p) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => left.push(p),
+            _ => {}
+        };
+        for f in &j.files {
+            let Ok(p) = target(j, f) else { continue };
+            if others.contains(&p) {
+                continue;
             }
-            if !j.dir.is_empty() {
-                for d in Path::new(&j.dir).ancestors().take(2) {
-                    if std::fs::remove_dir(d).is_err() {
-                        break;
-                    }
-                }
+            remove(part(&p));
+            if f.fetched && installed.as_ref().is_ok_and(|l| !l.contains(&p)) {
+                remove(p);
             }
         }
+        // Only empty folders can be removed this way.
+        for d in Path::new(&j.dir).ancestors().take(2) {
+            if std::fs::remove_dir(d).is_err() {
+                break;
+            }
+        }
+        left
     }
 
     /// Remove an ended download from the list. Installed files are not touched.
     pub fn dismiss(&self, id: &str) -> Result<()> {
         if !self.state_of(id)?.finished() {
             return Err(Error::Invalid("Cancel this download first.".into()));
+        }
+        // Leftover files stay listed, so they are never forgotten on the disk.
+        let j = self.job(id)?;
+        if j.state == State::Cancelled && j.error.is_some() {
+            if let Some(m) = left_message(&self.clean(&j)) {
+                return Err(Error::Invalid(m));
+            }
         }
         self.jobs.lock().retain(|j| j.id != id);
         self.db.lock().execute("DELETE FROM downloads WHERE id=?1", [id])?;
@@ -291,6 +348,10 @@ impl Downloads {
                 _ => break,
             }
         }
+        // A real error can arrive at the same moment as the click on Cancel. The click wins.
+        if result.is_err() && self.running.lock().get(id).is_some_and(|r| r.1 == State::Cancelled) {
+            return self.finish_cancel(id).await;
+        }
         match result {
             Ok(()) => {
                 let j = self.edit(id, true, |j| {
@@ -307,17 +368,12 @@ impl Downloads {
                 }
             }
             Err(Error::Cancelled) => {
-                let to = self.running.lock().get(id).map(|r| r.1).unwrap_or(State::Paused);
-                if to == State::Cancelled {
-                    self.finish_cancel(id);
-                } else {
-                    self.edit(id, true, |j| {
-                        j.state = State::Paused;
-                        j.downloaded = bytes_on_disk(j);
-                        j.speed = 0.0;
-                        j.eta_seconds = None;
-                    });
-                }
+                self.edit(id, true, |j| {
+                    j.state = State::Paused;
+                    j.downloaded = bytes_on_disk(j);
+                    j.speed = 0.0;
+                    j.eta_seconds = None;
+                });
             }
             Err(e) => {
                 tracing::error!("download {id} failed: {e}");
@@ -351,7 +407,10 @@ impl Downloads {
                 continue;
             }
             let dest = target(&job, f)?;
+            let mut fetched = f.fetched;
             if !(dest.is_file() && self.verify(&dest, f, token).await.is_ok()) {
+                // A file that was here before is replaced, not owned: cancelling must not remove it.
+                fetched = !dest.exists();
                 if let Some(d) = dest.parent() {
                     std::fs::create_dir_all(d)?;
                 }
@@ -371,6 +430,7 @@ impl Downloads {
             }
             self.edit(id, true, |j| {
                 j.files[i].done = true;
+                j.files[i].fetched = fetched;
                 j.state = State::Downloading;
                 j.downloaded = bytes_on_disk(j);
             });
@@ -420,7 +480,9 @@ impl Downloads {
                     if have > f.size {
                         break Err(Error::Invalid(format!("{} is larger than the registry said.", f.path)));
                     }
-                    file.write_all(&b).await.map_err(disk_err)?;
+                    if let Err(e) = file.write_all(&b).await {
+                        break Err(disk_err(e));
+                    }
                     if let Some(speed) = meter.tick(have) {
                         let persist = meter.persist();
                         self.edit(id, persist, |j| {
@@ -432,9 +494,12 @@ impl Downloads {
                 }
             }
         };
-        file.flush().await.map_err(disk_err)?;
-        file.sync_all().await.map_err(disk_err)?;
+        // Waits for pending writes, so the file is closed when this returns.
+        let flushed = file.flush().await;
+        let synced = file.sync_all().await;
+        drop(file);
         r?;
+        flushed.and(synced).map_err(disk_err)?;
         if have != f.size {
             return Err(Error::Network { host, reason: "the connection closed early".into() });
         }
@@ -553,6 +618,11 @@ pub fn check_space(dir: &Path, need: u64) -> Result<()> {
         Some(free) if need + crate::compat::DISK_MARGIN > free => Err(Error::DiskFull { needed: human_bytes(need + crate::compat::DISK_MARGIN), free: human_bytes(free) }),
         _ => Ok(()),
     }
+}
+
+fn left_message(left: &[PathBuf]) -> Option<String> {
+    let names = left.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ");
+    (!left.is_empty()).then(|| format!("Another program is using {names}, so it is still on your drive. Close that program, then remove this entry to try again."))
 }
 
 fn part(p: &Path) -> PathBuf {
