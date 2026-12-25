@@ -6,7 +6,7 @@ import { HardwareReport, ScanProgress } from "../components/Hardware";
 import { MemoryField, regions } from "../components/MemoryField";
 import { Button, Empty, LevelBadge, Modal, Notice, Num, Panel, Roll, Skeleton, cx } from "../components/ui";
 import { api } from "../lib/api";
-import { UNKNOWN, ago, bytes, params, percent, plain, tokens } from "../lib/format";
+import { UNKNOWN, bytes, params, percent, plain, tokens } from "../lib/format";
 import { go, openModel, refreshCatalog, scan, startChat, usableModels, useStore } from "../lib/store";
 import type { Recommendation, Sample } from "../lib/types";
 
@@ -68,17 +68,8 @@ function Picks({ recs, at, onAt }: { recs: Recommendation[]; at: number; onAt: (
   );
 }
 
-function Status({ ok, children, action }: { ok: boolean | null; children: ReactNode; action?: ReactNode }) {
-  return (
-    <li className="flex min-h-11 items-center gap-3 py-1">
-      <span className={cx("size-2 shrink-0 rounded-full", ok == null ? "bg-faint" : ok ? "bg-great" : "bg-limited")} />
-      <span className="flex-1">{children}</span>{action}
-    </li>
-  );
-}
-
 export function Home() {
-  const { hardware: h, scanning, recommendations: recs, local, runtimes, downloads, catalog, settings } = useStore();
+  const { hardware: h, scanning, recommendations: recs, local, runtimes, catalog, settings } = useStore();
   const [report, setReport] = useState(false);
   const [slot, setSlot] = useState<string | null>(null);
   const live = useLatest();
@@ -88,7 +79,6 @@ export function Home() {
   const drive = h && (h.drives.filter((d) => settings.modelsDir.toLowerCase().startsWith(d.mount.toLowerCase())).sort((a, b) => b.mount.length - a.mount.length)[0] ?? h.drives.find((d) => d.recommended));
   const memory = useMemo(() => (h ? regions(h, live) : []), [h, live]);
   const installed = runtimes?.filter((r) => r.installed || r.running) ?? [];
-  const active = downloads.filter((d) => ["downloading", "queued", "verifying"].includes(d.state)).length;
   const rescan = () => { setReport(true); void scan(); };
   const at = Math.max(0, recs?.findIndex((r) => r.slot === slot) ?? 0);
   const shown = recs?.[at]?.card;
@@ -104,8 +94,6 @@ export function Home() {
             <p className="mt-3 text-lg text-muted">Your local AI workspace.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="ghost" onClick={rescan} disabled={scanning}>Run hardware scan</Button>
-            <Button variant="ghost" onClick={() => go("performance")}>View performance</Button>
             <Button onClick={() => go("explore")}>Explore models</Button>
             <Button variant="primary" onClick={() => (models.length ? startChat(null) : go("chat"))}><MessageSquare size={15} />Open chat</Button>
           </div>
@@ -122,11 +110,12 @@ export function Home() {
           : <Picks recs={recs} at={at} onAt={(i) => setSlot(recs[i]!.slot)} />}
       </section>
 
-      <div className="mt-16 grid gap-x-14 gap-y-12 lg:grid-cols-3">
-        <Panel title="This computer" action={h && <Button variant="ghost" onClick={() => setReport(true)}>Full report</Button>}>
+      <div className="mt-16 grid gap-x-14 gap-y-12 lg:grid-cols-2">
+        <Panel title="This computer" action={h && <div className="flex"><Button variant="ghost" onClick={() => go("performance")}>Performance</Button><Button variant="ghost" onClick={() => setReport(true)}>Full report</Button></div>}>
           {h ? <ul className="divide-y divide-line">
             {row("Processor", h.cpu.model ?? UNKNOWN, live?.cpu != null ? <Num value={live.cpu} format={percent} /> : null)}
             {row("Graphics", g?.name ?? "None found", lg?.utilization != null ? <Num value={lg.utilization} format={percent} /> : null)}
+            {row("Engine", installed.length ? installed.map((r) => r.name).join(", ") : runtimes ? "None yet" : "Checking", null)}
             {row("Storage", drive ? `${bytes(drive.free)} free` : UNKNOWN, drive ? `of ${bytes(drive.total)}` : null)}
           </ul> : <Empty title="Not scanned yet" />}
         </Panel>
@@ -138,13 +127,6 @@ export function Home() {
                 <span className="tnum text-faint">{bytes(m.size)}</span>
               </li>))}
             </ul>)}
-        </Panel>
-        <Panel title="Status">
-          <ul className="divide-y divide-line">
-            <Status ok={runtimes ? installed.length > 0 : null} action={runtimes && !installed.length && <Button variant="ghost" onClick={() => go("models")}>Set up</Button>}>{!runtimes ? "Checking engines" : installed.length ? `Engine: ${installed.map((r) => r.name).join(", ")}` : "No engine installed"}</Status>
-            <Status ok={!!h}>{h ? `Hardware scanned ${ago(h.scannedAt)}` : "Hardware not scanned"}</Status>
-            <Status ok={active ? true : null} action={active > 0 && <Button variant="ghost" onClick={() => useStore.setState({ downloadsOpen: true })}>Show</Button>}>{active ? `${active} active ${active === 1 ? "download" : "downloads"}` : "No active downloads"}</Status>
-          </ul>
         </Panel>
       </div>
       <Modal open={report} onClose={() => setReport(false)} title="Hardware report" width="max-w-5xl"><div className="px-7 pb-7">{scanning ? <div className="mx-auto max-w-xl py-6"><ScanProgress /></div> : h ? <HardwareReport h={h} /> : <Empty title="No scan yet" />}</div></Modal>

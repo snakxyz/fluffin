@@ -1,4 +1,4 @@
-import { ChevronDown, RefreshCw } from "lucide-react";
+import { ChevronDown, ExternalLink, RefreshCw } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { FitBar } from "../components/FitBar";
 import { Glide } from "../components/Glide";
@@ -6,7 +6,7 @@ import { BuildRow } from "../components/ModelCard";
 import { Button, Empty, IconButton, LevelBadge, Notice, Skeleton, Title, cx } from "../components/ui";
 import { api, errorText } from "../lib/api";
 import { CATEGORY, ago, bytes, count, params, plain, tokens } from "../lib/format";
-import { openModel, refreshCatalog, useStore } from "../lib/store";
+import { attempt, openModel, refreshCatalog, useStore } from "../lib/store";
 import type { Card, Recommendation } from "../lib/types";
 
 /** One Muse model: what it is, how it fits here, and everyone who packages it. */
@@ -38,6 +38,31 @@ function Family({ rec, builds, about, i }: { rec: Recommendation; builds: Card[]
   );
 }
 
+/** Why an official file cannot run here. Read from what Meta calls it. */
+function why(c: Card): string {
+  const n = c.name.toLowerCase();
+  if (n.includes("assistant")) return "A small helper that makes the full model faster in server software. It cannot chat by itself.";
+  if (n.includes("nvfp4")) return "Packed for NVIDIA Blackwell cards and server software.";
+  if (n.includes("executorch")) return "For phones and small devices, through ExecuTorch.";
+  if (n.includes("int4")) return "A packed form for developers. Choose a GGUF version above to run this model here.";
+  return "The original files, for developers. A version for this app has to be in GGUF form.";
+}
+function Rest({ cards }: { cards: Card[] }) {
+  if (!cards.length) return null;
+  return (
+    <section className="mt-6 border-t border-line pt-7">
+      <h2 className="display text-2xl">Everything else Meta publishes</h2>
+      <p className="mt-3 max-w-prose text-muted">Official Muse files that this app cannot run, and why. None of Meta's downloads makes videos or pictures. Muse can look at pictures and videos you attach in a chat.</p>
+      <ul className="relative -mx-3 mt-5"><Glide />{cards.map((c) => (
+        <li key={c.key} data-glide className="relative grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto] items-center gap-6 px-3 py-3">
+          <div className="min-w-0"><p className="truncate font-medium">{c.name}</p><p className="tnum text-sm text-faint">{[c.params && `${params(c.params)} parameters`, c.gated && "Meta approves each request"].filter(Boolean).join(", ")}</p></div>
+          <p className="text-sm text-muted">{why(c)}</p>
+          <IconButton label={`Open ${c.name} on Hugging Face`} onClick={() => attempt(api.openLink(c.url))}><ExternalLink size={15} /></IconButton>
+        </li>))}</ul>
+    </section>
+  );
+}
+
 export function Explore() {
   const { catalogRev: rev, catalog: cat, recommendations: recs, hardware } = useStore();
   const localOnly = useStore((s) => s.settings.localOnly);
@@ -66,6 +91,7 @@ export function Explore() {
         : <ul className="mt-9">{recs.map((r, i) => <Family key={r.slot} rec={r} i={i} builds={all.filter((c) => c.family === r.card.family && !c.cloud && c.runtimes.length > 0)}
             // Only the Ollama library describes what a model is for; the others describe the files.
             about={all.find((c) => c.family === r.card.family && c.source === "ollama")?.description ?? r.card.description} />)}</ul>}
+      {!!recs?.length && all && <Rest cards={all.filter((c) => c.source === "huggingface" && c.creator === "meta-models" && !c.runtimes.length).sort((a, b) => a.name.localeCompare(b.name))} />}
     </div>
   );
 }

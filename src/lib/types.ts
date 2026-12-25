@@ -67,6 +67,7 @@ export interface Settings {
   customServers: CustomServer[];
   localOnly: boolean;
   saveHistory: boolean;
+  autoSetup: boolean;
   updateRepo: string;
   onboarded: boolean;
 }

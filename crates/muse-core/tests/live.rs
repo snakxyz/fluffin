@@ -118,6 +118,10 @@ async fn registries_real_catalogue() {
     assert!(s.sources.iter().all(|x| x.ok == Some(true) && x.error.is_none()), "{:?}", s.sources);
     assert!((3..60).contains(&s.models), "{}", s.models);
     assert!(m.recommendations().len() >= 3);
+    let all = m.search(&Query { page_size: 60, show_duplicates: true, ..Default::default() }, None).items;
+    let official: Vec<_> = all.iter().filter(|c| c.entry.creator == "meta-models").collect();
+    println!("official: {:?}", official.iter().map(|c| (&c.entry.name, !c.entry.runtimes.is_empty())).collect::<Vec<_>>());
+    assert!(official.len() >= 14, "{}", official.len());
     let q = m.search(&Query { page_size: 8, runnable_only: true, ..Default::default() }, None);
     for c in &q.items {
         println!("{} | {:?} {:?} ctx {:?} {:?} dl {:?} | {:?}", c.entry.id, c.entry.params, c.entry.architecture, c.entry.context_length, c.entry.license, c.entry.downloads, c.pick.as_ref().map(|p| (&p.label, p.size, p.compat.level)));
@@ -185,6 +189,31 @@ async fn journey_download_and_chat() {
     let m = open(&dir);
     let kept = m.chats.messages(&conv).unwrap().remove(1);
     assert!(kept.content.contains("Paris") || kept.reasoning.is_some_and(|r| r.contains("Paris")), "history survives a restart");
+}
+
+/// Pictures taken from a video, in order, reach a model that can see.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MUSE_VISION (a GGUF next to its mmproj) and MUSE_FRAMES (a folder of base64 JPEG files)"]
+async fn llamacpp_sees_a_video() {
+    let d = tempfile::tempdir().unwrap();
+    let m = open(d.path());
+    with_llama(&m);
+    let i = m.import_model(Path::new(&std::env::var("MUSE_VISION").unwrap())).unwrap();
+    let mut files: Vec<_> = std::fs::read_dir(std::env::var("MUSE_FRAMES").unwrap()).unwrap().map(|f| f.unwrap().path()).collect();
+    files.sort();
+    let images: Vec<String> = files.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect();
+    assert_eq!(images.len(), 8);
+    let model = format!("llamacpp:{}", i.id);
+    let c = m.chats.create(Some(model), ChatParams { temperature: Some(0.0), max_tokens: Some(60), context: Some(8192), ..Default::default() }).unwrap();
+    m.send(SendRequest { conversation_id: c.id.clone(), content: "[Video test.webm, 0:04 long: 8 pictures in order]\nWhat colour is the picture?".into(), images }).unwrap();
+    while m.chats.is_active(&c.id) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let r = m.chats.messages(&c.id).unwrap().pop().unwrap();
+    println!("[{}] {:?}\n{:?}", r.status, r.content, r.stats);
+    assert_eq!(r.status, "done");
+    assert!(r.content.to_lowercase().contains("red"), "{}", r.content);
+    m.shutdown();
 }
 
 /// What a new user gets: nothing installed, one click, a working engine.

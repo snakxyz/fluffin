@@ -9,6 +9,7 @@ import { Select } from "../components/Select";
 import { Button, Confirm, IconButton, Notice, cx } from "../components/ui";
 import { api, errorText } from "../lib/api";
 import { ago, ms, plain, time, tokens } from "../lib/format";
+import { clipNote, readVideo, type Clip } from "../lib/video";
 import { attempt, go, modelName, startChat, toast, usableModels, useStore } from "../lib/store";
 import type { ChatParams, Conversation, Message, ModelStateName } from "../lib/types";
 import { engineName } from "./Models";
@@ -111,7 +112,7 @@ const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Mes
   if (m.role === "user")
     return (
       <article aria-label="You" className="sent group flex flex-col items-end">
-        {m.images.length > 0 && <div className="mb-1.5 flex flex-wrap justify-end gap-2">{m.images.map((i, n) => <img key={n} alt={`Attached image ${n + 1}`} src={`data:image/${i.startsWith("iVBOR") ? "png" : i.startsWith("UklG") ? "webp" : "jpeg"};base64,${i}`} className="max-h-48 rounded-lg " />)}</div>}
+        {m.images.length > 0 && <div className="mb-1.5 flex flex-wrap justify-end gap-2">{m.images.map((i, n) => <img key={n} alt={`Attached image ${n + 1}`} src={`data:image/${i.startsWith("iVBOR") ? "png" : i.startsWith("UklG") ? "webp" : "jpeg"};base64,${i}`} style={{ "--i": n } as CSSProperties} className={cx("frame rounded-lg", m.images.length > 4 ? "h-20" : "max-h-48")} />)}</div>}
         {edit != null ? (
           <div className="w-full max-w-[85%]"><textarea autoFocus aria-label="Edit message" className="field w-full resize-y text-base" rows={Math.min(12, edit.split("\n").length + 1)} value={edit} onChange={(e) => setEdit(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setEdit(null)} /><div className="mt-2 flex items-center justify-end gap-2"><span className="flex-1 text-sm text-faint">Later messages are replaced.</span><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" disabled={!edit.trim()} onClick={() => { onEdit(m.id, edit); setEdit(null); }}>Save and resend</Button></div></div>
         ) : m.content && <div className="selectable max-w-[85%] rounded-xl rounded-br-sm bg-raised px-4.5 py-3 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap">{m.content}</div>}
@@ -145,6 +146,7 @@ export function Chat() {
   const [live, setLive] = useState(false);
   const [text, setText] = useState("");
   const [imgs, setImgs] = useState<string[]>([]);
+  const [clip, setClip] = useState<Clip | "reading" | null>(null);
   const [open, setOpen] = useState(false);
   const [rev, setRev] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -164,7 +166,7 @@ export function Chat() {
   // Open the newest conversation when none is chosen.
   useEffect(() => { if (!id) void api.conversations("").then((r) => r[0] && !useStore.getState().conversationId && useStore.setState({ conversationId: r[0].id }), () => {}); }, [id, rev]);
   useEffect(() => {
-    setMsgs([]); setConv(null); setLive(false); setError(null); setImgs([]);
+    setMsgs([]); setConv(null); setLive(false); setError(null); setImgs([]); setClip(null);
     stick.current = true;
     if (!id) return;
     let on = true;
@@ -199,20 +201,20 @@ export function Chat() {
   const resync = async () => { if (id) { const m = await api.messages(id).catch(() => null); if (m && cur.current === id) setMsgs(m); setLive((await api.activeChats().catch((): string[] => [])).includes(id)); } };
   const place = (...add: Message[]) => setMsgs((ms) => { const o = [...ms]; for (const m of add) { const i = o.findIndex((x) => x.id === m.id); if (i < 0) o.push(caught(m)); } return o; });
   const send = async () => {
-    if ((!text.trim() && !imgs.length) || live) return;
+    if ((!text.trim() && !imgs.length && !clip) || live || clip === "reading") return;
     let to = id;
     if (!to) { const c = await attempt(api.createConversation(models[0]?.reference ?? null, { systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null })); if (!c) return; to = c.id; }
-    const [t, i] = [text, imgs];
-    setText(""); setImgs([]); setLive(true); setError(null);
+    const [t, i, v] = [text, imgs, clip];
+    setText(""); setImgs([]); setClip(null); setLive(true); setError(null);
     stick.current = true;
     try {
-      const [u, a] = await api.send(to, t, i);
+      const [u, a] = await api.send(to, v ? `${clipNote(v)}\n${t}`.trim() : t, v ? [...v.frames, ...i] : i);
       if (cur.current === to) place(u, a); else useStore.setState({ conversationId: to });
     } catch (e) {
       setError(errorText(e)); await resync();
       // Give the words back unless the message was already stored.
       const kept = to ? await api.messages(to).catch(() => []) : [];
-      if (kept.at(-1)?.role !== "user") { setText(t); setImgs(i); }
+      if (kept.at(-1)?.role !== "user") { setText(t); setImgs(i); setClip(v); }
     }
     changed();
   };
@@ -227,12 +229,25 @@ export function Chat() {
     try { const a = await api.editMessage(mid, t); setMsgs((ms) => { const n = ms.findIndex((m) => m.id === mid); return [...ms.slice(0, n), { ...ms[n]!, content: t }, caught(a)]; }); } catch (e) { setError(errorText(e)); await resync(); }
   }, [id]);
   const patch = async (p: Parameters<typeof api.updateConversation>[1]) => { if (!conv) return; const c = await attempt(api.updateConversation(conv.id, p)); if (c) setConv(c); };
-  const attach = async (fs: Iterable<File>) => {
-    const ok = [...fs].filter((f) => /^image\/(png|jpeg|webp)$/.test(f.type));
-    if (!ok.length) return void toast("Attach PNG, JPEG or WebP images.", "bad");
+  const attach = async (list: Iterable<File>) => {
+    const fs = [...list]; // the picker empties its list as soon as it is reset
+    const film = fs.find((f) => f.type.startsWith("video/"));
+    if (film) {
+      const at = cur.current;
+      setClip("reading");
+      const c = await attempt(readVideo(film));
+      if (cur.current !== at) return;
+      setClip(c ?? null);
+      // Eight pictures need more room than a short conversation has.
+      const { defaultContext, maxContext } = useStore.getState().settings;
+      if (c && conv && (conv.params.context ?? defaultContext) < 8192 && maxContext >= 8192) { await patch({ params: { ...conv.params, context: 8192 } }); toast("This conversation now has 8,192 tokens of room, so the video fits."); }
+      if (!fs.some((f) => f.type.startsWith("image/"))) return;
+    }
+    const ok = fs.filter((f) => /^image\/(png|jpeg|webp)$/.test(f.type));
+    if (!ok.length) return void toast("Attach PNG, JPEG or WebP images, or a video.", "bad");
     if (ok.some((f) => f.size > 12 * 1024 ** 2)) return void toast("Images can be at most 12 MB each.", "bad");
     const b: string[] | undefined = await attempt(Promise.all(ok.map(toBase64)));
-    if (b) setImgs((x) => [...x, ...b].slice(0, 6));
+    if (b) setImgs((x) => [...x, ...b].slice(0, 4));
   };
   const model = local?.models.find((m) => m.reference === conv?.model);
   const usable = !!conv?.model && models.some((m) => m.reference === conv.model);
@@ -264,15 +279,21 @@ export function Chat() {
           {error && <div className="mb-2"><Notice tone="bad" action={msgs.at(-1)?.role === "user" ? <Button onClick={again}>Try again</Button> : undefined}>{error}</Notice></div>}
           <Voice active={live} beat={beat} height={34} className="mb-2" />
           <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files.length) void attach(e.dataTransfer.files); }} className="rounded-xl bg-raised/70 transition-colors focus-within:bg-raised">
+            {clip && <div className="flex items-center gap-3 px-3 pt-3">
+              {clip === "reading" ? <p className="flex items-center gap-2 px-2 text-sm text-muted"><Pulse size={14} />Reading the video</p> : <>
+                <div className="flex overflow-hidden rounded-md">{clip.frames.map((f, n) => <img key={n} alt="" src={`data:image/jpeg;base64,${f}`} style={{ "--i": n } as CSSProperties} className="frame h-14 w-10 object-cover" />)}</div>
+                <div className="min-w-0 flex-1 text-sm"><p className="truncate font-medium">{clip.name}</p><p className="text-muted">Seen as {clip.frames.length} pictures, without sound</p></div>
+                <IconButton label="Remove video" onClick={() => setClip(null)}><X size={15} /></IconButton></>}
+            </div>}
             {imgs.length > 0 && <div className="flex flex-wrap gap-2 px-3 pt-3">{imgs.map((i, n) => <button key={n} type="button" aria-label={`Remove image ${n + 1}`} title="Remove" onClick={() => setImgs(imgs.filter((_, k) => k !== n))} className="group relative size-14 overflow-hidden rounded-md border border-line"><img alt="" src={`data:image/png;base64,${i}`} className="size-full object-cover" /><span className="absolute inset-0 flex items-center justify-center bg-[#0009] text-[#fff] opacity-0 group-hover:opacity-100"><X size={16} /></span></button>)}</div>}
             <textarea ref={box} aria-label="Message" rows={1} value={text} disabled={!models.length} placeholder={models.length ? "Write a message" : "Install a model to start chatting"} className="block max-h-56 w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[0.9375rem] outline-none! [field-sizing:content] placeholder:text-faint" onChange={(e) => { setText(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }}
               onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length && model?.vision) { e.preventDefault(); void attach(f); } }}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
             <div className="flex items-center gap-1 px-2.5 pb-2.5">
-              <input ref={file} type="file" hidden multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => { if (e.target.files) void attach(e.target.files); e.target.value = ""; }} />
-              <IconButton label={model?.vision ? "Attach images" : "This model cannot see images"} disabled={!model?.vision} onClick={() => file.current?.click()}><ImagePlus size={16} /></IconButton>
+              <input ref={file} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,video/*" onChange={(e) => { if (e.target.files) void attach(e.target.files); e.target.value = ""; }} />
+              <IconButton label={model?.vision ? "Attach images or a video" : "This model cannot see images"} disabled={!model?.vision} onClick={() => file.current?.click()}><ImagePlus size={16} /></IconButton>
               <span className="flex-1 pr-2 text-right text-xs text-faint">Shift+Enter for a new line</span>
-              {live ? <button type="button" aria-label="Stop" data-tip="Stop" onClick={() => id && attempt(api.stop(id))} className="pop flex size-9 items-center justify-center rounded-lg bg-text text-bg transition-transform active:scale-[0.9]"><Square size={12} fill="currentColor" /></button> : <button type="button" aria-label="Send" data-tip="Send" disabled={(!text.trim() && !imgs.length) || (!!conv && !usable)} onClick={send} className="flex size-9 items-center justify-center rounded-lg bg-text text-bg transition-[background-color,color,transform] active:scale-[0.9] disabled:bg-line disabled:text-faint"><ArrowUp size={17} /></button>}
+              <button type="button" aria-label={live ? "Stop" : "Send"} data-tip={live ? "Stop" : "Send"} data-live={live} disabled={!live && ((!text.trim() && !imgs.length && !clip) || clip === "reading" || (!!conv && !usable))} onClick={() => (live ? id && void attempt(api.stop(id)) : void send())} className="swap relative flex size-9 items-center justify-center overflow-hidden rounded-lg bg-text text-bg transition-[background-color,color,transform] active:scale-[0.9] disabled:bg-line disabled:text-faint"><ArrowUp size={17} /><Square size={12} fill="currentColor" /></button>
             </div>
           </div>
         </div>

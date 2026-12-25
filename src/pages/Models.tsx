@@ -1,10 +1,12 @@
 import { ExternalLink, FolderOpen, Import, MessageSquare, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Glyph } from "../components/brand";
-import { Bar, Button, Confirm, Empty, IconButton, Modal, Notice, Panel, Skeleton, Tag, Title, cx } from "../components/ui";
+import { useSetup } from "../components/Hardware";
+import { Progress } from "../components/Progress";
+import { Button, Confirm, Empty, IconButton, Modal, Notice, Panel, Skeleton, Tag, Title, cx } from "../components/ui";
 import { api, errorText } from "../lib/api";
 import { RUNTIME, ago, bytes, plain, tokens } from "../lib/format";
-import { attempt, go, openModel, refreshEngines, refreshLocal, startChat, toast, updateSettings, useStore } from "../lib/store";
+import { attempt, go, openModel, refreshEngines, refreshLocal, setupEngine, startChat, toast, updateSettings, useStore } from "../lib/store";
 import type { LlamaPlan, LocalModel } from "../lib/types";
 
 export const engineName = (id: string) => RUNTIME[id] ?? useStore.getState().settings.customServers.find((c) => c.id === id || `custom-${c.id}` === id)?.name ?? id;
@@ -57,7 +59,7 @@ export function LlamaInstall({ open, onClose }: { open: boolean; onClose: () => 
             <p className="selectable text-sm text-faint">Version {plan.version}, saved in {plan.folder}. <button type="button" className="underline underline-offset-2 hover:text-text" onClick={() => attempt(api.openLink(plan.page))}>View the release</button></p>
           </>
         )}
-        {busy && <div><Bar value={p?.total ? (p.done / p.total) * 100 : 0} label="Install" /><p className="tnum mt-2 text-sm text-muted">{p ? `${p.step} ${p.total ? `${bytes(p.done)} of ${bytes(p.total)}` : ""}` : "Starting"}</p></div>}
+        {busy && <div><Progress active value={p?.total ? (p.done / p.total) * 100 : 0} label="Install" /><p className="tnum mt-2 text-sm text-muted">{p ? `${p.step} ${p.total ? `${bytes(p.done)} of ${bytes(p.total)}` : ""}` : "Starting"}</p></div>}
       </div>
     </Modal>
   );
@@ -78,9 +80,12 @@ export function Engines() {
   const runtimes = useStore((s) => s.runtimes);
   const [dialog, setDialog] = useState<"llama" | "ollama" | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const setup = useSetup();
   const act = async (id: string, p: Promise<void>, ok: string) => { setBusy(id); await attempt(p, ok); setBusy(null); void refreshEngines(); };
   return (
     <Panel title="Engines" action={<Button variant="ghost" onClick={() => void refreshEngines()}>Check again</Button>}>
+      {setup.state === "running" && <div className="rise border-b border-line py-4"><div className="mb-3 flex items-center justify-between gap-4"><p className="tnum"><span className="font-medium">Installing llama.cpp</span> <span className="text-muted">{setup.text}</span></p><Button variant="ghost" onClick={() => attempt(api.cancelInstall())}>Cancel install</Button></div><Progress active value={setup.pct} label="Engine setup" /></div>}
+      {setup.state === "error" && <div className="mt-4"><Notice tone="bad" action={<Button onClick={() => void setupEngine()}>Try again</Button>}>The engine could not be installed: {setup.error}</Notice></div>}
       {!runtimes ? <Skeleton className="mt-4 h-24" /> : (
         <ul className="divide-y divide-line">
           {runtimes.map((r) => (
@@ -93,7 +98,7 @@ export function Engines() {
               {r.id === "ollama" && !r.installed && !r.running && <Button onClick={() => setDialog("ollama")}>Set up</Button>}
               {r.id === "ollama" && r.canStart && <Button busy={busy === r.id} onClick={() => act(r.id, api.startOllama(), "Ollama is running")}>Start</Button>}
               {r.id === "ollama" && r.running && r.managed && <Button busy={busy === r.id} onClick={() => act(r.id, api.stopOllama(), "Ollama stopped")}>Stop</Button>}
-              {r.id === "llamacpp" && <Button variant={r.installed ? "ghost" : "secondary"} onClick={() => setDialog("llama")}>{r.installed ? "Update or change build" : "Install"}</Button>}
+              {r.id === "llamacpp" && setup.state !== "running" && <Button variant={r.installed ? "ghost" : "secondary"} onClick={() => setDialog("llama")}>{r.installed ? "Update or change build" : "Install"}</Button>}
               {r.optional && !r.running && <Button variant="ghost" onClick={() => go("settings", { settingsTab: "performance" })}>Address</Button>}
             </li>
           ))}

@@ -4,6 +4,7 @@ import { useEffect, useRef, type ComponentType, type CSSProperties } from "react
 import { Compare, CompareBar } from "./components/Compare";
 import { DownloadDialog, DownloadsPanel } from "./components/Downloads";
 import { FirstRun } from "./components/Hardware";
+import { Intro } from "./components/Intro";
 import { ModelDetail } from "./components/ModelDetail";
 import { NAV, Palette, TopBar } from "./components/Shell";
 import { Pulse } from "./components/brand";
@@ -113,6 +114,7 @@ export function App() {
       <Palette />
       <Toasts />
       <Tooltips />
+      {settings.onboarded && <Intro />}
     </MotionConfig>
   );
 }

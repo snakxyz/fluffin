@@ -7,7 +7,8 @@ import { attempt, useStore } from "../lib/store";
 import type { DownloadPlan, Job } from "../lib/types";
 import { CompatPanel } from "./ModelDetail";
 import { Facts } from "./ModelCard";
-import { Bar, Button, IconButton, Modal, Notice, Skeleton, cx } from "./ui";
+import { Progress } from "./Progress";
+import { Button, IconButton, Modal, Notice, Skeleton, cx } from "./ui";
 
 /** Nothing downloads without passing through this dialog. */
 export function DownloadDialog() {
@@ -81,7 +82,7 @@ function Row({ j }: { j: Job }) {
         {j.state === "failed" && <IconButton label="Try again" onClick={() => attempt(api.resumeDownload(j.id))}><RotateCcw size={15} /></IconButton>}
         <IconButton label={live ? "Cancel download" : "Remove from list"} onClick={() => attempt(live ? api.cancelDownload(j.id) : api.dismissDownload(j.id).then(() => useStore.setState((s) => ({ downloads: s.downloads.filter((d) => d.id !== j.id) }))))}><X size={15} /></IconButton>
       </div>
-      {live && <div className="mt-2"><Bar value={pct} label={`${j.name} download`} tone={j.state === "failed" ? "bg-bad" : j.state === "paused" ? "bg-faint" : undefined} /></div>}
+      {live && <div className="mt-2"><Progress value={pct} label={`${j.name} download`} active={j.state === "downloading" || j.state === "verifying"} tone={j.state === "failed" ? "bad" : j.state === "paused" ? "faint" : "accent"} /></div>}
       <p className="tnum mt-1.5 flex justify-between gap-3 text-xs text-muted">
         <span className={cx(j.state === "failed" && "text-bad")}>
           {STATE[j.state]}

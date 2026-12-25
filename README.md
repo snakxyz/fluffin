@@ -20,19 +20,20 @@ Muse AI offers the Muse family and nothing else:
 | Muse Glimmer (30B) | about 10 to 17 GB | the same |
 | Muse Spark Open (816B) | about 280 GB | servers |
 
+The *Muse models* page also lists the other files Meta publishes, such as the originals and the server and phone formats, with the reason each cannot run in this app. As of December 2026 Meta offers no Muse model for download that makes pictures or videos.
+
 Files come from Meta (`meta-models`), from packagers that leave the models unchanged (`unsloth`, `ggml-org`, `bartowski`, `lmstudio-community`) and from the Ollama library. Edited or "uncensored" copies are left out. Models that are already installed, and GGUF files you import, keep working whatever they are.
 
 **Check your memory first.** On a computer with 16 GB and no large graphics card, every Muse model is rated *Not recommended*: the smallest versions may start, but slowly and with weaker answers.
 
 ## First use
 
-1. **Scan this computer.** Muse AI reads the processor, graphics cards, memory, free space and acceleration support. It is read-only and does not open your files.
-2. **Add an engine** under *Installed*. An engine is the program that runs a model. You need one of these:
-   - **llama.cpp**: press **Install**. Muse AI shows the version, size and source, then downloads the official release from GitHub and checks its SHA-256.
-   - **Ollama**: press **Set up** for the link to the official installer. Muse AI finds Ollama once it is installed.
-   - **LM Studio**, or another program with an OpenAI-compatible address on your computer, is found when its server runs.
+1. **Set up this computer.** One button does two things, and shows each step:
+   - It reads the processor, graphics cards, memory, free space and acceleration support. This is read-only and does not open your files.
+   - It installs **llama.cpp**, the engine that runs the models. Muse AI picks the official build for your hardware from GitHub and checks its SHA-256. If Windows lacks Microsoft's Visual C++ runtime, that is downloaded from Microsoft, its signature is checked, and Windows asks for your permission. A switch under the button turns the engine install off. If the engine is missing later, it is installed again on start (*Settings > Performance*).
+2. **Other engines are optional.** *Installed > Engines* links to **Ollama**. **LM Studio**, or another program with an OpenAI-compatible address on your computer, is found when its server runs.
 3. **Choose a model** on *Home* or *Muse models*. Before anything is downloaded you see the size, free space, estimated memory and how well it fits.
-4. **Chat.** Replies are made on your computer.
+4. **Chat.** Replies are made on your computer. You can attach pictures, or a video (MP4 with H.264, or WebM): Muse AI takes 8 pictures from it and shows the model those, without sound.
 
 You can also import a GGUF file you already have under *Installed*. It stays where it is.
 
@@ -51,7 +52,7 @@ A rating adds up the model file, the memory for the conversation at the chosen c
 
 - Conversations, settings and results are in a SQLite database in your user profile. They are not sent anywhere.
 - There is no telemetry, analytics or crash reporting.
-- Muse AI only connects to Hugging Face, Ollama and GitHub, for the catalogue, downloads and update checks. *Settings > Privacy* lists each host, and **Local-only mode** blocks them all.
+- Muse AI only connects to Hugging Face, Ollama and GitHub, for the catalogue, downloads and update checks, and to Microsoft if the Visual C++ runtime is missing. *Settings > Privacy* lists each host, and **Local-only mode** blocks them all.
 - Adding an OpenAI-compatible server that is not on this computer sends the messages of chats that use it to that server. The app warns you.
 
 ## Known limits

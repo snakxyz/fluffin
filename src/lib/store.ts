@@ -32,6 +32,8 @@ interface State {
   downloadsOpen: boolean;
   conversationId: string | null;
   bench: { progress: T.BenchProgress | null; running: boolean; error: string | null };
+  /** Getting the engine ready without questions. */
+  setup: { state: "idle" | "running" | "done" | "error"; error?: string };
   installProgress: { done: number; total: number; step: string } | null;
   toasts: Toast[];
 }
@@ -61,6 +63,7 @@ export const useStore = create<State>(() => ({
   downloadsOpen: false,
   conversationId: null,
   bench: { progress: null, running: false, error: null },
+  setup: { state: "idle" },
   installProgress: null,
   toasts: [],
 }));
@@ -142,6 +145,30 @@ export async function scan() {
     set({ scanning: false });
   }
 }
+export const hasEngine = () => !!get().runtimes?.some((r) => r.running || (r.id === "llamacpp" && r.installed));
+/** Install the engine that runs the models. What it is doing shows on the first screen and in the top bar. */
+export async function setupEngine() {
+  if (get().setup.state === "running") return;
+  set({ setup: { state: "running" }, installProgress: null });
+  try {
+    await api.setupEngine();
+    await refreshEngines();
+    set({ setup: { state: "done" } });
+    if (get().settings.onboarded) toast("The engine is ready", "good");
+  } catch (e) {
+    const cancelled = /cancel/i.test(errorText(e));
+    set({ setup: cancelled ? { state: "idle" } : { state: "error", error: errorText(e) } });
+    void refreshEngines();
+  } finally {
+    set({ installProgress: null });
+  }
+}
+/** The one button on the first screen: look at the computer, then get the engine. */
+export async function setUpComputer() {
+  await scan();
+  const { hardware, settings } = get();
+  if (hardware && settings.autoSetup && !settings.localOnly) await setupEngine();
+}
 export function toggleCompare(key: string) {
   const c = get().compare;
   if (c.includes(key)) set({ compare: c.filter((k) => k !== key) });
@@ -198,7 +225,10 @@ export async function boot() {
     ]);
     const [settings, hardware, downloads, catalog] = await Promise.all([api.settings(), api.hardware(), api.downloads(), api.catalogStatus()]);
     set({ settings, hardware, downloads, catalog, ready: true });
-    void refreshEngines();
+    void refreshEngines().then(() => {
+      const { settings: s, hardware: h, runtimes } = get();
+      if (s.onboarded && s.autoSetup && !s.localOnly && runtimes && !hasEngine() && h?.os.name?.startsWith("Windows")) void setupEngine();
+    });
     void refreshRecommendations();
     if (settings.autoRefreshHours > 0 && !settings.localOnly) void refreshCatalog(false);
     // Engines can be started or stopped outside the app.

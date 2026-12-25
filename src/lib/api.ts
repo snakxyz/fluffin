@@ -33,6 +33,7 @@ export const api = {
   stopOllama: () => call<void>("stop_ollama"),
   planLlama: () => call<T.LlamaPlan>("plan_llama"),
   installLlama: (version: string, build: string) => call<void>("install_llama", { version, build }),
+  setupEngine: () => call<void>("setup_engine"),
   cancelInstall: () => call<void>("cancel_install"),
   localModels: () => call<T.LocalModels>("local_models"),
   load: (reference: string, context?: number) => call<void>("load_model", { reference, context }),

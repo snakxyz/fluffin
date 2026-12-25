@@ -77,7 +77,8 @@ function PerformanceTab({ s }: { s: S }) {
         <Row title="Keep free on the graphics card"><NumberField label="Graphics memory reserve" value={s.vramReserveGb} min={0} max={16} step={0.1} unit="GB" onSave={(vramReserveGb) => updateSettings({ vramReserveGb })} /></Row>
         <Row title="Unload an idle model after" hint="0 keeps it until you unload it."><NumberField label="Unload an idle model after" value={s.keepLoadedMinutes} min={0} max={1440} unit="minutes" onSave={(keepLoadedMinutes) => updateSettings({ keepLoadedMinutes })} /></Row>
       </Group>
-      <Group title="Engine addresses">
+      <Group title="Engines">
+        <Row title="Install the engine by itself" hint="When no engine is found, Muse AI downloads the official llama.cpp build from GitHub and checks it. Models are never downloaded without asking."><Toggle label="Install the engine by itself" checked={s.autoSetup} onChange={(autoSetup) => updateSettings({ autoSetup })} /></Row>
         <Row title="Ollama"><TextField label="Ollama address" value={s.ollamaUrl} onSave={(ollamaUrl) => updateSettings({ ollamaUrl })} /></Row>
         <Row title="LM Studio"><TextField label="LM Studio address" value={s.lmstudioUrl} onSave={(lmstudioUrl) => updateSettings({ lmstudioUrl })} /></Row>
         <Row title="llama-server program" hint={s.llamaServerPath ?? "Uses the one Muse AI installed, or one on your PATH."}>{s.llamaServerPath && <Button variant="ghost" onClick={() => updateSettings({ llamaServerPath: null })}>Use default</Button>}<Button onClick={async () => { const p = await attempt(api.pickLlamaServer()); if (p) void updateSettings({ llamaServerPath: p }); }}>Choose file</Button></Row>

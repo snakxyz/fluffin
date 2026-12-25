@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { go, openModel, scan, startChat, useStore, type Page } from "../lib/store";
 import type { Card, Conversation } from "../lib/types";
+import { useSetup } from "./Hardware";
 import { Glyph, Mark } from "./brand";
 import { IconButton, LevelBadge, Roll, cx } from "./ui";
 
@@ -52,8 +53,11 @@ function useEngine() {
   const runtimes = useStore((s) => s.runtimes);
   const states = useStore((s) => s.modelStates);
   const busy = Object.values(states).find((s) => s.state === "generating" || s.state === "loading");
+  const setup = useSetup();
+  if (setup.state === "running") return { busy: true, text: setup.pct ? `Installing the engine, ${Math.round(setup.pct)}%` : "Installing the engine", key: "setup" };
   const ready = runtimes?.some((r) => r.running || (r.id === "llamacpp" && r.installed));
-  return { busy: !!busy, text: busy ? (busy.state === "loading" ? "Loading a model" : "Writing a reply") : runtimes == null ? "Checking engines" : ready ? "Engine ready" : "No engine ready" };
+  const text = busy ? (busy.state === "loading" ? "Loading a model" : "Writing a reply") : runtimes == null ? "Checking engines" : ready ? "Engine ready" : setup.state === "error" ? "Engine setup failed" : "No engine";
+  return { busy: !!busy, text, key: text };
 }
 
 function WindowButtons() {
@@ -88,7 +92,7 @@ export function TopBar({ bare }: { bare?: boolean }) {
         <>
           <Nav />
           <div data-tauri-drag-region className="h-full flex-1" />
-          <span className="appear mr-2 hidden text-sm whitespace-nowrap text-faint lg:block" key={engine.text}>{engine.text}</span>
+          <span className="rise tnum mr-2 hidden text-sm whitespace-nowrap text-faint lg:block" key={engine.key}>{engine.text}</span>
           <IconButton label="Search (Ctrl K)" onClick={() => useStore.setState({ palette: true })}><Search size={16} /></IconButton>
           <IconButton label={active.length ? `Downloads, ${pct}% done` : "Downloads"} active={downloadsOpen} className="mr-1 w-auto min-w-9 px-2.5" onClick={() => useStore.setState({ downloadsOpen: !downloadsOpen })}>
             <Download size={16} />

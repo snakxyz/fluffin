@@ -19,7 +19,7 @@ const nav = (n: string) => within(screen.getByRole("navigation", { name: "Main" 
 test("first run asks before scanning and shows what was found", async () => {
   const { user, of } = await start({ get_settings: () => ({ ...settings, onboarded: false }), get_hardware: () => null });
   expect(of("scan_hardware")).toHaveLength(0);
-  await user.click(screen.getByRole("button", { name: "Scan this computer" }));
+  await user.click(screen.getByRole("button", { name: "Set up this computer" }));
   expect(await screen.findByText("Test CPU 9")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Open Muse AI" }));
   expect(await screen.findByRole("heading", { name: "Welcome to Muse AI." })).toBeTruthy();
@@ -139,4 +139,41 @@ test("keyboard: Ctrl+K opens search and Enter runs the choice", async () => {
   await waitFor(() => expect(screen.getAllByRole("option").some((o) => o.textContent === "Benchmarks")).toBe(true));
   await user.click(screen.getByRole("option", { name: "Benchmarks" }));
   expect(await screen.findByText("Run a benchmark")).toBeTruthy();
+});
+
+const none = [{ id: "llamacpp", name: "llama.cpp", installed: false, running: false, version: null, detail: "Not installed", path: null, managed: true, canStart: false, optional: false }];
+test("the first screen scans, then installs the engine and shows it", async () => {
+  let got = false;
+  const { user, of } = await start({ get_settings: () => ({ ...settings, onboarded: false, autoSetup: true }), get_hardware: () => null, runtime_status: () => [{ ...none[0], installed: got }], setup_engine: () => { got = true; return null; } });
+  expect(of("setup_engine")).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: "Set up this computer" }));
+  expect(await screen.findByText("This computer is ready")).toBeTruthy();
+  expect(of("setup_engine")).toHaveLength(1);
+  expect(screen.getByText("llama.cpp")).toBeTruthy();
+});
+test("the engine is not installed when that is switched off", async () => {
+  const { user, of } = await start({ get_settings: () => ({ ...settings, onboarded: false }), get_hardware: () => null, runtime_status: () => none });
+  await user.click(screen.getByRole("button", { name: "Set up this computer" }));
+  expect(await screen.findByText("This computer is ready")).toBeTruthy();
+  expect(of("setup_engine")).toHaveLength(0);
+});
+test("a missing engine is installed on start, and a failure is shown with a way to retry", async () => {
+  const { user, of } = await start({ get_settings: () => ({ ...settings, autoSetup: true }), runtime_status: () => none, setup_engine: () => { throw { kind: "network", message: "github.com could not be reached." }; } });
+  expect(await screen.findByText("Engine setup failed")).toBeTruthy();
+  await user.click(nav("Installed"));
+  expect(await screen.findByText(/github.com could not be reached/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(of("setup_engine")).toHaveLength(2));
+});
+test("local-only mode never installs anything", async () => {
+  const { of } = await start({ get_settings: () => ({ ...settings, autoSetup: true, localOnly: true }), runtime_status: () => none });
+  expect(await screen.findByText("No engine")).toBeTruthy();
+  expect(of("setup_engine")).toHaveLength(0);
+});
+test("official files that cannot run here are listed with the reason", async () => {
+  const run = card(1), off = card(2, { creator: "meta-models", name: "Muse-X-assistant", runtimes: [], pick: null });
+  const { user } = await start({ recommendations: () => [{ slot: "model-1", title: "Best for this computer", card: run, why: ["Fits.", "5 GB."] }], catalog_query: () => ({ items: [run, off], total: 2, page: 0, pages: 1, licenses: [], quants: [] }) });
+  await user.click(nav("Muse models"));
+  expect(await screen.findByText("Muse-X-assistant")).toBeTruthy();
+  expect(screen.getByText(/It cannot chat by itself/)).toBeTruthy();
 });

@@ -25,8 +25,8 @@ async function step(name, fn) {
 }
 
 await step("first run scans real hardware", async () => {
-  await a.see("Let's see what this computer can run");
-  await a.click("Scan this computer");
+  await a.see("Your own AI, on this computer");
+  await a.click("Set up this computer");
   await a.see("Detecting processor");
   await a.shot("01-scan");
   await a.see("This computer is ready", 30000);

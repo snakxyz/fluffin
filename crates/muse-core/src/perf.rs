@@ -206,12 +206,16 @@ mod tests {
         l.token();
         assert!(l.rate().is_none());
         l.begin();
+        let t = Instant::now();
         for _ in 0..10 {
             l.token();
             std::thread::sleep(Duration::from_millis(20));
         }
         let r = l.rate().unwrap();
-        assert!((20.0..60.0).contains(&r), "{r}");
+        // Sleeps last longer on a busy machine, so compare with the time that really passed.
+        // The token before the reply counts as the start: 10 more followed it.
+        let real = 10.0 / t.elapsed().as_secs_f64();
+        assert!((r / real - 1.0).abs() < 0.2, "{r}, expected about {real}");
         l.end();
         assert!(l.rate().is_none());
     }

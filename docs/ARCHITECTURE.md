@@ -20,7 +20,7 @@ crates/muse-core/     Everything else. No window code, so it can be tested alone
 - **One door to the internet.** `net.rs` holds the list of allowed hosts, checks every redirect against it and enforces local-only mode. Engines are reached through a separate client.
 - **The window has no power of its own.** The capability file grants window controls and named commands. There is no file system, shell or HTTP permission, and the content security policy blocks all remote content.
 - **Repositories are untrusted.** Only GGUF files are downloaded. File names are checked before they become paths, hashes are checked before a file gets its final name, and code in a repository is never fetched or run. Replies are shown without raw HTML or remote images.
-- **Nothing happens without consent.** `start_download` needs the size the user confirmed and fails if it has changed. Engines are installed only after a dialog that shows the source.
+- **Nothing happens without consent.** `start_download` needs the size the user confirmed and fails if it has changed. The llama.cpp engine is installed by `setup_engine` when `auto_setup` is on, which the first screen states next to a switch. Progress is always visible and it can be cancelled. Microsoft's runtime installer runs only with a valid Microsoft signature, and Windows asks for permission.
 - **Engines are owned.** A process Muse AI starts is ended with the app. An Ollama that was already running is left alone.
 
 ## Ratings

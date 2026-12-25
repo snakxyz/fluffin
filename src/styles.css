@@ -251,6 +251,81 @@ main > * {
   transform: scale(0.955);
   opacity: 0.55;
 }
+/* Start: the mark stands up, then five shutters open onto the page. */
+.shutter {
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--i) * 20%);
+  width: calc(20% + 1px);
+  background: var(--bg);
+  transform-origin: 50% 0;
+  animation: shutter 620ms cubic-bezier(0.7, 0, 0.2, 1) calc(520ms + var(--i) * 55ms) forwards;
+}
+.intro-mark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 126px;
+  height: 108px;
+  margin: -54px 0 0 -63px;
+  animation: intro-out 1400ms linear forwards;
+  & > i {
+    position: absolute;
+    left: calc(var(--i) * 27px);
+    width: 18px;
+    border-radius: 3px;
+    transform-origin: 50% 100%;
+    animation:
+      stand 520ms var(--spring) calc(var(--i) * 45ms) backwards,
+      leave 360ms cubic-bezier(0.6, 0, 0.9, 0.4) calc(560ms + var(--i) * 55ms) forwards;
+  }
+}
+@keyframes shutter {
+  to {
+    transform: scaleY(0);
+  }
+}
+@keyframes stand {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes leave {
+  to {
+    transform: translate3d(0, -70vh, 0) scaleY(2.4);
+  }
+}
+@keyframes intro-out {
+  to {
+    visibility: visible;
+  }
+}
+/* Send turns into stop: the arrow flies off and a square lands. */
+.swap > * {
+  position: absolute;
+  transition:
+    transform 340ms var(--spring),
+    opacity 140ms ease-out;
+}
+.swap[data-live="true"] > :first-child {
+  transform: translate3d(0, -22px, 0) scale(0.6);
+  opacity: 0;
+}
+.swap[data-live="false"] > :last-child {
+  transform: translate3d(0, 18px, 0) scale(0.2) rotate(45deg);
+  opacity: 0;
+}
+/* The pictures of a video land one after another. */
+@utility frame {
+  animation: frame 420ms var(--spring) backwards;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+@keyframes frame {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0) scale(0.8);
+  }
+}
 @utility lift {
   box-shadow: var(--shadow);
 }
