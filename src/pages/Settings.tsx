@@ -57,7 +57,7 @@ function CompanionTab({ s }: { s: S }) {
   const say = () => (talking ? stopSpeaking() : speakText("try", "Hello! I am so happy you are here. What should we make today?"));
   return (
     <>
-      {s.companion && <Companion size={200} className="-mt-10 -mb-8 -ml-6" />}
+      {s.companion && <Companion size={200} className="-mt-10 mb-3! -ml-6" />}
       <Group title="Companion">
         <Row title="Companion" hint="The fluffy one on Home and in chats. His face follows what the model does and the words in its reply. Stroke him, or click him."><Toggle label="Companion" checked={s.companion} onChange={(companion) => updateSettings({ companion })} /></Row>
       </Group>
