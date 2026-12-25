@@ -9,17 +9,14 @@ import { Fluff } from "./Fluff";
 import { Confirm } from "./ui";
 
 const POKED = ["Hey, that tickles!", "Hello there, friend!", "Boing! Do that again!", "I was just stretching my ears."];
-/** Feelings fade after a while, and without company he dozes off. */
 const FADE = 9000, DOZE = 120000;
 
-/** The companion with his moods: what the model does, what the reply says, and who is around. */
 export function Companion({ size, roam, live = false, reply, trouble, typing, asleep, beat, className }: {
   size: number; roam?: number; live?: boolean; reply?: string; trouble?: boolean; typing?: boolean; asleep?: boolean; beat?: RefObject<number>; className?: string;
 }) {
   const speaking = useSpeech((s) => s.id != null);
   const said = useSpeech((s) => s.feeling);
   const talks = useStore((s) => s.settings.voiceOn && !!s.voice?.installed);
-  // The newest complete thought decides, so his face follows the reply as it is written.
   const mood = useMemo(() => feel(reply?.trimEnd().split(/(?<=[.!?…])\s+|\n+/).slice(-2).join(" ") ?? ""), [reply]);
   const [fresh, setFresh] = useState(false);
   const [doze, setDoze] = useState(false);
@@ -45,7 +42,6 @@ export function Companion({ size, roam, live = false, reply, trouble, typing, as
   return <Fluff size={size} feeling={feeling} beat={beat} mouth={speaking ? mouthNow : undefined} roam={roam} onPoke={poke} className={className} />;
 }
 
-/** Asks before the voice is downloaded. Shown from anywhere through the store. */
 export function VoiceDialog() {
   const open = useStore((s) => s.voiceAsk), v = useStore((s) => s.voice);
   const offline = useStore((s) => s.settings?.localOnly);

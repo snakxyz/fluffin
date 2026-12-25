@@ -1,4 +1,3 @@
-//! SQLite storage. One file, one connection behind a mutex, parameterised queries only.
 use crate::error::*;
 use parking_lot::{Mutex, MutexGuard};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -30,7 +29,7 @@ CREATE TABLE messages (
 );
 CREATE INDEX messages_conv ON messages(conversation_id, seq);
 CREATE TABLE benchmarks (id TEXT PRIMARY KEY, json TEXT NOT NULL, created_at TEXT NOT NULL);
-"#, "ALTER TABLE messages ADD COLUMN steps TEXT;"];
+"#, "ALTER TABLE messages ADD COLUMN steps TEXT;", "CREATE TABLE creations (id TEXT PRIMARY KEY, json TEXT NOT NULL, created_at TEXT NOT NULL);"];
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
@@ -63,7 +62,6 @@ impl Db {
         self.lock().execute("INSERT INTO kv VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2", params![k, v])?;
         Ok(())
     }
-    /// Reads a table of JSON documents, skipping rows an older version can no longer parse.
     pub fn json_rows<T: serde::de::DeserializeOwned>(&self, sql: &str, p: impl rusqlite::Params) -> Result<Vec<T>> {
         let c = self.lock();
         let mut st = c.prepare(sql)?;

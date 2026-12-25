@@ -1,5 +1,3 @@
-//! Non-Windows detection. Muse AI ships for Windows; this keeps the core runnable and
-//! testable on Linux development machines with the same "never guess" rule.
 use super::*;
 use std::fs::read_to_string;
 
@@ -26,7 +24,7 @@ pub fn gpus() -> Vec<Gpu> {
         .filter_map(|e| {
             let v = vendor_name(hex(e.path().join("vendor"))?);
             if v == "Unknown" {
-                return None; // emulated display adapters
+                return None;
             }
             let vram = read_to_string(e.path().join("mem_info_vram_total")).ok().and_then(|s| s.trim().parse().ok());
             Some(Gpu { vendor: v.into(), name: format!("{v} graphics"), vram_total: vram, source: "sysfs".into(), ..Default::default() })

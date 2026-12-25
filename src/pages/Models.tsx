@@ -42,7 +42,7 @@ export function LlamaInstall({ open, onClose }: { open: boolean; onClose: () => 
   return (
     <Modal open={open} onClose={() => !busy && onClose()} title="Install llama.cpp" footer={busy ? <Button onClick={() => attempt(api.cancelInstall())}>Cancel install</Button> : <><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!plan || !build} onClick={install}>Download and install</Button></>}>
       <div className="space-y-4 px-7 py-2">
-        <p className="text-muted">llama.cpp is a free, open-source engine that runs GGUF models. Muse AI downloads the official build from GitHub, checks it, and unpacks it into its own folder. No administrator rights are needed.</p>
+        <p className="text-muted">llama.cpp is a free, open-source program that runs GGUF models. Muse AI downloads the official build from GitHub, checks it, and unpacks it into its own folder. No administrator rights are needed.</p>
         {error && <Notice tone="bad">{error}</Notice>}
         {!plan && !error && <Skeleton className="h-36" />}
         {plan && !busy && (
@@ -83,8 +83,8 @@ export function Engines() {
   const setup = useSetup();
   const act = async (id: string, p: Promise<void>, ok: string) => { setBusy(id); await attempt(p, ok); setBusy(null); void refreshEngines(); };
   return (
-    <Panel title="Engines" action={<Button variant="ghost" onClick={() => void refreshEngines()}>Check again</Button>}>
-      {setup.state === "running" && <div className="rise border-b border-line py-4"><div className="mb-3 flex items-center justify-between gap-4"><p className="tnum"><span className="font-medium">Installing llama.cpp</span> <span className="text-muted">{setup.text}</span></p><Button variant="ghost" onClick={() => attempt(api.cancelInstall())}>Cancel install</Button></div><Progress active value={setup.pct} label="Engine setup" /></div>}
+    <Panel title="Programs that run models" action={<Button variant="ghost" onClick={() => void refreshEngines()}>Check again</Button>}>
+      {setup.state === "running" && <div className="rise border-b border-line py-4"><div className="mb-3 flex items-center justify-between gap-4"><p className="tnum"><span className="font-medium">Installing llama.cpp</span> <span className="text-muted">{setup.text}</span></p><Button variant="ghost" onClick={() => attempt(api.cancelInstall())}>Cancel install</Button></div><Progress active value={setup.pct} label="Setup" /></div>}
       {setup.state === "error" && <div className="mt-4"><Notice tone="bad" action={<Button onClick={() => void setupEngine()}>Try again</Button>}>The engine could not be installed: {setup.error}</Notice></div>}
       {!runtimes ? <Skeleton className="mt-4 h-24" /> : (
         <ul className="divide-y divide-line">
@@ -160,7 +160,7 @@ export function Models() {
       <div className="space-y-12">
         <Title sub={<span className="selectable" title={dir}>Saved in {dir}</span>} action={<><Button variant="ghost" onClick={() => attempt(api.openFolder("models"))}><FolderOpen size={14} />Open folder</Button><Button onClick={importFile}><Import size={14} />Import a GGUF file</Button></>}>Installed</Title>
         {local?.errors.map((e) => <Notice key={e} tone="warn">{e}</Notice>)}
-        {!local ? <Skeleton className="h-40" /> : groups.length === 0 ? <Panel><Empty title="No models on this computer" action={<Button variant="primary" onClick={() => go("explore")}>See the Muse models</Button>}>Download one, or import a GGUF file you already have. Imported files stay where they are.</Empty></Panel>
+        {!local ? <Skeleton className="h-40" /> : groups.length === 0 ? <Panel><Empty title="No models on this computer" action={<Button variant="primary" onClick={() => go("explore")}>See the models</Button>}>Download one, or import a GGUF file you already have. Imported files stay where they are.</Empty></Panel>
           : groups.map(([rt, ms]) => <Panel key={rt} title={<>{engineName(rt)} <span className="tnum font-normal text-faint">{ms.length} {ms.length === 1 ? "model" : "models"}, {bytes(ms.reduce((a, m) => a + (m.size ?? 0), 0))}</span></>}><ul className="divide-y divide-line">{ms.map((m) => <ModelRow key={m.reference} m={m} onRemove={() => setGone(m)} />)}</ul></Panel>)}
         <Engines />
       </div>

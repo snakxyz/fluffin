@@ -1,6 +1,4 @@
-//! Conversations and reply generation. Everything is stored locally; the only place a
-//! conversation is ever sent is the inference engine the user selected.
-use crate::{db::Db, error::*, events::Events, extensions::{self, Extensions, Offer}, perf::Live, runtime::*, settings::Settings, util::*};
+use crate::{skills::Skills, db::Db, error::*, events::Events, extensions::{self, Extensions, Offer}, perf::Live, runtime::*, settings::Settings, util::*};
 use parking_lot::{Mutex, RwLock};
 use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -18,6 +16,8 @@ pub struct ChatParams {
     pub top_p: Option<f32>,
     pub max_tokens: Option<u32>,
     pub context: Option<u32>,
+    pub thinking: Option<String>,
+    pub plain: bool,
 }
 
 impl ChatParams {
@@ -27,6 +27,7 @@ impl ChatParams {
         self.top_p = self.top_p.filter(|t| t.is_finite()).map(|t| t.clamp(0.01, 1.0));
         self.max_tokens = self.max_tokens.filter(|m| *m > 0).map(|m| m.min(131_072));
         self.context = self.context.map(|c| c.clamp(512, max_context));
+        self.thinking = self.thinking.filter(|t| matches!(t.as_str(), "quick" | "short" | "full"));
         self
     }
 }
@@ -40,7 +41,6 @@ pub struct Conversation {
     pub params: ChatParams,
     pub created_at: String,
     pub updated_at: String,
-    /// Matching text when listed by a search.
     pub snippet: Option<String>,
 }
 
@@ -56,29 +56,22 @@ pub struct Message {
     pub images: Vec<String>,
     pub model: Option<String>,
     pub stats: Option<ChatStats>,
-    /// "done", "streaming", "stopped", "interrupted" or "error: ..."
     pub status: String,
     pub created_at: String,
-    /// Tools used while writing this reply, in order.
     pub steps: Vec<Step>,
 }
 
-/// One use of a tool inside a reply.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Step {
     pub id: String,
-    /// The name the model used.
     pub function: String,
     pub extension: String,
     pub title: String,
     pub args: String,
-    /// The extension says this tool changes nothing.
     pub reads: bool,
-    /// asking, running, done, failed, refused or stopped
     pub state: String,
     pub result: Option<String>,
-    /// Where it happened in the text, in UTF-16 units as the interface counts.
     pub at: usize,
 }
 
@@ -86,7 +79,6 @@ pub struct Step {
 #[serde(rename_all = "camelCase")]
 pub enum Answer {
     Once,
-    /// Also the next times in this conversation, until the app closes. Only for tools that read.
     Chat,
     No,
 }
@@ -98,10 +90,9 @@ pub struct Chats {
     pub live: Arc<Live>,
     active: Mutex<HashMap<String, CancellationToken>>,
     pub extensions: Arc<Extensions>,
-    /// Steps that wait for the person, by step.
     asking: Mutex<HashMap<String, oneshot::Sender<Answer>>>,
-    /// Reading tools allowed for the rest of a conversation.
     allowed: Mutex<HashSet<(String, String)>>,
+    skills: Arc<Skills>,
 }
 
 #[derive(Serialize)]
@@ -125,7 +116,6 @@ struct Delta<'a> {
 #[serde(rename_all = "camelCase")]
 pub struct ModelState<'a> {
     pub model: &'a str,
-    /// loading, ready, generating, unloading, offline or error
     pub state: &'a str,
     pub detail: Option<String>,
 }
@@ -155,31 +145,24 @@ pub fn title_from(text: &str) -> String {
     format!("{}…", cut.rsplit_once(' ').map(|x| x.0).filter(|x| x.len() > 20).unwrap_or(&cut))
 }
 
-/// Rough token count, deliberately on the high side for non-Latin text.
 pub fn rough_tokens(s: &str) -> usize {
     let (mut ascii, mut other) = (0, 0);
     s.chars().for_each(|c| if c.is_ascii() { ascii += 1 } else { other += 1 });
     ascii / 3 + other + 4
 }
 
-/// Eight pictures from a video and a few more.
 const MAX_IMAGES: usize = 12;
 
-/// Drop the oldest turns when a conversation no longer fits, keeping the system prompt
-/// and the newest message. Returns how many messages were left out.
 pub fn trim(msgs: &mut Vec<Msg>, context: u32, reserve: u32) -> usize {
     let budget = (context.saturating_sub(reserve.min(context / 2)).saturating_sub(64)) as usize;
-    // The small pictures taken from a video cost far less than a photo.
     let cost = |m: &Msg| rough_tokens(&m.content) + m.calls.iter().map(|c| rough_tokens(&c.args) + 12).sum::<usize>() + m.images.iter().map(|i| if i.len() < 160_000 { 300 } else { 800 }).sum::<usize>();
     let start = usize::from(msgs.first().is_some_and(|m| m.role == "system"));
     let mut total: usize = msgs.iter().map(cost).sum();
     let mut cut = 0;
-    // The newest question and all that was done to answer it stay.
     let keep = msgs.iter().rposition(|m| m.role == "user").unwrap_or(msgs.len().saturating_sub(1)).max(start);
     while total > budget && start + cut < keep {
         total -= cost(&msgs[start + cut]);
         cut += 1;
-        // Never start with an answer to a question that is gone.
         while start + cut < keep && msgs[start + cut].role != "user" {
             total -= cost(&msgs[start + cut]);
             cut += 1;
@@ -190,14 +173,13 @@ pub fn trim(msgs: &mut Vec<Msg>, context: u32, reserve: u32) -> usize {
 }
 
 impl Chats {
-    pub fn new(db: Arc<Db>, events: Events, settings: Arc<RwLock<Settings>>, live: Arc<Live>, extensions: Arc<Extensions>) -> Result<Self> {
+    pub fn new(db: Arc<Db>, events: Events, settings: Arc<RwLock<Settings>>, live: Arc<Live>, extensions: Arc<Extensions>, skills: Arc<Skills>) -> Result<Self> {
         db.lock().execute("UPDATE messages SET status='interrupted' WHERE status='streaming'", [])?;
-        let c = Self { db, events, settings, live, active: Default::default(), extensions, asking: Default::default(), allowed: Default::default() };
+        let c = Self { db, events, settings, live, active: Default::default(), extensions, asking: Default::default(), allowed: Default::default(), skills };
         c.forget_temporary()?;
         Ok(c)
     }
 
-    /// Conversations started while "keep history" was off are not kept between sessions.
     pub fn forget_temporary(&self) -> Result<()> {
         let c = self.db.lock();
         let ids: Option<String> = c.query_row("SELECT value FROM kv WHERE key='temporary_conversations'", [], |r| r.get(0)).optional()?;
@@ -283,11 +265,26 @@ impl Chats {
         Ok(())
     }
 
+    pub fn delete_older(&self, days: u32) -> Result<usize> {
+        if days == 0 {
+            return Ok(0);
+        }
+        let limit = (chrono::Utc::now() - chrono::Duration::days(days as i64)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let old: Vec<String> = {
+            let c = self.db.lock();
+            let mut q = c.prepare("SELECT id FROM conversations WHERE updated_at < ?1")?;
+            let r = q.query_map([limit], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            r
+        };
+        for id in old.iter().filter(|i| !self.is_active(i)) {
+            self.delete(id)?;
+        }
+        Ok(old.len())
+    }
     pub fn delete_all(&self) -> Result<usize> {
         self.stop_all();
         let c = self.db.lock();
         let n = c.execute("DELETE FROM conversations", [])?;
-        // Also drop the deleted text from the write-ahead log and free pages.
         c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
         Ok(n)
     }
@@ -320,8 +317,6 @@ impl Chats {
             _ => Err(Error::Invalid("Unknown export format.".into())),
         }
     }
-
-    // ---- messages --------------------------------------------------------------
 
     fn insert(&self, conv: &str, role: &str, content: &str, images: &[String], model: Option<&str>, status: &str) -> Result<Message> {
         let (id, now) = (new_id(), now_iso());
@@ -356,7 +351,6 @@ impl Chats {
         Ok(m)
     }
 
-    /// Replace a user message and drop everything after it.
     pub fn edit_user(&self, id: &str, content: &str) -> Result<String> {
         let c = self.db.lock();
         let (conv, seq): (String, i64) = c
@@ -374,7 +368,6 @@ impl Chats {
         Ok(conv)
     }
 
-    /// Remove replies after the last user message so it can be answered again.
     pub fn drop_last_reply(&self, conv: &str) -> Result<()> {
         if self.is_active(conv) {
             return Err(Error::Invalid("Wait for the current reply, or stop it first.".into()));
@@ -398,31 +391,32 @@ impl Chats {
         self.active.lock().values().for_each(|t| t.cancel());
     }
 
-    /// Start a reply to the newest message. Returns the placeholder message right away;
-    /// text arrives as `chat:delta` events and the final message as `chat:done`.
     pub fn generate(self: &Arc<Self>, conv: &str, rt: Arc<dyn Runtime>, model: &str) -> Result<Message> {
         let c = self.get(conv)?;
         let s = self.settings.read().clone();
         let mut load = LoadOptions::new(&s, c.params.context);
-        let offers = self.extensions.offers();
-        let tools: usize = offers.iter().map(extensions::tokens).sum();
+        let plain = c.params.plain;
+        let offers = if plain { vec![] } else { self.extensions.offers() };
+        let skills = if plain { String::new() } else { self.skills.prompt() };
+        let skill_tokens = if skills.is_empty() { 0 } else { rough_tokens(&skills) };
+        let tools: usize = offers.iter().map(extensions::tokens).sum::<usize>() + skill_tokens;
         if tools > 0 && c.params.context.is_none() {
-            // Tools need room next to the conversation. A length the person set is respected.
             load.context = load.context.max((tools as u32 + 6144).next_multiple_of(1024)).min(s.max_context.max(load.context));
         }
         if tools + 1500 > load.context as usize {
-            return Err(Error::Invalid(format!("The extensions that are on need about {tools} tokens, but this conversation has room for {}. Turn one off, or raise the context length in the conversation settings.", load.context)));
+            return Err(Error::Invalid(format!("The extensions and skills that are on need about {tools} tokens, but this conversation has room for {}. Turn one off, or raise the context length in the conversation settings.", load.context)));
         }
         let history = self.messages(conv)?;
         if history.last().map(|m| m.role.as_str()) != Some("user") {
             return Err(Error::Invalid("There is no message to answer.".into()));
         }
         let mut msgs: Vec<Msg> = vec![];
-        if !c.params.system_prompt.trim().is_empty() {
-            msgs.push(Msg { role: "system".into(), content: c.params.system_prompt.clone(), ..Default::default() });
+        let system = [c.params.system_prompt.trim(), skills.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
+        if !system.is_empty() {
+            msgs.push(Msg { role: "system".into(), content: system, ..Default::default() });
         }
-        msgs.extend(history.into_iter().flat_map(|m| replay(m, tools > 0)));
-        let trimmed = trim(&mut msgs, load.context - tools as u32, c.params.max_tokens.unwrap_or(1024));
+        msgs.extend(history.into_iter().flat_map(|m| replay(m, !offers.is_empty())));
+        let trimmed = trim(&mut msgs, load.context - (tools - skill_tokens) as u32, c.params.max_tokens.unwrap_or(1024));
         let token = CancellationToken::new();
         {
             let mut a = self.active.lock();
@@ -438,7 +432,7 @@ impl Chats {
                 return Err(e);
             }
         };
-        let req = ChatRequest { model: split_ref(model)?.1.into(), messages: msgs, temperature: c.params.temperature, top_p: c.params.top_p, max_tokens: c.params.max_tokens, seed: None, load, tools: offers.iter().map(Offer::definition).collect() };
+        let req = ChatRequest { model: split_ref(model)?.1.into(), messages: msgs, temperature: c.params.temperature, top_p: c.params.top_p, max_tokens: c.params.max_tokens, seed: None, thinking: c.params.thinking.clone().unwrap_or(s.thinking), load, tools: offers.iter().map(Offer::definition).collect() };
         let (me, model, first) = (self.clone(), model.to_string(), m.clone());
         tokio::spawn(async move { me.run(rt, req, offers, model, first, token, trimmed).await });
         Ok(m)
@@ -454,7 +448,6 @@ impl Chats {
         let mut total: Option<ChatStats> = None;
         let mut round = 0;
         let result = loop {
-            // Also between rounds: the engine may have unloaded the model while a question was open.
             let load_ms = match rt.load(&req.model, &req.load, &token).await {
                 Err(e) => break Err(e),
                 Ok(ms) => ms,
@@ -478,7 +471,6 @@ impl Chats {
                         Chunk::Call(c) => calls.push(c),
                         Chunk::Reading(_) => {}
                     }
-                    // About 30 updates a second is smooth and keeps the interface light.
                     if out.at.elapsed() > Duration::from_millis(33) {
                         out.flush(&self.events, &conv, &id);
                     }
@@ -509,7 +501,6 @@ impl Chats {
             }
             out.flush(&self.events, &conv, &id);
             req.messages.push(Msg { role: "assistant".into(), content: said, calls: calls.clone(), ..Default::default() });
-            // Waiting for a person or a program is not generating.
             self.live.end();
             let mut stopped = false;
             for c in calls {
@@ -527,7 +518,7 @@ impl Chats {
             }
             round += 1;
             if round == ROUNDS {
-                req.tools.clear(); // now it has to answer with what it has
+                req.tools.clear();
             }
             trim(&mut req.messages, req.load.context.saturating_sub(offers.iter().map(extensions::tokens).sum::<usize>() as u32), req.max_tokens.unwrap_or(1024));
         };
@@ -544,7 +535,7 @@ impl Chats {
         let moved = before - m.content.encode_utf16().count();
         m.steps.iter_mut().for_each(|s| s.at = s.at.saturating_sub(moved));
         if !m.steps.is_empty() {
-            m.content.truncate(m.content.trim_end().len()); // the gap left for a tool at the end
+            m.content.truncate(m.content.trim_end().len());
         }
         m.stats = result.ok().map(|mut s| {
             s.trimmed = trimmed;
@@ -567,9 +558,6 @@ impl Chats {
         self.events.emit("chat:done", &m);
     }
 
-    // ---- tools -----------------------------------------------------------------
-
-    /// The person's answer to a question about a tool.
     pub fn answer(&self, step: &str, a: Answer) -> Result<()> {
         let tx = self.asking.lock().remove(step).ok_or_else(|| Error::NotFound("This question is no longer open.".into()))?;
         let _ = tx.send(a);
@@ -583,13 +571,11 @@ impl Chats {
         }
     }
 
-    /// Ask, then run one tool. Gives what the model is told; an error only when the reply was stopped.
     async fn use_tool(&self, m: &mut Message, offers: &[Offer], c: &Call, at: usize, context: u32, token: &CancellationToken) -> Result<String> {
         let args = if c.args.trim().is_empty() { Ok(serde_json::json!({})) } else { serde_json::from_str::<serde_json::Value>(&c.args) };
         let offer = offers.iter().find(|o| o.function == c.name);
         let i = m.steps.len();
         m.steps.push(Step {
-            // Never the engine's id: that is text from a model and could repeat.
             id: new_id(),
             function: c.name.clone(),
             extension: offer.map(|o| o.extension_name.clone()).unwrap_or_default(),
@@ -647,7 +633,6 @@ impl Chats {
             }
             Err(e) => ("failed", e.to_string()),
         };
-        // Roughly a third of the conversation's room at most, so one long page cannot push out the rest.
         let text = shorten(text, context.max(2000) as usize);
         m.steps[i].state = state.into();
         m.steps[i].result = Some(text.clone());
@@ -656,7 +641,6 @@ impl Chats {
     }
 }
 
-/// After this many rounds of tools a reply has to end.
 const ROUNDS: usize = 15;
 
 fn steps_json(s: &[Step]) -> Option<String> {
@@ -681,7 +665,6 @@ fn join_stats(a: ChatStats, b: ChatStats) -> ChatStats {
     }
 }
 
-/// A stored message as the engine needs it: text, tool requests and their results in order.
 fn replay(m: Message, tools: bool) -> Vec<Msg> {
     let plain = |content: &str| Msg { role: m.role.clone(), content: content.trim_end().into(), ..Default::default() };
     if m.steps.is_empty() || !tools {
@@ -722,7 +705,6 @@ impl Buffer {
     }
 }
 
-/// Some engines leave `<think>` blocks in the text. Store them as reasoning instead.
 pub fn split_think(text: String, reasoning: String) -> (String, Option<String>) {
     if reasoning.is_empty() {
         if let Some(rest) = text.trim_start().strip_prefix("<think>") {
@@ -750,8 +732,11 @@ mod tests {
     fn none() -> Arc<Extensions> {
         Arc::new(Extensions::new(Arc::new(Db::open_in_memory().unwrap()), crate::net::Net::new(false).unwrap(), Events(Arc::new(NullSink)), "no-extensions".into()))
     }
+    fn no_skills() -> Arc<Skills> {
+        Arc::new(Skills::new(Arc::new(Db::open_in_memory().unwrap()), crate::net::Net::new(false).unwrap(), Events(Arc::new(crate::events::NullSink))))
+    }
     fn chats() -> Arc<Chats> {
-        Arc::new(Chats::new(Arc::new(Db::open_in_memory().unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), none()).unwrap())
+        Arc::new(Chats::new(Arc::new(Db::open_in_memory().unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), none(), no_skills()).unwrap())
     }
 
     #[test]
@@ -780,7 +765,7 @@ mod tests {
     fn survives_restart_and_marks_interrupted() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("m.db");
-        let open = || Chats::new(Arc::new(Db::open(&p).unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), none()).unwrap();
+        let open = || Chats::new(Arc::new(Db::open(&p).unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), none(), no_skills()).unwrap();
         let id = {
             let c = open();
             let v = c.create(None, ChatParams { temperature: Some(9.0), ..Default::default() }).unwrap();
@@ -798,7 +783,7 @@ mod tests {
     fn temporary_conversations_vanish() {
         let db = Arc::new(Db::open_in_memory().unwrap());
         let s = Arc::new(RwLock::new(Settings { save_history: false, ..Default::default() }));
-        let mk = |s: &Arc<RwLock<Settings>>| Chats::new(db.clone(), Events(Arc::new(NullSink)), s.clone(), Default::default(), none()).unwrap();
+        let mk = |s: &Arc<RwLock<Settings>>| Chats::new(db.clone(), Events(Arc::new(NullSink)), s.clone(), Default::default(), none(), no_skills()).unwrap();
         mk(&s).create(None, Default::default()).unwrap();
         s.write().save_history = true;
         let c = db.lock().query_row("SELECT count(*) FROM conversations", [], |r| r.get::<_, i64>(0)).unwrap();
@@ -830,13 +815,11 @@ mod tests {
     #[test]
     fn replays_tools_in_order() {
         let s = |f: &str, at: usize, r: Option<&str>| Step { id: f.into(), function: f.into(), args: "{}".into(), at, result: r.map(Into::into), ..Default::default() };
-        // The emoji counts as two units, as in the interface.
         let m = Message { role: "assistant".into(), content: "😀 look\n\nFound it.".into(), steps: vec![s("a", 9, Some("1")), s("b", 9, None), s("c", 9 + 9, Some("3"))], ..Default::default() };
         let r = replay(m.clone(), true);
         let show: Vec<_> = r.iter().map(|m| (m.role.as_str(), m.content.as_str(), m.calls.len())).collect();
         assert_eq!(show, [("assistant", "😀 look", 2), ("tool", "1", 0), ("tool", "The user did not allow this, or it was stopped.", 0), ("assistant", "Found it.", 1), ("tool", "3", 0)]);
         assert_eq!(replay(m, false).len(), 1);
-        // Trimming never leaves a result without its question.
         let mut v = vec![Msg { role: "user".into(), content: "word ".repeat(900), ..Default::default() }];
         v.extend(r);
         v.push(Msg { role: "user".into(), content: "and now".into(), ..Default::default() });
@@ -844,7 +827,6 @@ mod tests {
         assert_eq!((v.len(), v[0].content.as_str()), (1, "and now"));
     }
 
-    /// Asks for one tool per round until the script is used up, then answers.
     struct Script {
         rounds: Mutex<Vec<(&'static str, &'static str)>>,
         seen: Mutex<Vec<ChatRequest>>,
@@ -888,9 +870,8 @@ mod tests {
         let t = serde_json::json!({"command": "node", "args": [concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-extension.mjs"), "ok"], "env": {"FAKE_KEY": "k"}}).to_string();
         let shown: Vec<String> = x.read_custom(&t).unwrap().into_iter().map(|c| c.command).collect();
         x.add_custom(&t, &shown).await.unwrap();
-        let c = Arc::new(Chats::new(Arc::new(Db::open_in_memory().unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), x.clone()).unwrap());
+        let c = Arc::new(Chats::new(Arc::new(Db::open_in_memory().unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), x.clone(), no_skills()).unwrap());
         let conv = c.create(Some("script:m".into()), Default::default()).unwrap().id;
-        // Answers questions in order and counts them. An empty list stops the reply instead.
         let play = |rounds: Vec<(&'static str, &'static str)>, mut answers: Vec<Answer>| {
             let (c, conv) = (c.clone(), conv.clone());
             async move {
@@ -918,23 +899,18 @@ mod tests {
         assert_eq!((m.status.as_str(), asked, m.content.as_str()), ("done", 1, "Let me look.\n\nAll done."));
         assert_eq!((states(&m), m.steps[0].result.as_deref(), m.steps[0].at), (vec!["done".to_string()], Some("hi k"), 14));
         assert_eq!((last(&seen), seen[0].tools.len(), m.stats.unwrap().output_tokens), ("hi k".into(), 4, Some(20)));
-        // "Once" really is once; "Chat" holds for a reading tool, but never for one that changes things.
         let (m, asked, _) = play(vec![("echo", "{}"), ("echo", "{}"), ("fail", "{}"), ("fail", "{}")], vec![Answer::Chat, Answer::Once, Answer::Once]).await;
         assert_eq!((asked, states(&m)), (3, ["done", "done", "failed", "failed"].map(String::from).to_vec()));
         let (m, asked, seen) = play(vec![("fail", "{}")], vec![Answer::No]).await;
         assert_eq!((asked, states(&m), m.status.as_str()), (1, vec!["refused".to_string()], "done"));
         assert!(last(&seen).contains("did not allow"));
-        // For a tool that changes things, "Chat" counts as no.
         assert_eq!(states(&play(vec![("fail", "{}")], vec![Answer::Chat]).await.0), ["refused"]);
         let (m, _, _) = play(vec![("crash", "{}")], vec![]).await;
         assert_eq!((m.status.as_str(), states(&m)), ("stopped", vec!["stopped".to_string()]));
-        // Made-up tools and broken arguments never reach a question.
         let (m, asked, _) = play(vec![("rm_rf", "{}"), ("echo", "{oops"), ("echo", "[1]")], vec![]).await;
         assert_eq!((asked, states(&m)), (0, vec!["failed".to_string(); 3]));
-        // A model that never stops asking is made to answer.
         let (m, _, seen) = play(vec![("echo", "{}"); ROUNDS], vec![]).await;
         assert_eq!((m.steps.len(), seen.last().unwrap().tools.len(), m.status.as_str()), (ROUNDS, 0, "done"));
-        // Off means the model is not even told about it.
         x.set_enabled(&x.list().last().unwrap().id, false).await.unwrap();
         assert!(play(vec![], vec![]).await.2[0].tools.is_empty());
         x.kill_now();

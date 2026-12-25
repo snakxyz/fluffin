@@ -1,6 +1,3 @@
-//! Reader for GGUF headers. Works on whole files and on the first bytes of a remote file.
-//! Input is untrusted: every length is bounded and nothing is executed or allocated from
-//! a claimed size.
 use crate::error::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -21,19 +18,16 @@ pub struct GgufMeta {
     pub block_count: Option<u64>,
     pub embedding_length: Option<u64>,
     pub head_count: Option<u64>,
-    /// Key/value heads summed over all layers (some models vary them per layer).
     pub kv_heads_total: Option<u64>,
     pub key_length: Option<u64>,
     pub value_length: Option<u64>,
     pub expert_count: Option<u64>,
     pub expert_used: Option<u64>,
     pub has_chat_template: bool,
-    /// False when the data ended before the header did.
     pub complete: bool,
 }
 
 impl GgufMeta {
-    /// Bytes of f16 key/value cache per context token, computed from the header.
     pub fn kv_bytes_per_token(&self) -> Option<f64> {
         let heads = self.head_count.filter(|h| *h > 0)?;
         let head_dim = self.embedding_length? as f64 / heads as f64;
@@ -47,7 +41,6 @@ impl GgufMeta {
 enum Val {
     Num(u64),
     Str(String),
-    /// Sum of integer elements.
     Arr(u64),
     Other,
 }
@@ -202,7 +195,6 @@ pub fn parse(r: impl Read) -> Result<GgufMeta> {
     Ok(m)
 }
 
-/// Read a local file's header and check that the data it promises could be there.
 pub fn read_file(p: &Path) -> Result<GgufMeta> {
     let mut f = std::fs::File::open(p)?;
     let len = f.seek(SeekFrom::End(0))?;
@@ -229,7 +221,6 @@ fn file_type(t: u64) -> Option<&'static str> {
 pub mod tests {
     use super::*;
 
-    /// A tiny but well-formed GGUF header (no weights), used by several test suites.
     pub fn sample() -> Vec<u8> {
         let mut b = b"GGUF".to_vec();
         let s = |b: &mut Vec<u8>, t: &str| {
@@ -269,7 +260,6 @@ pub mod tests {
         assert!(m.complete);
         assert_eq!(m.architecture.as_deref(), Some("llama"));
         assert_eq!((m.context_length, m.quant.as_deref(), m.params), (Some(131072), Some("Q4_K_M"), Some(4_096_000)));
-        // Llama 3 8B: 32 layers x 8 kv heads x 128 dims x 2 (k+v) x 2 bytes = 128 KiB per token
         assert_eq!(m.kv_bytes_per_token(), Some(131072.0));
     }
 

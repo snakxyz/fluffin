@@ -1,5 +1,3 @@
-//! NVIDIA telemetry through NVML (loaded from the driver at run time), with
-//! `nvidia-smi` as a second method when NVML cannot be loaded.
 use super::Gpu;
 use nvml_wrapper::{enum_wrappers::device::TemperatureSensor, Nvml};
 

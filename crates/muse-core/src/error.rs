@@ -1,5 +1,3 @@
-//! One error type for the whole core. Messages are written for the person using
-//! the app: they say what happened and, where possible, what to do next.
 use serde::{Serialize, Serializer};
 
 #[derive(Debug, thiserror::Error)]
@@ -50,7 +48,6 @@ impl Error {
         }
     }
 
-    /// Worth retrying automatically: the network or the server hiccuped.
     pub fn is_transient(&self) -> bool {
         matches!(self, Error::Network { .. })
             || matches!(self, Error::Http { status, .. } if *status == 429 || *status >= 500)

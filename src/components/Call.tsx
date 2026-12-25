@@ -1,0 +1,207 @@
+import { listen } from "@tauri-apps/api/event";
+import { Mic, MicOff, PhoneOff } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { api, errorText } from "../lib/api";
+import { bytes, plain } from "../lib/format";
+import { openMicrophone, Turns, wav, type Microphone } from "../lib/listen";
+import { beginSpeaking, hear, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
+import { defaultModel, emptyParams, go, installVoice, usableModels, useStore } from "../lib/store";
+import type { HearingStatus, Message } from "../lib/types";
+import { Companion } from "./Companion";
+import { Voice } from "./Voice";
+import { Bar, Button, Notice, cx } from "./ui";
+
+const MANNER = "You are a warm, playful friend on a voice call. Everything you write is spoken aloud, so answer the way people talk: one to three short sentences. Never use lists, code, emoji, symbols or stage directions. Answer in the language the other person speaks.";
+const HELLO = ["Hey! I can hear you. What's up?", "Hi there! Good to hear from you. What's on your mind?", "Hello! I'm all ears."];
+type Phase = "connecting" | "listening" | "hearing" | "thinking" | "talking";
+const SAY: Record<Phase, string> = { connecting: "Connecting", listening: "Listening", hearing: "I hear you", thinking: "Thinking", talking: "Talking" };
+const close = () => useStore.setState({ calling: false });
+
+function Clock() {
+  const [s, set] = useState(0);
+  useEffect(() => { const t = setInterval(() => set((x) => x + 1), 1000); return () => clearInterval(t); }, []);
+  return <span className="tnum">{Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}</span>;
+}
+
+function Before({ hearing, onReady }: { hearing: HearingStatus | null; onReady: () => void }) {
+  const voice = useStore((s) => s.voice), local = useStore((s) => s.local), offline = useStore((s) => s.settings.localOnly);
+  const voiceJob = useStore((s) => s.voiceJob), p = useStore((s) => s.installProgress);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const models = usableModels(local);
+  const need = [
+    !voice?.installed && { name: "His voice", size: voice?.size ?? 0 },
+    hearing && !hearing.ready && { name: "His hearing", size: hearing.download },
+  ].filter((x): x is { name: string; size: number } => !!x);
+  const total = need.reduce((a, x) => a + x.size, 0);
+  const get = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      if (!voice?.installed) await installVoice();
+      if (!useStore.getState().voice?.installed) throw new Error("The voice was not installed.");
+      if (!hearing?.ready) await api.setupHearing();
+      onReady();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const job = voiceJob ?? (busy && p ? p : null);
+  return (
+    <div className="rise w-full max-w-md">
+      <h2 className="display text-3xl">{models.length ? "Before the first call" : "He needs a model first"}</h2>
+      {models.length === 0 ? <>
+        <p className="mt-3 text-muted">The model is what he thinks with. Find one that suits this computer, then call again.</p>
+        <Button className="mt-6" variant="primary" onClick={() => useStore.setState({ calling: false, finder: "chat" })}>Find a model</Button>
+      </> : <>
+        <p className="mt-3 text-muted">Both parts run on this computer. Nothing you say leaves it, and no recording is kept.</p>
+        <ul className="mt-6 divide-y divide-line">{need.map((n) => <li key={n.name} className="flex justify-between py-3"><span>{n.name}</span><span className="tnum text-muted">{bytes(n.size)}</span></li>)}</ul>
+        {offline && <div className="mt-4"><Notice tone="warn">Local-only mode is on. Turn it off under Settings, Privacy to download these.</Notice></div>}
+        {error && <div className="mt-4"><Notice tone="bad">{error}</Notice></div>}
+        {busy ? <div className="mt-6"><Bar label="Download" value={job?.total ? (job.done / job.total) * 100 : 0} /><p className="tnum mt-2 text-sm text-muted">{job?.total ? `${bytes(job.done)} of ${bytes(job.total)}` : "Starting"}</p></div>
+          : <Button className="mt-6" variant="primary" disabled={offline} onClick={get}>Download {bytes(total)} and call</Button>}
+        <p className="mt-4 text-sm text-faint">From Hugging Face and GitHub. Every file is checked before it is used.</p>
+      </>}
+    </div>
+  );
+}
+
+function Live() {
+  const [phase, setPhase] = useState<Phase>("connecting");
+  const [heard, setHeard] = useState("");
+  const [said, setSaid] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [muted, setMuted] = useState(false);
+  const speaking = useSpeech((s) => s.id != null);
+  const beat = useRef(0);
+  const mic = useRef<Microphone | null>(null);
+  const state = useRef({ conv: "", reply: "", over: false, busy: false, turn: 0, used: false });
+  const model = useStore((s) => s.local?.models.find((m) => m.reference === defaultModel())?.name);
+
+  useEffect(() => {
+    const s = state.current;
+    s.over = false;
+    const offs: (() => void)[] = [];
+    const interrupt = () => {
+      stopSpeaking();
+      if (s.busy) void api.stop(s.conv).catch(() => {});
+    };
+    const turns = new Turns({
+      onStart: () => { interrupt(); setPhase("hearing"); },
+      onDrop: () => setPhase("listening"),
+      onEnd: async (audio) => {
+        const turn = ++s.turn;
+        setPhase("thinking");
+        try {
+          const { text } = await api.hear(wav(audio));
+          if (s.over || turn !== s.turn) return;
+          if (!text) return setPhase("listening");
+          setHeard(text);
+          setSaid("");
+          for (let i = 0; s.busy && i < 60; i++) await new Promise((r) => setTimeout(r, 50));
+          if (s.over || turn !== s.turn) return;
+          s.busy = s.used = true;
+          s.reply = "";
+          const [, reply] = await api.send(s.conv, text, []);
+          s.reply = reply.id;
+          setError(null);
+        } catch (e) {
+          s.busy = false;
+          if (!s.over) { setError(errorText(e)); setPhase("listening"); }
+        }
+      },
+    });
+    const start = async () => {
+      try {
+        offs.push(
+          await listen<{ conversationId: string; messageId: string; text: string }>("chat:delta", ({ payload: p }) => {
+            if (p.conversationId !== s.conv || !p.text || turns.talking) return;
+            if (useSpeech.getState().id !== p.messageId) { texts.set(p.messageId, ""); beginSpeaking(p.messageId); }
+            const all = (texts.get(p.messageId) ?? "") + p.text;
+            texts.set(p.messageId, all);
+            setSaid(all);
+            setPhase("talking");
+            hear(p.messageId, all, false);
+          }),
+          await listen<Message>("chat:done", ({ payload: m }) => {
+            if (m.conversationId !== s.conv) return;
+            s.busy = false;
+            if (m.status.startsWith("error: ")) { setError(m.status.slice(7)); setPhase("listening"); return; }
+            if (m.status === "done" && m.content.trim() && useSpeech.getState().id === m.id) hear(m.id, m.content, true);
+            else if (!useSpeech.getState().id && !turns.talking) setPhase("listening");
+          }),
+        );
+        const texts = new Map<string, string>();
+        const [m, c] = await Promise.all([
+          openMicrophone((f) => { if (s.over) return; turns.push(f, !!useSpeech.getState().id); beat.current = Math.max(beat.current, turns.loudness); }),
+          api.createConversation(defaultModel(), { ...emptyParams(), systemPrompt: MANNER, maxTokens: 260, thinking: "quick", plain: true }),
+          api.startHearing(),
+        ]);
+        if (s.over) return m.stop();
+        mic.current = m;
+        s.conv = c.id;
+        void api.load(defaultModel()!).catch((e) => !s.over && setError(errorText(e)));
+        const hello = HELLO[Math.floor(Math.random() * HELLO.length)]!;
+        setSaid(hello);
+        setPhase("talking");
+        speakText("call", hello);
+      } catch (e) {
+        const name = (e as DOMException)?.name;
+        setError(name === "NotAllowedError" ? "The microphone is blocked. Allow it for Muse AI in the Windows privacy settings, then call again." : name === "NotFoundError" ? "No microphone was found. Plug one in, then call again." : errorText(e));
+      }
+    };
+    void start();
+    return () => {
+      s.over = true;
+      offs.forEach((f) => f());
+      mic.current?.stop();
+      stopSpeaking();
+      if (s.busy) void api.stop(s.conv).catch(() => {});
+      void api.stopHearing().catch(() => {});
+      if (s.conv && !s.used) void api.deleteConversation(s.conv).catch(() => {});
+      else if (s.conv) void api.updateConversation(s.conv, { title: `Call, ${new Date().toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` }).catch(() => {});
+    };
+  }, []);
+  useEffect(() => { if (!speaking) setPhase((p) => (p === "talking" ? "listening" : p)); }, [speaking]);
+  const mute = () => { mic.current?.mute(!muted); setMuted(!muted); };
+  return (
+    <>
+      <p className="flex items-center gap-3 text-muted"><Clock />{model && <span className="max-w-80 truncate text-faint">{plain(model)}</span>}</p>
+      <Companion size={360} live={phase === "thinking" || phase === "talking"} reply={said} typing={phase === "hearing"} trouble={!!error} className="pop -mt-6" />
+      <div className="mt-1 w-full max-w-2xl text-center" aria-live="polite">
+        <p key={phase} className="appear text-sm text-faint">{muted && phase === "listening" ? "Your microphone is off" : SAY[phase]}</p>
+        <p className="mt-3 min-h-14 text-xl leading-snug tracking-tight text-balance">{said.length > 260 ? `…${said.slice(-240)}` : said}</p>
+        {heard && <p className="appear mt-3 truncate text-muted" key={heard}>You: {heard}</p>}
+      </div>
+      <Voice active={phase === "hearing" || phase === "talking"} beat={beat} height={46} className="mt-6 max-w-lg" />
+      {error && <div className="mt-4 w-full max-w-lg"><Notice tone="bad">{error}</Notice></div>}
+      <div className="mt-8 flex gap-3">
+        <button type="button" aria-label={muted ? "Turn the microphone on" : "Turn the microphone off"} data-tip={muted ? "Microphone on" : "Microphone off"} aria-pressed={muted} onClick={mute} className={cx("flex size-14 items-center justify-center rounded-full transition-[background-color,transform] active:scale-[0.92]", muted ? "bg-text text-bg" : "bg-raised hover:bg-line")}>{muted ? <MicOff size={20} /> : <Mic size={20} />}</button>
+        <button type="button" aria-label="Hang up" data-tip="Hang up" onClick={() => { const { conv, used } = state.current; close(); if (used) go("chat", { conversationId: conv }); }} className="flex size-14 items-center justify-center rounded-full bg-[#d9483b] text-[#fff] transition-[background-color,transform] hover:bg-[#c43b2f] active:scale-[0.92]"><PhoneOff size={20} /></button>
+      </div>
+    </>
+  );
+}
+
+export function Call() {
+  const open = useStore((s) => s.calling);
+  const voice = useStore((s) => s.voice), local = useStore((s) => s.local);
+  const [hearing, setHearing] = useState<HearingStatus | null>(null);
+  const look = () => api.hearingStatus().then(setHearing, () => {});
+  useEffect(() => { if (open) { stopSpeaking(); void look(); } else setHearing(null); }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close();
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, [open]);
+  if (!open) return null;
+  const ready = !!voice?.installed && !!hearing?.ready && usableModels(local).length > 0;
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Call" className="call fixed inset-x-0 top-14 bottom-0 z-40 flex flex-col items-center justify-center overflow-y-auto bg-bg px-8 pb-10">
+      {hearing && (ready ? <Live /> : <><Before hearing={hearing} onReady={() => void look()} /><Button variant="ghost" className="mt-6" onClick={close}>Not now</Button></>)}
+    </div>
+  );
+}

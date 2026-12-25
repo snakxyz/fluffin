@@ -1,5 +1,3 @@
-//! Download manager. Files are written to `<name>.part`, resumed with HTTP ranges, checked
-//! against the registry's SHA-256 and only then renamed and listed as installed.
 use crate::{catalog::*, db::Db, error::*, events::Events, gguf, installed::*, net::*, settings::Settings, util::*};
 use futures_util::StreamExt;
 use parking_lot::{Mutex, RwLock};
@@ -43,8 +41,8 @@ pub struct JobFile {
     pub size: u64,
     pub sha256: Option<String>,
     pub projector: bool,
+    pub part: bool,
     pub done: bool,
-    /// This download created the finished file, so cancelling may remove it again.
     pub fetched: bool,
 }
 
@@ -59,10 +57,10 @@ pub struct Job {
     pub source: String,
     pub files: Vec<JobFile>,
     pub dir: String,
-    /// Set for models pulled by Ollama into its own storage.
     pub ollama: Option<String>,
     pub license: Option<String>,
     pub categories: Vec<String>,
+    pub recipe: Option<String>,
     pub total: u64,
     pub downloaded: u64,
     pub speed: f64,
@@ -70,7 +68,6 @@ pub struct Job {
     pub attempt: u32,
     pub state: State,
     pub error: Option<String>,
-    /// Whether every file had a published checksum to check against.
     pub verified: bool,
     pub created_at: String,
     pub finished_at: Option<String>,
@@ -92,14 +89,12 @@ impl Downloads {
     pub fn new(db: Arc<Db>, net: Net, events: Events, settings: Arc<RwLock<Settings>>) -> Result<Arc<Self>> {
         let mut jobs: Vec<Job> = db.json_rows("SELECT json FROM downloads ORDER BY created_at DESC", [])?;
         for j in jobs.iter_mut().filter(|j| j.state.active() || j.state == State::Queued) {
-            // The app closed mid-download. Wait for the user rather than using their connection unasked.
             j.state = State::Paused;
             j.speed = 0.0;
             j.eta_seconds = None;
             j.downloaded = bytes_on_disk(j);
         }
         let me = Arc::new(Self { db, net, events, settings, jobs: Mutex::new(jobs), running: Default::default(), rt: tokio::runtime::Handle::current() });
-        // Another program may have held these files when the download was cancelled.
         for j in me.list().into_iter().filter(|j| j.state == State::Cancelled && j.error.is_some()) {
             if me.clean(&j).is_empty() {
                 me.edit(&j.id, true, |j| j.error = None);
@@ -158,7 +153,6 @@ impl Downloads {
         self.jobs.lock().iter().find(|j| j.id == id).map(|j| j.state).ok_or_else(|| Error::NotFound("That download no longer exists.".into()))
     }
 
-    /// Start queued jobs up to the configured limit.
     pub fn pump(self: &Arc<Self>) {
         let max = self.settings.read().max_parallel_downloads as usize;
         loop {
@@ -174,7 +168,6 @@ impl Downloads {
             let me = self.clone();
             self.rt.spawn(async move {
                 me.clone().run(&id, token).await;
-                // Cancel can arrive after the job has settled as paused or failed but is still listed here.
                 while !me.settle(&id) {
                     me.finish_cancel(&id).await;
                 }
@@ -183,7 +176,6 @@ impl Downloads {
         }
     }
 
-    /// Forget a job that has ended, unless it still has to be cancelled.
     fn settle(&self, id: &str) -> bool {
         let mut running = self.running.lock();
         if running.get(id).is_some_and(|r| r.1 == State::Cancelled) && self.state_of(id).is_ok_and(|s| !s.finished()) {
@@ -217,7 +209,6 @@ impl Downloads {
         Ok(())
     }
 
-    /// Stop and delete what was downloaded. The state changes once the files are gone.
     pub fn cancel(self: &Arc<Self>, id: &str) -> Result<()> {
         if self.state_of(id)?.finished() {
             return Err(Error::Invalid("This download has already ended.".into()));
@@ -228,7 +219,6 @@ impl Downloads {
             r.0.cancel();
             return Ok(());
         }
-        // Listed as running so that it cannot be resumed while its files are being removed.
         running.insert(id.into(), (CancellationToken::new(), State::Cancelled));
         drop(running);
         let (me, id) = (self.clone(), id.to_string());
@@ -250,7 +240,6 @@ impl Downloads {
     async fn finish_cancel(&self, id: &str) {
         let Ok(job) = self.job(id) else { return };
         let mut left = self.clean(&job);
-        // On Windows a virus scanner or indexer can hold a new file for a moment.
         for ms in [50, 150, 400, 900, 1500] {
             if left.is_empty() {
                 break;
@@ -270,8 +259,6 @@ impl Downloads {
         });
     }
 
-    /// Delete what this download wrote and return the files that could not be deleted.
-    /// Files used by an installed model or by another download are kept.
     fn clean(&self, j: &Job) -> Vec<PathBuf> {
         if j.ollama.is_some() || j.dir.is_empty() {
             return vec![];
@@ -289,26 +276,33 @@ impl Downloads {
             if others.contains(&p) {
                 continue;
             }
+            remove(map_path(&part(&p)));
             remove(part(&p));
             if f.fetched && installed.as_ref().is_ok_and(|l| !l.contains(&p)) {
                 remove(p);
             }
         }
-        // Only empty folders can be removed this way.
-        for d in Path::new(&j.dir).ancestors().take(2) {
-            if std::fs::remove_dir(d).is_err() {
-                break;
+        for p in j.files.iter().filter_map(|f| target(j, f).ok()) {
+            for d in p.ancestors().skip(1).take_while(|d| d.starts_with(&j.dir) && *d != Path::new(&j.dir)) {
+                if std::fs::remove_dir(d).is_err() {
+                    break;
+                }
+            }
+        }
+        if j.recipe.is_none() {
+            for d in Path::new(&j.dir).ancestors().take(2) {
+                if std::fs::remove_dir(d).is_err() {
+                    break;
+                }
             }
         }
         left
     }
 
-    /// Remove an ended download from the list. Installed files are not touched.
     pub fn dismiss(&self, id: &str) -> Result<()> {
         if !self.state_of(id)?.finished() {
             return Err(Error::Invalid("Cancel this download first.".into()));
         }
-        // Leftover files stay listed, so they are never forgotten on the disk.
         let j = self.job(id)?;
         if j.state == State::Cancelled && j.error.is_some() {
             if let Some(m) = left_message(&self.clean(&j)) {
@@ -320,7 +314,6 @@ impl Downloads {
         Ok(())
     }
 
-    /// Called on exit: stop transfers, keep partial files.
     pub fn shutdown(&self) {
         for (t, _) in self.running.lock().values() {
             t.cancel();
@@ -345,7 +338,7 @@ impl Downloads {
                 Err(e) if e.is_transient() && attempt < ATTEMPTS => {
                     let now = self.jobs.lock().iter().find(|j| j.id == id).map(|j| j.downloaded).unwrap_or(0);
                     if now > before {
-                        wait = 2; // made progress, so the connection works at times
+                        wait = 2;
                     }
                     let msg = format!("{e}. Trying again in {wait} seconds.");
                     tracing::warn!("download {id}: {msg}");
@@ -361,7 +354,6 @@ impl Downloads {
                 _ => break,
             }
         }
-        // A real error can arrive at the same moment as the click on Cancel. The click wins.
         if result.is_err() && self.running.lock().get(id).is_some_and(|r| r.1 == State::Cancelled) {
             return self.finish_cancel(id).await;
         }
@@ -422,7 +414,6 @@ impl Downloads {
             let dest = target(&job, f)?;
             let mut fetched = f.fetched;
             if !(dest.is_file() && self.verify(&dest, f, token).await.is_ok()) {
-                // A file that was here before is replaced, not owned: cancelling must not remove it.
                 fetched = !dest.exists();
                 if let Some(d) = dest.parent() {
                     std::fs::create_dir_all(d)?;
@@ -436,6 +427,7 @@ impl Downloads {
                 if let Err(e) = self.verify(&part(&dest), f, token).await {
                     if !matches!(e, Error::Cancelled) {
                         let _ = std::fs::remove_file(part(&dest));
+                        let _ = std::fs::remove_file(map_path(&part(&dest)));
                     }
                     return Err(e);
                 }
@@ -451,72 +443,181 @@ impl Downloads {
         self.install(&self.job(id)?)
     }
 
-    /// Transfer one file, continuing from an existing partial file.
     async fn fetch(&self, id: &str, f: &JobFile, tmp: &Path, token: &CancellationToken) -> Result<()> {
-        let mut have = std::fs::metadata(tmp).map(|m| m.len()).unwrap_or(0);
-        if have > f.size {
-            std::fs::remove_file(tmp)?;
-            have = 0;
-        }
-        if have == f.size && f.size > 0 {
+        let mut map = Map::open(tmp, f.size);
+        if map.done() == f.size && f.size > 0 {
+            map.forget(tmp);
             return Ok(());
         }
-        let mut rb = self.net.get(&f.url)?;
-        if have > 0 {
-            rb = rb.header("Range", format!("bytes={have}-"));
+        let base = self.job(id)?.files.iter().filter(|x| x.done).map(|x| x.size).sum::<u64>();
+        let lines = if f.size >= SPLIT { self.settings.read().connections.max(1) as usize } else { 1 };
+        let whole = lines == 1 && map.0.len() == 1 && map.0[0].start == 0;
+        let first = map.next(lines);
+        let Some(first) = first else { return Ok(()) };
+        let from = map.0[first].pos;
+        let mut rb = self.net.get_file(&f.url)?;
+        if !whole || from > 0 {
+            rb = rb.header("Range", format!("bytes={from}-"));
         }
         let resp = tokio::select! { _ = token.cancelled() => return Err(Error::Cancelled), r = send(rb) => r? };
         let host = resp.url().host_str().unwrap_or("server").to_string();
-        let resumed = resp.status().as_u16() == 206
-            && resp.headers().get("content-range").and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with(&format!("bytes {have}-")));
-        let mut file = tokio::fs::OpenOptions::new().create(true).write(true).append(resumed).truncate(!resumed).open(tmp).await?;
-        if !resumed {
-            have = 0; // server ignored the range: start over rather than corrupt the file
+        let ranged = is_range(&resp, from);
+        let address = resp.url().to_string();
+        if !ranged {
+            map = Map::fresh(f.size);
         }
-        let base = self.job(id)?.files.iter().filter(|x| x.done).map(|x| x.size).sum::<u64>();
-        let mut meter = Meter::new(have);
-        let mut body = resp.bytes_stream();
+        let file = tokio::fs::OpenOptions::new().create(true).write(true).truncate(!ranged).open(tmp).await?;
+        if ranged {
+            file.set_len(f.size).await.map_err(disk_err)?;
+        }
+        drop(file);
+        map.save(tmp)?;
         self.edit(id, false, |j| {
-            j.downloaded = base + have;
+            j.downloaded = base + map.done();
             j.error = None;
         });
-        let r = loop {
-            let chunk = tokio::select! {
-                _ = token.cancelled() => break Err(Error::Cancelled),
-                c = body.next() => c,
-            };
-            match chunk {
-                None => break Ok(()),
-                Some(Err(e)) => break Err(net_err(&host, e)),
-                Some(Ok(b)) => {
-                    have += b.len() as u64;
-                    if have > f.size {
-                        break Err(Error::Invalid(format!("{} is larger than the registry said.", f.path)));
+        let start = map.done();
+        let shared = Arc::new(Mutex::new(map));
+        let stop = token.child_token();
+        let mut work = futures_util::stream::FuturesUnordered::new();
+        let first = if ranged { first } else { 0 };
+        shared.lock().0[first].busy = true;
+        work.push(self.segment(f, tmp, &shared, first, Some(resp), &address, &stop));
+        if ranged {
+            for _ in 1..lines {
+                let next = shared.lock().next(lines);
+                let Some(i) = next else { break };
+                shared.lock().0[i].busy = true;
+                work.push(self.segment(f, tmp, &shared, i, None, &address, &stop));
+            }
+        }
+        let mut meter = Meter::new(start);
+        let mut result = Ok(());
+        let mut saved = Instant::now();
+        let mut slow = 0;
+        while !work.is_empty() {
+            tokio::select! {
+                r = work.next() => match r {
+                    Some(Ok(())) => {
+                        let next = if ranged && result.is_ok() { shared.lock().next(lines) } else { None };
+                        if let Some(i) = next {
+                            shared.lock().0[i].busy = true;
+                            work.push(self.segment(f, tmp, &shared, i, None, &address, &stop));
+                        }
                     }
-                    if let Err(e) = file.write_all(&b).await {
-                        break Err(disk_err(e));
+                    Some(Err(Error::Http { status: 429 | 503, .. })) if !work.is_empty() && result.is_ok() && slow < lines => slow += 1,
+                    Some(Err(e)) => {
+                        if result.is_ok() || matches!(result, Err(Error::Cancelled)) {
+                            result = Err(e);
+                        }
+                        stop.cancel();
                     }
-                    if let Some(speed) = meter.tick(have) {
-                        let persist = meter.persist();
-                        self.edit(id, persist, |j| {
-                            j.downloaded = base + have;
-                            j.speed = speed;
-                            j.eta_seconds = (speed > 1.0).then(|| (j.total.saturating_sub(j.downloaded) as f64 / speed) as u64);
-                        });
-                    }
+                    None => break,
+                },
+                _ = tokio::time::sleep(Duration::from_millis(120)) => {}
+            }
+            let have = shared.lock().done();
+            if let Some(speed) = meter.tick(have) {
+                let persist = meter.persist();
+                self.edit(id, persist, |j| {
+                    j.downloaded = base + have;
+                    j.speed = speed;
+                    j.eta_seconds = (speed > 1.0).then(|| (j.total.saturating_sub(j.downloaded) as f64 / speed) as u64);
+                });
+            }
+            if saved.elapsed() > Duration::from_secs(2) {
+                saved = Instant::now();
+                shared.lock().save(tmp)?;
+            }
+        }
+        drop(work);
+        let map = shared.lock();
+        map.save(tmp)?;
+        if token.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        result?;
+        if map.done() != f.size {
+            return Err(Error::Network { host, reason: "the connection closed early".into() });
+        }
+        map.forget(tmp);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn segment(&self, f: &JobFile, tmp: &Path, map: &Arc<Mutex<Map>>, i: usize, first: Option<reqwest::Response>, address: &str, stop: &CancellationToken) -> Result<()> {
+        let r = self.segment_inner(f, tmp, map, i, first, address, stop).await;
+        map.lock().0[i].busy = false;
+        r
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn segment_inner(&self, f: &JobFile, tmp: &Path, map: &Arc<Mutex<Map>>, i: usize, first: Option<reqwest::Response>, address: &str, stop: &CancellationToken) -> Result<()> {
+        use tokio::io::AsyncSeekExt;
+        let (mut pos, end) = { let m = map.lock(); (m.0[i].pos, m.0[i].end) };
+        let resp = match first {
+            Some(r) => r,
+            None => {
+                let ask = |url: &str| -> Result<_> { Ok(send(self.net.get_file(url)?.header("Range", format!("bytes={pos}-{}", end - 1)))) };
+                let r = tokio::select! { _ = stop.cancelled() => return Err(Error::Cancelled), r = ask(address)? => r };
+                let r = match r {
+                    Err(Error::Http { status: 401 | 403 | 410, .. }) => tokio::select! { _ = stop.cancelled() => return Err(Error::Cancelled), r = ask(&f.url)? => r? },
+                    r => r?,
+                };
+                if !is_range(&r, pos) {
+                    return Err(Error::Network { host: host_of(address), reason: "the server sent the wrong part of the file".into() });
                 }
+                r
             }
         };
-        // Waits for pending writes, so the file is closed when this returns.
-        let flushed = file.flush().await;
+        let host = resp.url().host_str().unwrap_or("server").to_string();
+        let mut file = tokio::fs::OpenOptions::new().write(true).open(tmp).await?;
+        file.seek(std::io::SeekFrom::Start(pos)).await?;
+        let mut body = resp.bytes_stream();
+        let mut buf: Vec<u8> = Vec::with_capacity(BUFFER + (64 << 10));
+        let r = loop {
+            let chunk = tokio::select! { _ = stop.cancelled() => break Err(Error::Cancelled), c = body.next() => c };
+            let (last, end) = match chunk {
+                None => (true, map.lock().0[i].end),
+                Some(Err(e)) => break Err(net_err(&host, e)),
+                Some(Ok(b)) => {
+                    buf.extend_from_slice(&b);
+                    (false, map.lock().0[i].end)
+                }
+            };
+            let got = pos + buf.len() as u64;
+            if got > f.size {
+                break Err(Error::Invalid(format!("{} is larger than the registry said.", f.path)));
+            }
+            let full = got >= end;
+            if full {
+                buf.truncate((end - pos) as usize);
+            }
+            if full || last || buf.len() >= BUFFER {
+                if let Err(e) = file.write_all(&buf).await {
+                    break Err(disk_err(e));
+                }
+                if let Err(e) = file.flush().await {
+                    break Err(disk_err(e));
+                }
+                pos += buf.len() as u64;
+                buf.clear();
+                map.lock().0[i].pos = pos;
+            }
+            if full {
+                break Ok(());
+            }
+            if last {
+                break Err(Error::Network { host: host.clone(), reason: "the connection closed early".into() });
+            }
+        };
+        if !buf.is_empty() && matches!(r, Err(Error::Cancelled | Error::Network { .. })) && file.write_all(&buf).await.is_ok() && file.flush().await.is_ok() {
+            map.lock().0[i].pos = pos + buf.len() as u64;
+        }
         let synced = file.sync_all().await;
         drop(file);
         r?;
-        flushed.and(synced).map_err(disk_err)?;
-        if have != f.size {
-            return Err(Error::Network { host, reason: "the connection closed early".into() });
-        }
-        Ok(())
+        synced.map_err(disk_err)
     }
 
     async fn verify(&self, p: &Path, f: &JobFile, token: &CancellationToken) -> Result<()> {
@@ -571,13 +672,13 @@ impl Downloads {
             size: j.total,
             meta,
             license: j.license.clone(),
+            recipe: j.recipe.clone(),
             categories: j.categories.clone(),
             managed: true,
             added_at: now_iso(),
         })
     }
 
-    /// Ollama downloads into its own storage, resumes by itself and verifies digests.
     async fn pull(&self, id: &str, token: &CancellationToken) -> Result<()> {
         let job = self.job(id)?;
         let name = job.ollama.clone().unwrap_or_default();
@@ -622,6 +723,85 @@ impl Downloads {
     }
 }
 
+const SPLIT: u64 = 32 << 20;
+const BUFFER: usize = 1 << 20;
+
+fn is_range(r: &reqwest::Response, from: u64) -> bool {
+    r.status().as_u16() == 206 && r.headers().get("content-range").and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with(&format!("bytes {from}-")))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Seg {
+    start: u64,
+    pos: u64,
+    end: u64,
+    #[serde(skip)]
+    busy: bool,
+}
+
+struct Map(Vec<Seg>);
+
+impl Map {
+    fn fresh(size: u64) -> Self {
+        Self(vec![Seg { start: 0, pos: 0, end: size, busy: false }])
+    }
+    fn open(tmp: &Path, size: u64) -> Self {
+        let len = std::fs::metadata(tmp).map(|m| m.len()).unwrap_or(0);
+        if len == 0 || len > size {
+            return Self::fresh(size);
+        }
+        let saved: Option<Vec<Seg>> = std::fs::read(map_path(tmp)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        match saved {
+            Some(v) if Self::covers(&v, size) => Self(v),
+            Some(_) => Self::fresh(size),
+            None => Self(vec![Seg { start: 0, pos: len, end: size, busy: false }]),
+        }
+    }
+    fn covers(v: &[Seg], size: u64) -> bool {
+        let mut v: Vec<_> = v.iter().collect();
+        v.sort_by_key(|s| s.start);
+        v.iter().all(|s| s.start <= s.pos && s.pos <= s.end) && v.first().is_some_and(|s| s.start == 0) && v.last().is_some_and(|s| s.end == size) && v.windows(2).all(|w| w[0].end == w[1].start)
+    }
+    fn done(&self) -> u64 {
+        self.0.iter().map(|s| s.pos - s.start).sum()
+    }
+    fn next(&mut self, lines: usize) -> Option<usize> {
+        if let Some(i) = self.0.iter().position(|s| !s.busy && s.pos < s.end) {
+            return Some(i);
+        }
+        if lines < 2 {
+            return None;
+        }
+        let i = (0..self.0.len()).max_by_key(|i| self.0[*i].end - self.0[*i].pos)?;
+        let s = &mut self.0[i];
+        if s.end - s.pos < SPLIT / 2 {
+            return None;
+        }
+        let mid = s.pos + (s.end - s.pos) / 2;
+        let end = std::mem::replace(&mut s.end, mid);
+        self.0.push(Seg { start: mid, pos: mid, end, busy: false });
+        Some(self.0.len() - 1)
+    }
+    fn save(&self, tmp: &Path) -> Result<()> {
+        if self.0.len() == 1 && std::fs::metadata(tmp).is_ok_and(|m| m.len() == self.0[0].pos) {
+            self.forget(tmp);
+            return Ok(());
+        }
+        let new = map_path(tmp).with_extension("new");
+        std::fs::write(&new, serde_json::to_vec(&self.0)?).map_err(disk_err)?;
+        Ok(std::fs::rename(&new, map_path(tmp))?)
+    }
+    fn forget(&self, tmp: &Path) {
+        let _ = std::fs::remove_file(map_path(tmp));
+    }
+}
+
+fn map_path(tmp: &Path) -> PathBuf {
+    let mut s = tmp.as_os_str().to_owned();
+    s.push(".map");
+    s.into()
+}
+
 fn disk_err(e: std::io::Error) -> Error {
     if e.kind() == std::io::ErrorKind::StorageFull { Error::Invalid("The drive is full. Free some space, then resume.".into()) } else { e.into() }
 }
@@ -644,7 +824,6 @@ fn part(p: &Path) -> PathBuf {
     s.into()
 }
 
-/// Where a file goes. Re-checked here even though the catalogue already filtered names.
 fn target(j: &Job, f: &JobFile) -> Result<PathBuf> {
     if j.dir.is_empty() || !Path::new(&j.dir).is_absolute() || !hf::valid_file_path(&f.path) {
         return Err(Error::Invalid(format!("Unsafe file name in this repository: {}", f.path)));
@@ -658,11 +837,10 @@ fn bytes_on_disk(j: &Job) -> u64 {
     }
     j.files
         .iter()
-        .map(|f| if f.done { f.size } else { target(j, f).ok().and_then(|p| std::fs::metadata(part(&p)).ok()).map(|m| m.len().min(f.size)).unwrap_or(0) })
+        .map(|f| if f.done { f.size } else { target(j, f).ok().filter(|p| part(p).is_file()).map(|p| Map::open(&part(&p), f.size).done()).unwrap_or(0) })
         .sum()
 }
 
-/// Smoothed speed, reported about three times a second.
 struct Meter {
     last: Instant,
     bytes: u64,
@@ -690,5 +868,38 @@ impl Meter {
             self.saved = Instant::now();
         }
         due
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn segments_cover_the_file() {
+        let size = 1u64 << 30;
+        let mut m = Map::fresh(size);
+        for _ in 0..8 {
+            let i = m.next(8).unwrap();
+            m.0[i].busy = true;
+        }
+        assert_eq!(m.0.len(), 8);
+        assert!(Map::covers(&m.0, size));
+        for s in &mut m.0 {
+            s.pos = s.end;
+        }
+        assert_eq!((m.done(), m.next(8)), (size, None));
+    }
+    #[test]
+    fn bookkeeping_survives_and_distrusts_damage() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("x.part");
+        std::fs::write(&p, vec![0u8; 100]).unwrap();
+        assert_eq!(Map::open(&p, 1000).done(), 100);
+        let m = Map(vec![Seg { start: 0, pos: 40, end: 50, busy: false }, Seg { start: 50, pos: 60, end: 100, busy: false }]);
+        m.save(&p).unwrap();
+        assert_eq!(Map::open(&p, 100).done(), 50);
+        std::fs::write(map_path(&p), br#"[{"start":0,"pos":90,"end":50}]"#).unwrap();
+        assert_eq!(Map::open(&p, 100).done(), 0);
     }
 }

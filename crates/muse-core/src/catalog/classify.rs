@@ -1,8 +1,6 @@
-//! Sorting models into categories and licence groups using only what registries publish
-//! (task tag, tags, name). Nothing here guesses quality.
 use serde::{Deserialize, Serialize};
 
-pub const CATEGORIES: &[&str] = &["chat", "reasoning", "coding", "vision", "audio", "embedding", "specialised", "image"];
+pub const CATEGORIES: &[&str] = &["chat", "reasoning", "coding", "vision", "audio", "embedding", "specialised", "image", "video"];
 
 pub fn categories(task: Option<&str>, tags: &[String], name: &str) -> Vec<String> {
     let n = name.to_lowercase();
@@ -14,15 +12,18 @@ pub fn categories(task: Option<&str>, tags: &[String], name: &str) -> Vec<String
         "image-text-to-text" | "visual-question-answering" | "image-to-text" | "any-to-any" | "video-text-to-text" | "document-question-answering" => c.push("vision"),
         "automatic-speech-recognition" | "text-to-speech" | "text-to-audio" | "audio-text-to-text" | "audio-to-audio" | "audio-classification" => c.push("audio"),
         "feature-extraction" | "sentence-similarity" | "text-ranking" => c.push("embedding"),
-        "text-to-image" | "image-to-image" | "text-to-video" | "image-to-video" | "image-text-to-image" => c.push("image"),
+        "text-to-image" | "image-to-image" | "image-text-to-image" => c.push("image"),
+        "text-to-video" | "image-to-video" | "image-text-to-video" | "video-to-video" => c.push("video"),
         "translation" => c.push("specialised"),
         _ => {}
     }
-    // Video and image generators often ship a language model as a helper, so the name decides.
-    if words.iter().any(|w| ["flux", "sdxl", "comfyui", "hunyuanvideo", "wan2", "ltxv", "ltx"].contains(w) || w.starts_with("wan2")) || sub(&["stable-diffusion", "text-to-video", "text-to-image", "-i2v", "-t2v"]) {
+    if words.iter().any(|w| ["hunyuanvideo", "ltxv", "ltx", "mochi", "cogvideox"].contains(w) || w.starts_with("wan2") && !w.starts_with("wan25")) || sub(&["text-to-video", "-i2v", "-t2v", "ti2v", "wan-1.3b", "lingbot-video"]) || task == Some("text-to-video") {
+        return vec!["video".into()];
+    }
+    if words.iter().any(|w| ["flux", "sdxl", "comfyui", "chroma", "hidream"].contains(w)) || sub(&["stable-diffusion", "text-to-image", "z-image", "qwen-image"]) {
         return vec!["image".into()];
     }
-    let other = c.iter().any(|x| matches!(*x, "audio" | "embedding" | "image"));
+    let other = c.iter().any(|x| matches!(*x, "audio" | "embedding" | "image" | "video"));
     if !other {
         if has(&["embedding", "embeddings", "embed", "reranker"]) || sub(&["-embed"]) {
             return vec!["embedding".into()];
@@ -47,11 +48,8 @@ pub fn categories(task: Option<&str>, tags: &[String], name: &str) -> Vec<String
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum LicenseClass {
-    /// OSI-style licence: use, change and share, including commercially.
     OpenSource,
-    /// Weights are free to download under the maker's own terms.
     OpenWeight,
-    /// Non-commercial or research-only terms.
     Restricted,
     #[default]
     Unknown,
@@ -71,14 +69,11 @@ pub fn license_class(l: Option<&str>) -> LicenseClass {
     }
 }
 
-/// llama.cpp architectures that are not text generators.
 pub fn is_non_chat_arch(a: &str) -> bool {
     let a = a.to_lowercase();
     a.contains("bert") || a.contains("embedding") || matches!(a.as_str(), "clip" | "mmproj" | "t5encoder" | "whisper" | "flux" | "sd1" | "sdxl" | "sd3" | "wan" | "ltxv" | "hunyuan" | "hunyuan_video" | "qwen_image" | "wavtokenizer-dec" | "pig" | "cog" | "aura" | "hidream" | "cosmos" | "lumina2" | "z_image" | "chroma" | "snac")
 }
 
-/// Same model, different repackager: "bartowski/Llama-3.2-1B-Instruct-GGUF" and
-/// "unsloth/Llama-3.2-1B-Instruct-GGUF" share a key.
 pub fn family_key(id: &str) -> String {
     let n = id.rsplit('/').next().unwrap_or(id).to_lowercase();
     let mut n = n.replace(['_', '.', ' '], "-");
@@ -95,7 +90,6 @@ pub fn family_key(id: &str) -> String {
             }
         }
         if n.len() == before {
-            // Registries disagree on whether a Muse name includes its size.
             static SIZE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(muse-.+?)-\d+b(?:-a\d+b)?$").unwrap());
             return SIZE.captures(&n).map_or(n.clone(), |c| c[1].to_string());
         }
@@ -117,6 +111,8 @@ mod tests {
         assert_eq!(cat("automatic-speech-recognition", &[], "whisper-large-v3"), ["audio"]);
         assert_eq!(cat("text-to-image", &["code"], "FLUX.1"), ["image"]);
         assert_eq!(cat("", &[], "Llama-3.2-1B"), ["chat"]);
+        assert_eq!(cat("text-to-video", &[], "Wan2.2-TI2V-5B-GGUF"), ["video"]);
+        assert_eq!(cat("image-text-to-text", &[], "Z-Image-Turbo-GGUF"), ["image"]);
     }
     #[test]
     fn licences() {

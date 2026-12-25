@@ -1,5 +1,3 @@
-//! Models stored as files on this computer. A model appears here only after every file
-//! was downloaded and verified, or after the user imported it.
 use crate::{catalog::FileRef, db::Db, error::*, gguf::{self, GgufMeta}, util::*};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -10,23 +8,20 @@ use std::sync::Arc;
 #[serde(rename_all = "camelCase", default)]
 pub struct Installed {
     pub id: String,
-    /// Catalogue key, when it came from a registry.
     pub key: Option<String>,
     pub variant: Option<String>,
     pub name: String,
     pub creator: Option<String>,
     pub quant: Option<String>,
-    /// First GGUF file; the runtime finds further parts by name.
     pub path: String,
     pub projector: Option<String>,
     pub files: Vec<String>,
-    /// Registry state at download time, used to detect updates.
     pub origin: Vec<FileRef>,
     pub size: u64,
     pub meta: GgufMeta,
     pub license: Option<String>,
     pub categories: Vec<String>,
-    /// True when Muse AI created the files and may delete them.
+    pub recipe: Option<String>,
     pub managed: bool,
     pub added_at: String,
 }
@@ -51,7 +46,6 @@ impl Store {
         Ok(())
     }
 
-    /// Register files the user already has. Files stay where they are and are never deleted by Muse AI.
     pub fn import(&self, path: &Path) -> Result<Installed> {
         if !path.is_absolute() || path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("gguf")) != Some(true) {
             return Err(Error::Invalid("Choose a model file ending in .gguf.".into()));
@@ -67,7 +61,6 @@ impl Store {
             return Err(Error::Invalid("This model has already been added.".into()));
         }
         let stem = clean.file_stem().unwrap_or_default().to_string_lossy().to_string();
-        // A projector next to the model enables images.
         let projector = clean.parent().and_then(|d| std::fs::read_dir(d).ok()).and_then(|d| {
             let c: Vec<PathBuf> = d.flatten().map(|e| e.path()).filter(|p| { let n = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase(); n.contains("mmproj") && n.ends_with(".gguf") }).collect();
             (c.len() == 1).then(|| c[0].to_string_lossy().to_string())
@@ -91,8 +84,6 @@ impl Store {
         Ok(m)
     }
 
-    /// Remove a model. Only files Muse AI downloaded are deleted; imported files are left alone.
-    /// Returns the bytes freed.
     pub fn remove(&self, id: &str) -> Result<u64> {
         let m = self.get(id)?;
         let mut freed = 0;
@@ -100,7 +91,7 @@ impl Store {
             let others: Vec<String> = self.list()?.into_iter().filter(|o| o.id != m.id).flat_map(|o| o.files.into_iter().chain(o.projector)).collect();
             for f in m.files.iter().chain(m.projector.iter()).filter(|f| !others.contains(f)) {
                 let p = Path::new(f);
-                if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("gguf")) != Some(true) || !p.is_absolute() {
+                if !p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("gguf") || e.eq_ignore_ascii_case("safetensors")) || !p.is_absolute() {
                     return Err(Error::Invalid("Refused to delete an unexpected file.".into()));
                 }
                 match std::fs::metadata(p) {
@@ -112,7 +103,6 @@ impl Store {
                     Err(e) => return Err(e.into()),
                 }
             }
-            // Tidy up now-empty repository folders; remove_dir refuses non-empty ones.
             for d in Path::new(&m.path).ancestors().skip(1).take(2) {
                 if std::fs::remove_dir(d).is_err() {
                     break;
@@ -124,7 +114,6 @@ impl Store {
     }
 }
 
-/// All parts of a split model, checking none are missing.
 pub fn split_parts(p: &Path) -> Result<Vec<PathBuf>> {
     let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
     let re = regex::Regex::new(r"(?i)^(.*)-(\d{5})-of-(\d{5})\.gguf$").unwrap();

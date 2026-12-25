@@ -1,11 +1,3 @@
-// Drives the real app with a real engine. No mocks.
-//   MUSE_E2E_GGUF  a small GGUF chat model to import
-//   MUSE_E2E_ONLINE=1 also reads the live catalogue and starts a real download
-//   MUSE_E2E_BIN   a folder holding llama-server (and ollama, optionally)
-//   MUSE_E2E_VOICE a folder with the voice files, to hear the companion speak
-//   MUSE_E2E_TOOL_GGUF and MUSE_E2E_FILES, to use an extension: a chat model that can use tools,
-//                  and crates/muse-core/extensions/files after "npm ci"
-//   xvfb-run -a -s "-screen 0 1400x900x24" npm run test:e2e
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
@@ -49,7 +41,7 @@ await step("hardware report opens", async () => {
   await a.click("Close", "[role=dialog]");
 });
 await step("every page opens", async () => {
-  for (const [p, t, n] of [["Muse models", "Meta's open models", "05-explore"], ["Installed", "Engines", "06-models"], ["Performance", "Writing speed", "07-performance"], ["Benchmarks", "Run a benchmark", "08-benchmarks"], ["Settings", "Theme", "09-settings"]]) {
+  for (const [p, t, n] of [["Models", "Memory it takes here", "05-explore"], ["Create", "Pick a model to begin", "05-create"], ["Installed", "Programs that run models", "06-models"], ["Performance", "Writing speed", "07-performance"], ["Benchmarks", "Run a benchmark", "08-benchmarks"], ["Settings", "Theme", "09-settings"]]) {
     await a.go(p);
     await a.see(t);
     await a.shot(n);
@@ -64,7 +56,7 @@ await step("settings change the app", async () => {
   await a.see("Default context");
   await a.shot("11-settings-performance");
   await a.click("Privacy", "[role=tablist]");
-  await a.see("What Muse AI connects to");
+  await a.see("What Muse AI may connect to");
   await a.shot("12-privacy");
   await a.click("Application", "[role=tablist]");
   await a.click("Show recent");
@@ -108,18 +100,30 @@ if (gguf) {
   });
 }
 if (online) {
-  // The Muse models are 10 GB and more, so the transfer is started, watched, paused and cancelled.
-  await step("offers only Muse models, and downloads one after asking", async () => {
+  await step("finds the best model for a purpose, and downloads one after asking", async () => {
     await a.go("Home");
-    await a.until("recommendations", () => a.js(`return document.querySelectorAll('[aria-label="Muse models"] [role=tab]').length>=3`), 60000);
+    await a.until("recommendations", () => a.js(`return document.querySelectorAll('[aria-label="Suggested models"] [role=tab]').length>=3`), 90000);
     await sleep(900);
     await a.shot("20-home-live");
-    await a.go("Muse models");
-    await a.until("the models", () => a.js(`return document.querySelectorAll('main li h2').length>=3`), 30000);
-    const names = await a.js(`return [...document.querySelectorAll('main li h2')].map(h=>h.innerText)`);
-    assert.ok(names.every((n) => n.startsWith("Muse ")), names.join());
+    for (const [name, title] of [["Making pictures", "20-find-image"], ["Coding", "20-find-coding"]]) {
+      await a.click("Find my best model");
+      await a.see("What do you need a model for?");
+      await a.js(`[...document.querySelectorAll('[role=dialog] button')].find(b=>b.innerText.startsWith(${JSON.stringify(name)})).click()`);
+      await a.until("an answer", () => a.js(`const d=document.querySelector('[role=dialog]');return /^(Best for|Nothing fits)/.test(d?.innerText??'')`), 40000);
+      await sleep(700);
+      await a.shot(title);
+      await a.click("Close", "[role=dialog]");
+      await sleep(400);
+    }
+    await a.go("Models");
+    await a.until("the models", () => a.js(`return document.querySelectorAll('main li h3').length>=20`), 30000);
+    const makers = await a.js(`return [...new Set([...document.querySelectorAll('main li h3')].map(h=>h.innerText.split(/[-_ ]/)[0].toLowerCase()))]`);
+    assert.ok(makers.length >= 4, makers.join());
     await a.shot("21-explore-live");
-    await a.js(`document.querySelector('main li h2 button').click()`);
+    await a.type("Search the catalogue", "Muse-Glimmer-1.5-30B");
+    await a.until("the search result", () => a.js(`const h=document.querySelector('main li h3 button');return /muse.glimmer/i.test(h?.innerText??'')`), 15000);
+    await sleep(400);
+    await a.js(`document.querySelector('main li h3 button').click()`);
     await a.until("its versions", () => a.js(`const b=document.querySelector('[role=radio]');b?.click();return !!b`), 30000);
     await sleep(700);
     await a.shot("22-detail-live");
@@ -137,6 +141,21 @@ if (online) {
     await a.click("Cancel download");
     await a.see("Cancelled");
     await a.js(`document.querySelector('.fixed.inset-0.z-30')?.click()`);
+  });
+  await step("adds a skill from GitHub after showing it", async () => {
+    await a.go("Settings");
+    await a.click("Extensions", "[role=tablist]");
+    await a.type("GitHub address", "https://github.com/JuliusBrussee/caveman\n");
+    await a.see("Nothing from this project was run", 30000);
+    await a.shot("25-skill");
+    await a.click("Add caveman");
+    await a.see("Added");
+    await a.click("Close", "[role=dialog]");
+    await a.see("Your skills");
+    await a.js(`document.querySelector('[role=switch][aria-label=caveman]').click()`);
+    await a.click("Privacy", "[role=tablist]");
+    await a.see("codeload.github.com", 10000);
+    await a.shot("26-contacts");
   });
 }
 if (gguf) {
@@ -158,7 +177,7 @@ if (gguf) {
     await a.click("Stop");
     await a.see("stopped");
     await a.click("Regenerate");
-    await a.click("Stop", undefined, 1500).catch(() => {}); // a fast model may already be done
+    await a.click("Stop", undefined, 1500).catch(() => {});
     await a.until("idle", () => a.js(`return !document.querySelector('[aria-label="Stop"]')`));
     await a.click("Conversation settings");
     await a.type("Maximum reply length", "5\n");
@@ -186,7 +205,6 @@ if (gguf) {
     await a.shot("16-benchmark");
   });
 }
-// A model that can use tools, and the folder of the real Files extension with its packages.
 const { MUSE_E2E_TOOL_GGUF: tools, MUSE_E2E_FILES: files } = process.env;
 if (tools && files) {
   await step("an extension reads and writes a real file, each time after asking", async () => {
@@ -244,7 +262,6 @@ if (tools && files) {
 await step("data survives a restart and nothing is left running", async () => {
   const home = a.home;
   await a.quit();
-  // A process in state Z has ended and only waits for the system to clear its entry.
   const alive = execFileSync("ps", ["-eo", "stat,comm,args"], { encoding: "utf8" }).split("\n").filter((l) => !l.startsWith("Z"));
   assert.deepEqual(alive.filter((l) => /^\S+\s+llama-server\s/.test(l)), [], "an engine process was left behind");
   assert.deepEqual(alive.filter((l) => /^\S+\s+\S+\s+\S*node .*server-filesystem/.test(l)), [], "an extension was left running");
@@ -257,7 +274,7 @@ await step("data survives a restart and nothing is left running", async () => {
   if (gguf) {
     await a.go("Chat");
     if (process.env.MUSE_E2E_TOOL_GGUF) {
-      await a.see("Notes: Write File, not allowed"); // the newest conversation, with what its tools did
+      await a.see("Notes: Write File, not allowed");
       await a.click("Name three primary colours.");
     }
     await a.see("Write a long story about the sea.");

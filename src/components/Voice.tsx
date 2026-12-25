@@ -2,14 +2,8 @@ import { useEffect, useRef, type RefObject } from "react";
 import { color, css, fit, loop, mix, still } from "../lib/paint";
 
 const PITCH = 7, WIDTH = 3;
-/** The mark, as five blocks of bars: how tall each is, and how far it hangs above the ground. */
 const M: [tall: number, lift: number][] = [[1, 0], [0.58, 0.42], [0.58, 0.17], [0.58, 0.42], [1, 0]];
 
-/**
- * A line of bars that stands up while a model works. `beat` is raised by whoever feeds it,
- * for instance by each piece of text that arrives, so the height follows real activity.
- * With `mark` it rests in the shape of the logo instead of lying flat.
- */
 export function Voice({ active, beat, height = 40, mark, className }: { active: boolean; mark?: boolean; beat?: RefObject<number>; height?: number; className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const on = useRef(active);
@@ -35,7 +29,6 @@ export function Voice({ active, beat, height = 40, mark, className }: { active: 
       const s = Math.min(dt, 32) / 1000, t = now / 1000;
       let moving = on.current && !calm;
       for (let i = 0; i < n; i++) {
-        // Three slow waves that never line up read as speech rather than as a pattern.
         const a = Math.sin(i * 0.19 + t * 3.1) + Math.sin(i * 0.47 - t * 4.3) + Math.sin(i * 0.083 + t * 1.7);
         const u = (i / n) * 5, block = Math.min(4, u | 0);
         const seam = u - block < 6 / n && block > 0;

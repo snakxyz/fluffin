@@ -1,7 +1,3 @@
-//! Ollama model library. Ollama has no documented catalogue API, so the public library
-//! page is read for discovery; sizes and digests come from its registry protocol.
-//! If the page layout changes, parsing yields nothing and the app reports it instead of
-//! showing wrong data.
 use super::{classify, quant, ModelEntry, Page, Variant};
 use crate::{error::*, net::*};
 use regex::Regex;
@@ -22,10 +18,15 @@ pub fn valid_name(s: &str) -> bool {
 }
 
 impl OllamaLibrary {
-    /// Every model in the library, on one page.
     pub fn library_url(&self) -> String {
         format!("{}/library", self.site)
     }
+    pub fn search_url(&self, q: &str) -> String {
+        let mut u = url::Url::parse(&format!("{}/search", self.site)).expect("static base url");
+        u.query_pairs_mut().append_pair("q", q);
+        u.into()
+    }
+
     pub async fn page(&self, url: &str) -> Result<Page> {
         let body = read_capped(self.net.get_retry(url).await?, 16 << 20).await?;
         let html = String::from_utf8_lossy(&body);
@@ -45,7 +46,6 @@ impl OllamaLibrary {
         Ok(parse_tags(&String::from_utf8_lossy(&b), &path))
     }
 
-    /// (download size, manifest digest, layers of interest) from the registry.
     pub async fn manifest(&self, name: &str) -> Result<Manifest> {
         if !valid_name(name) {
             return Err(Error::Invalid("That is not a valid Ollama model name.".into()));
@@ -91,7 +91,6 @@ pub fn parse_count(s: &str) -> Option<u64> {
     n.trim().parse::<f64>().ok().map(|n| (n * m) as u64)
 }
 
-/// "3 weeks ago" -> an ISO date, precise only to the unit given.
 fn relative_date(s: &str, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
     let s = s.to_lowercase();
     if s == "yesterday" {
@@ -120,8 +119,6 @@ pub fn parse_library(html: &str, site: &str) -> Vec<ModelEntry> {
             if !valid_name(&id) {
                 return None;
             }
-            // Read by meaning rather than by styling: labels are sizes, known abilities, or
-            // numbers next to the words "Pulls" and "Updated".
             let labels: Vec<String> = span.captures_iter(b).map(|c| text(&c[1].replace("&nbsp;", " "))).filter(|s| !s.is_empty()).collect();
             let pulls = labels.windows(2).find(|w| w[1] == "Pulls").and_then(|w| parse_count(&w[0]))?;
             let updated = date
@@ -130,10 +127,8 @@ pub fn parse_library(html: &str, site: &str) -> Vec<ModelEntry> {
                 .map(|d| d.and_utc().to_rfc3339())
                 .or_else(|| labels.windows(2).find(|w| w[0] == "Updated").and_then(|w| relative_date(&w[1], now)));
             let caps: Vec<String> = labels.iter().map(|l| l.to_lowercase()).filter(|l| ABILITIES.contains(&l.as_str())).collect();
-            // Sizes are lower case, unlike counts such as "32.2M".
             let sizes: Vec<String> = labels.iter().filter(|l| size.is_match(l)).cloned().collect();
             let has = |c: &str| caps.iter().any(|x| x == c);
-            // Cloud-only models list no local sizes.
             let cloud = has("cloud") && sizes.is_empty();
             let params = sizes.iter().filter_map(|s| quant::params_from_name(s)).min();
             let mut tags = caps.clone();
@@ -184,7 +179,6 @@ pub fn parse_tags(html: &str, path: &str) -> Vec<String> {
 pub fn variant(tag: &str, size: Option<u64>, base_params: Option<u64>) -> Variant {
     let q = quant::from_filename(tag);
     let params = quant::params_from_name(tag).or(base_params);
-    // Library defaults without a quantisation in the tag are normally Q4_K_M; say it is an estimate.
     let est = params.and_then(|p| quant::estimate_size(p, q.as_deref().unwrap_or("Q4_K_M")));
     Variant { id: tag.into(), label: tag.into(), bits: q.as_deref().and_then(quant::bits), quant: q, size: size.or(est), size_exact: size.is_some(), files: vec![], params, compat: None }
 }
@@ -192,7 +186,6 @@ pub fn variant(tag: &str, size: Option<u64>, base_params: Option<u64>) -> Varian
 #[cfg(test)]
 mod tests {
     use super::*;
-    // Cut down from the real page (December 2026).
     const PAGE: &str = r#"<html><ul><li class="nav"><a href="/blog">Blog</a></li><li  class="flex"> <a href="/library/gemma4" class="group"><div title="gemma4"><h2><span class="truncate">gemma4</span></h2>
       <p class="max-w-lg break-words text-md">Frontier-level performance at each size &amp; more.</p></div>
       <span  class="bg-indigo-50">vision</span><span  class="bg-cyan-50">cloud</span><span  class="x">e2b</span><span  class="x">31b</span>

@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { api, errorText } from "./api";
 import type * as T from "./types";
 
-export type Page = "home" | "explore" | "models" | "chat" | "performance" | "benchmarks" | "settings";
+export type Page = "home" | "explore" | "create" | "models" | "chat" | "performance" | "benchmarks" | "settings";
 export interface Toast { id: number; tone: "info" | "good" | "bad"; text: string }
 
 interface State {
@@ -19,12 +19,15 @@ interface State {
   local: T.LocalModels | null;
   downloads: T.Job[];
   catalog: T.CatalogStatus | null;
-  /** Bumped when catalogue contents change, so open lists reload. */
   catalogRev: number;
   recommendations: T.Recommendation[] | null;
   modelStates: Record<string, T.ModelState>;
   lastReply: T.Message | null;
   detailKey: string | null;
+  finder: string | null;
+  calling: boolean;
+  exploreText: string;
+  skills: T.Skill[];
   compare: string[];
   comparing: boolean;
   confirm: { key: string; variant: string; context?: number } | null;
@@ -32,15 +35,12 @@ interface State {
   downloadsOpen: boolean;
   conversationId: string | null;
   bench: { progress: T.BenchProgress | null; running: boolean; error: string | null };
-  /** Getting the engine ready without questions. */
   setup: { state: "idle" | "running" | "done" | "error"; error?: string };
-  installProgress: { done: number; total: number; step: string } | null;
-  /** The companion's voice: whether it is here, whether its dialog is open, and the download. */
+  installProgress: { id: string; done: number; total: number; step: string } | null;
   voice: T.VoiceStatus | null;
   voiceAsk: boolean;
   voiceJob: { done: number; total: number } | null;
   extensions: T.Extension[] | null;
-  /** The extension being added; "custom" for one the person brought. */
   extensionJob: { id: string; step: string; done: number; total: number } | null;
   toasts: Toast[];
 }
@@ -63,6 +63,10 @@ export const useStore = create<State>(() => ({
   modelStates: {},
   lastReply: null,
   detailKey: null,
+  finder: null,
+  calling: false,
+  exploreText: "",
+  skills: [],
   compare: [],
   comparing: false,
   confirm: null,
@@ -90,7 +94,6 @@ export function toast(text: string, tone: Toast["tone"] = "info") {
   setTimeout(() => dismissToast(id), tone === "bad" ? 9000 : 4500);
 }
 export const dismissToast = (id: number) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
-/** Run an action and show its error, if any. Returns undefined when it failed. */
 export async function attempt<R>(p: Promise<R>, ok?: string): Promise<R | undefined> {
   try {
     const r = await p;
@@ -107,7 +110,7 @@ export const openModel = (key: string | null) => set({ detailKey: key });
 
 export async function updateSettings(p: Partial<T.Settings>): Promise<boolean> {
   const before = get().settings;
-  set({ settings: { ...before, ...p } }); // feels instant; rolled back if refused
+  set({ settings: { ...before, ...p } });
   try {
     set({ settings: await api.saveSettings({ ...before, ...p }) });
   } catch (e) {
@@ -159,7 +162,6 @@ export async function scan() {
 }
 export const hasEngine = () => !!get().runtimes?.some((r) => r.running || (r.id === "llamacpp" && r.installed));
 const needsEngine = () => !hasEngine() || !!get().runtimes?.some((r) => r.outdated);
-/** Install the engine that runs the models. What it is doing shows on the first screen and in the top bar. */
 export async function setupEngine() {
   if (get().setup.state === "running") return;
   set({ setup: { state: "running" }, installProgress: null });
@@ -167,7 +169,7 @@ export async function setupEngine() {
     await api.setupEngine();
     await refreshEngines();
     set({ setup: { state: "done" } });
-    if (get().settings.onboarded) toast("The engine is ready", "good");
+    if (get().settings.onboarded) toast("Muse AI is set up and can run models", "good");
   } catch (e) {
     const cancelled = /cancel/i.test(errorText(e));
     set({ setup: cancelled ? { state: "idle" } : { state: "error", error: errorText(e) } });
@@ -176,7 +178,6 @@ export async function setupEngine() {
     set({ installProgress: null });
   }
 }
-/** The one button on the first screen: look at the computer, then get the engine. */
 export async function setUpComputer() {
   await scan();
   const { hardware, settings } = get();
@@ -186,7 +187,6 @@ export async function refreshVoice() {
   const voice = await api.voiceStatus().catch(() => null);
   if (voice) set({ voice });
 }
-/** Runs only after the person has confirmed the download. */
 export async function installVoice() {
   if (get().voiceJob) return;
   set({ voiceJob: { done: 0, total: get().voice?.size ?? 0 } });
@@ -202,7 +202,8 @@ export async function installVoice() {
   }
 }
 export async function refreshExtensions() {
-  try { set({ extensions: await api.extensions() }); } catch { /* the last list stays */ }
+  api.skills().then((skills) => set({ skills }), () => {});
+  try { set({ extensions: await api.extensions() }); } catch { }
 }
 export function toggleCompare(key: string) {
   const c = get().compare;
@@ -216,12 +217,11 @@ export async function startChat(reference: string | null) {
   const c = await attempt(api.createConversation(model, emptyParams()));
   if (c) go("chat", { conversationId: c.id });
 }
-export const emptyParams = (): T.ChatParams => ({ systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null });
+export const emptyParams = (): T.ChatParams => ({ systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null, thinking: null, plain: false });
 
 export function usableModels(l: T.LocalModels | null): T.LocalModel[] {
   return (l?.models ?? []).filter((m) => m.chat && !m.missing);
 }
-/** What to call a model that a message or result refers to, even after it was removed. */
 export function modelName(reference: string | null | undefined): string | null {
   if (!reference) return null;
   const m = get().local?.models.find((x) => x.reference === reference);
@@ -229,7 +229,6 @@ export function modelName(reference: string | null | undefined): string | null {
   const id = reference.slice(reference.indexOf(":") + 1);
   return /^[0-9a-f]{32}$/.test(id) ? "a removed model" : (id.split("/").pop() ?? id);
 }
-/** The chosen default, else the loaded model, else the first in the preferred engine. */
 export function defaultModel(): string | null {
   const { local, settings } = get();
   const all = usableModels(local);
@@ -262,7 +261,7 @@ export async function boot() {
       }),
       listen<T.Message>("chat:done", ({ payload }) => payload.stats && set({ lastReply: payload })),
       listen<T.BenchProgress | null>("bench:progress", ({ payload }) => set((s) => ({ bench: { ...s.bench, progress: payload } }))),
-      listen<{ done: number; total: number; step: string }>("runtime:install", ({ payload }) => set({ installProgress: payload })),
+      listen<NonNullable<State["installProgress"]>>("runtime:install", ({ payload }) => set({ installProgress: payload })),
       listen<{ done: number; total: number }>("voice:install", ({ payload }) => get().voiceJob && set({ voiceJob: payload })),
     ]);
     const [settings, hardware, downloads, catalog] = await Promise.all([api.settings(), api.hardware(), api.downloads(), api.catalogStatus()]);
@@ -275,7 +274,6 @@ export async function boot() {
     void refreshVoice();
     void refreshExtensions();
     if (settings.autoRefreshHours > 0 && !settings.localOnly) void refreshCatalog(false);
-    // Engines can be started or stopped outside the app.
     setInterval(() => document.visibilityState === "visible" && void refreshEngines(), 20000);
     window.addEventListener("focus", () => void refreshEngines());
   } catch (e) {

@@ -4,11 +4,11 @@ import { api, errorText } from "../lib/api";
 import { bytes, tokens } from "../lib/format";
 import { attempt, go, refreshExtensions, toast, useStore } from "../lib/store";
 import type { CustomExtension, Extension } from "../lib/types";
+import { SkillsPanel } from "./Skills";
 import { Bar, Button, Confirm, IconButton, Modal, Notice, Panel, Toggle } from "./ui";
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** Adding runs in the core; the store keeps the progress, so leaving the page loses nothing. */
 async function add(id: string, name: string, work: () => Promise<void>) {
   useStore.setState({ extensionJob: { id, step: "Starting", done: 0, total: 0 } });
   try {
@@ -54,11 +54,11 @@ function Item({ e, onAdd, onRemove }: { e: Extension; onAdd: () => void; onRemov
   );
 }
 
-function OwnDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+function OwnDialog({ open, start, onClose }: { open: boolean; start: string; onClose: () => void }) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<CustomExtension[] | null>(null);
   const [bad, setBad] = useState<string | null>(null);
-  useEffect(() => { if (open) { setText(""); setFound(null); setBad(null); } }, [open]);
+  useEffect(() => { if (open) { setText(start); setFound(null); setBad(null); } }, [open]);
   const check = () => api.readCustomExtension(text).then((f) => { setFound(f); setBad(null); }, (e) => setBad(errorText(e)));
   const run = () => { onClose(); void add("custom", found!.map((f) => f.name).join(", "), () => api.addCustomExtension(text, found!.map((f) => f.command))); };
   const size = Math.max(0, ...(found ?? []).map((f) => f.download));
@@ -66,7 +66,7 @@ function OwnDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
     <Modal open={open} onClose={onClose} title={found ? "Run this program?" : "Add your own extension"} width="max-w-xl" footer={found ? <><Button onClick={() => setFound(null)} data-autofocus>Back</Button><Button variant="primary" onClick={run}>Run and add</Button></> : <><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!text.trim()} onClick={check}>Continue</Button></>}>
       <div className="space-y-4 px-7 py-2">
         {!found ? <>
-          <p className="text-muted">Extensions made for Claude or other apps that use MCP work here too, when they run on this computer. Paste the configuration from the extension's page.</p>
+          <p className="text-muted">Extensions made for Claude or other apps that use MCP work here too, when they run on this computer. Paste the configuration from the extension's page. Put your own key in place of any text such as YOUR-KEY.</p>
           <textarea data-autofocus aria-label="Configuration" spellCheck={false} className="field h-44 w-full resize-y font-mono text-xs" placeholder={'{ "mcpServers": { "name": { "command": "npx", "args": ["…"] } } }'} value={text} onChange={(e) => setText(e.target.value)} />
           {bad && <Notice tone="bad">{bad}</Notice>}
         </> : <>
@@ -85,6 +85,7 @@ export function ExtensionsTab() {
   const [want, setWant] = useState<{ e: Extension; folder: string | null } | null>(null);
   const [gone, setGone] = useState<Extension | null>(null);
   const [own, setOwn] = useState(false);
+  const [config, setConfig] = useState("");
   useEffect(() => void refreshExtensions(), []);
   const ask = async (e: Extension) => { const folder = e.needsFolder ? ((await attempt(api.pickFolder())) ?? null) : null; if (!e.needsFolder || folder) setWant({ e, folder }); };
   const e = want?.e;
@@ -93,7 +94,8 @@ export function ExtensionsTab() {
     <>
       <p className="max-w-xl text-lg text-muted">Extensions let a model do things, such as reading a file or opening a web page. You are asked first, and see exactly what it wants to do.</p>
       <Panel title="Ready to add"><div className="divide-y divide-line">{list?.filter((x) => x.maker).map((x) => <Item key={x.id} e={x} onAdd={() => ask(x)} onRemove={() => setGone(x)} />)}</div></Panel>
-      <Panel title="Your own" action={job?.id === "custom" ? <Job /> : <Button disabled={!!job} onClick={() => setOwn(true)}>Add your own</Button>}>
+      <SkillsPanel onProgram={(c) => { setConfig(c); setOwn(true); }} />
+      <Panel title="Your own" action={job?.id === "custom" ? <Job /> : <Button disabled={!!job} onClick={() => { setConfig(""); setOwn(true); }}>Add your own</Button>}>
         <div className="divide-y divide-line">{mine.map((x) => <Item key={x.id} e={x} onAdd={() => {}} onRemove={() => setGone(x)} />)}{!mine.length && <p className="py-4 text-muted">Many extensions made for Claude work here.</p>}</div>
       </Panel>
       <Confirm open={!!want} title={`Add ${e?.name ?? ""}?`} action={`Add ${e?.name ?? ""}`} onClose={() => setWant(null)} onConfirm={() => { const w = want!; setWant(null); void add(w.e.id, w.e.name, () => api.addExtension(w.e.id, w.folder)); }}>
@@ -105,12 +107,11 @@ export function ExtensionsTab() {
         </div>}
       </Confirm>
       <Confirm open={!!gone} title={`Remove ${gone?.name ?? ""}?`} action="Remove extension" danger onClose={() => setGone(null)} onConfirm={async () => { const g = gone!; setGone(null); await attempt(api.removeExtension(g.id), `${g.name} removed`); }}>{gone?.id === "memory" ? "Its program is deleted. The file with what it remembers stays, and is used again if you add it later." : gone?.needsFolder ? "Its program is deleted. Your folder and files are not touched." : "It can be added again later."}</Confirm>
-      <OwnDialog open={own} onClose={() => setOwn(false)} />
+      <OwnDialog open={own} start={config} onClose={() => setOwn(false)} />
     </>
   );
 }
 
-/** Next to the message box: which extensions the model may ask to use. */
 export function ExtensionsButton() {
   const list = useStore((s) => s.extensions);
   const [open, setOpen] = useState(false);

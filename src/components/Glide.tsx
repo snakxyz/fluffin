@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import { cx } from "./ui";
 
-/** One highlight that glides between the `data-glide` rows of its parent instead of each row lighting up by itself. */
 export function Glide({ className }: { className?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -11,7 +10,6 @@ export function Glide({ className }: { className?: string }) {
       const t = (e.target as Element).closest<HTMLElement>("[data-glide]");
       if (!t || t === at || !box.contains(t)) return;
       const [a, b] = [box.getBoundingClientRect(), t.getBoundingClientRect()];
-      // Coming in from outside it appears in place; from another row it slides over.
       el.style.transitionProperty = at ? "transform,opacity" : "opacity";
       el.style.transform = `translate3d(${b.left - a.left}px, ${b.top - a.top}px, 0)`;
       el.style.width = `${b.width}px`;

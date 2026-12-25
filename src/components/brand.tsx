@@ -1,12 +1,7 @@
 import { memo } from "react";
 import { cx } from "./ui";
 
-/**
- * One shape runs through the whole app: five upright bars. Set as an M it is the mark, at
- * rest it is a maker's badge, and moving it means a model is at work.
- */
 const M: [y: number, h: number][] = [[2, 12], [2, 7], [5, 7], [2, 7], [2, 12]];
-/** Drawn on a 16 unit grid with whole-number edges, so it is sharp at 16, 32 and 48. */
 export function Mark({ size = 16, className, busy }: { size?: number; className?: string; busy?: boolean }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden className={className}>
@@ -21,7 +16,6 @@ function hash(s: string) {
   h ^= h >>> 13;
   return Math.imul(h, 0x5bd1e995) >>> 0;
 }
-/** The same maker always gets the same badge, so lists can be scanned by shape. No remote images. */
 export const Glyph = memo(function Glyph({ seed, size = 36, quiet }: { seed: string; size?: number; quiet?: boolean }) {
   const h = hash(seed.toLowerCase());
   const lead = h % 5;
@@ -37,7 +31,6 @@ export const Glyph = memo(function Glyph({ seed, size = 36, quiet }: { seed: str
   );
 });
 
-/** Work in progress. */
 export function Pulse({ size = 16, className }: { size?: number; className?: string }) {
   return (
     <span aria-hidden className={cx("inline-flex shrink-0 items-center justify-between", className)} style={{ width: size, height: size }}>

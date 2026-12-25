@@ -36,7 +36,6 @@
   --default-transition-timing-function: cubic-bezier(0.22, 0.8, 0.24, 1);
 }
 
-/* Graphite and white do the work. The one colour means "this is the model": its memory, its speed, its writing. */
 :root {
   color-scheme: dark;
   --bg: #1b1b1a;
@@ -57,7 +56,6 @@
   --code: #151514;
   --shadow: 0 1px 1px #0003, 0 12px 32px -8px #0008, 0 32px 72px -24px #000a;
   --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
-  /* A spring that settles with one small overshoot, as a curve the compositor can run. */
   --spring: linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.047 21.2%, 1.057 23.4%, 1.052 26.4%, 1.013 36.6%, 0.999 45.5%, 0.997 56%, 1);
 }
 :root[data-theme="light"] {
@@ -118,14 +116,12 @@ textarea {
 ::selection {
   background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
-/* Motion. Only opacity and transform move, so it runs on the compositor at the display's own rate. */
 @keyframes rise {
   from {
     opacity: 0;
     transform: translate3d(0, 14px, 0);
   }
 }
-/* Pages arrive from the side they sit on in the top bar. */
 @keyframes page {
   from {
     opacity: 0;
@@ -171,7 +167,6 @@ textarea {
   animation: rise 480ms var(--ease) backwards;
   animation-delay: calc(min(var(--i, 0), 12) * 45ms);
 }
-/* What you send flies up out of the message box. */
 @keyframes sent {
   from {
     opacity: 0;
@@ -195,11 +190,9 @@ textarea {
   transform-origin: left;
   animation: grow-x 520ms var(--ease) backwards;
 }
-/* Memory is always drawn as upright bars, here as fine ones. */
 @utility ticks {
   mask: linear-gradient(90deg, #000 50%, transparent 50%) 0 0 / 6px 100% repeat-x;
 }
-/* Titles use the font's width axis: wide, tight and few. */
 @utility display {
   font-stretch: 113%;
   font-weight: 620;
@@ -207,7 +200,6 @@ textarea {
   word-spacing: 0.06em;
   line-height: 1.06;
 }
-/* Opens to the height of its content. */
 @utility fold {
   display: grid;
   grid-template-rows: 0fr;
@@ -226,7 +218,6 @@ textarea {
     }
   }
 }
-/* One digit of a rolling number: a strip of ten that slides to the right one. */
 .roll {
   display: inline-flex;
   overflow: hidden;
@@ -242,7 +233,6 @@ textarea {
     content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9";
   }
 }
-/* The page steps back while a sheet is open over it. */
 main > * {
   transition: transform 420ms var(--ease), opacity 260ms ease-out;
   transform-origin: 0 50%;
@@ -251,7 +241,6 @@ main > * {
   transform: scale(0.955);
   opacity: 0.55;
 }
-/* Start: the mark stands up, then five shutters open onto the page. */
 .shutter {
   position: absolute;
   inset-block: 0;
@@ -259,48 +248,43 @@ main > * {
   width: calc(20% + 1px);
   background: var(--bg);
   transform-origin: 50% 0;
-  animation: shutter 620ms cubic-bezier(0.7, 0, 0.2, 1) calc(520ms + var(--i) * 55ms) forwards;
+  transition: transform 560ms cubic-bezier(0.7, 0, 0.2, 1);
+  transition-delay: calc(140ms + var(--i) * 55ms);
 }
-.intro-mark {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 126px;
-  height: 108px;
-  margin: -54px 0 0 -63px;
-  animation: intro-out 1400ms linear forwards;
-  & > i {
-    position: absolute;
-    left: calc(var(--i) * 27px);
-    width: 18px;
-    border-radius: 3px;
-    transform-origin: 50% 100%;
-    animation:
-      stand 520ms var(--spring) calc(var(--i) * 45ms) backwards,
-      leave 360ms cubic-bezier(0.6, 0, 0.9, 0.4) calc(560ms + var(--i) * 55ms) forwards;
-  }
+.intro[data-out="true"] {
+  pointer-events: none;
 }
-@keyframes shutter {
-  to {
-    transform: scaleY(0);
-  }
+.intro[data-out="true"] .shutter {
+  transform: scaleY(0);
 }
-@keyframes stand {
+.intro-words {
+  transition:
+    opacity 220ms ease-out,
+    transform 380ms cubic-bezier(0.6, 0, 0.9, 0.4);
+}
+.intro[data-out="true"] .intro-words {
+  opacity: 0;
+  transform: translate3d(0, -48px, 0);
+}
+.word {
+  animation: word 760ms var(--spring) calc(260ms + var(--i) * 110ms) backwards;
+}
+@keyframes word {
   from {
-    transform: scaleY(0);
+    transform: translate3d(0, 110%, 0) rotate(4deg);
   }
 }
-@keyframes leave {
+.call {
+  animation: call 460ms var(--ease) backwards;
+}
+@keyframes call {
+  from {
+    clip-path: inset(100% 0 0 0 round 32px 32px 0 0);
+  }
   to {
-    transform: translate3d(0, -70vh, 0) scaleY(2.4);
+    clip-path: inset(0 0 0 0 round 0);
   }
 }
-@keyframes intro-out {
-  to {
-    visibility: visible;
-  }
-}
-/* Send turns into stop: the arrow flies off and a square lands. */
 .swap > * {
   position: absolute;
   transition:
@@ -315,7 +299,6 @@ main > * {
   transform: translate3d(0, 18px, 0) scale(0.2) rotate(45deg);
   opacity: 0;
 }
-/* The pictures of a video land one after another. */
 @utility frame {
   animation: frame 420ms var(--spring) backwards;
   animation-delay: calc(var(--i, 0) * 40ms);
@@ -325,6 +308,13 @@ main > * {
     opacity: 0;
     transform: translate3d(-18px, 0, 0) scale(0.8);
   }
+}
+@utility model-row {
+  display: grid;
+  align-items: center;
+  column-gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr) 7.5rem 6rem 5.5rem 10rem 4rem;
+  content-visibility: auto;
 }
 @utility lift {
   box-shadow: var(--shadow);
@@ -354,7 +344,6 @@ main > * {
   background: var(--accent);
   animation: blink 1s steps(2) infinite;
 }
-/* Colours fade when the theme changes. A view transition would swallow clicks meanwhile. */
 [data-fading] * {
   transition:
     background-color 200ms ease-out,
@@ -393,7 +382,6 @@ main > * {
   }
 }
 
-/* Markdown in chat */
 .md {
   font-size: 0.9375rem;
   line-height: 1.65;
@@ -481,4 +469,8 @@ main > * {
 }
 .hljs-deletion {
   color: var(--bad);
+}
+
+[data-hidden] #root {
+  filter: blur(18px);
 }

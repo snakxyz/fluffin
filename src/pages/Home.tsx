@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { Download, MessageSquare } from "lucide-react";
+import { Download, MessageSquare, Phone, Target } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Companion } from "../components/Companion";
 import { Glide } from "../components/Glide";
@@ -11,7 +11,6 @@ import { UNKNOWN, bytes, params, percent, plain, tokens } from "../lib/format";
 import { go, openModel, refreshCatalog, scan, startChat, usableModels, useStore } from "../lib/store";
 import type { Recommendation, Sample } from "../lib/types";
 
-/** One live reading while the page is open. */
 function useLatest(): Sample | null {
   const [s, set] = useState<Sample | null>(null);
   useEffect(() => {
@@ -31,7 +30,7 @@ function Stat({ name, children }: { name: string; children: string }) {
 function Picks({ recs, at, onAt }: { recs: Recommendation[]; at: number; onAt: (i: number) => void }) {
   const local = useStore((s) => s.local);
   const { card: c, title, why } = recs[at]!;
-  const have = local?.models.find((m) => m.key === c.key && m.chat);
+  const have = local?.models.find((m) => m.key === c.key);
   const move = (e: React.KeyboardEvent) => {
     const n = e.key === "ArrowRight" ? at + 1 : e.key === "ArrowLeft" ? at - 1 : -1;
     if (n < 0 || n >= recs.length) return;
@@ -41,20 +40,20 @@ function Picks({ recs, at, onAt }: { recs: Recommendation[]; at: number; onAt: (
   };
   return (
     <>
-      <div role="tablist" aria-label="Muse models" onKeyDown={move} className="flex flex-wrap gap-x-10 gap-y-2">
+      <div role="tablist" aria-label="Suggested models" onKeyDown={move} className="flex flex-wrap gap-x-10 gap-y-2">
         {recs.map((r, i) => (
-          <button key={r.slot} type="button" role="tab" aria-selected={i === at} tabIndex={i === at ? 0 : -1} onClick={() => onAt(i)} className={cx("display text-left text-2xl transition-[color,transform] active:scale-[0.98]", i === at ? "text-text" : "text-faint hover:text-muted")}>
-            {plain(r.card.name)}
+          <button key={r.slot} type="button" role="tab" aria-selected={i === at} tabIndex={i === at ? 0 : -1} onClick={() => onAt(i)} className={cx("text-left text-lg font-semibold transition-[color,transform] active:scale-[0.98]", i === at ? "text-text" : "text-faint hover:text-muted")}>
+            {r.title}
             <span aria-hidden className={cx("mt-2.5 block h-[3px] origin-left bg-accent transition-transform duration-420 ease-(--ease)", i !== at && "scale-x-0")} />
           </button>
         ))}
       </div>
       <div role="tabpanel" aria-label={title} className="mt-7 grid gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
         <div key={c.key} className="rise">
-          <p className="flex items-center gap-4 text-lg font-semibold">{title}{c.pick && <LevelBadge level={c.pick.compat.level} />}</p>
+          <p className="flex items-center gap-4 text-2xl font-semibold tracking-tight">{plain(c.name)}{c.pick && <LevelBadge level={c.pick.compat.level} />}</p>
           <ul className="mt-2 max-w-prose space-y-1 text-muted">{why.map((w) => <li key={w}>{w}</li>)}</ul>
           <div className="mt-6 flex flex-wrap gap-2">
-            {have ? <Button variant="primary" onClick={() => startChat(have.reference)}><MessageSquare size={15} />Chat</Button> : <Button variant="primary" onClick={() => openModel(c.key)}><Download size={15} />Choose a version</Button>}
+            {have ? <Button variant="primary" onClick={() => (have.chat ? startChat(have.reference) : go("create"))}><MessageSquare size={15} />{have.chat ? "Chat" : "Open Create"}</Button> : <Button variant="primary" onClick={() => openModel(c.key)}><Download size={15} />Choose a version</Button>}
             {have && <Button onClick={() => openModel(c.key)}>Details</Button>}
           </div>
         </div>
@@ -95,9 +94,10 @@ export function Home() {
             <p className="mt-3 text-lg text-muted">Your local AI workspace.</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            {settings.companion && <Companion size={168} live={busy} asleep={!!runtimes && !installed.length} className="pop mr-3 -mb-3 -mt-10" />}
-            <Button onClick={() => go("explore")}>Explore models</Button>
-            <Button variant="primary" onClick={() => (models.length ? startChat(null) : go("chat"))}><MessageSquare size={15} />Open chat</Button>
+            {settings.companion && <Companion size={190} live={busy} asleep={!!runtimes && !installed.length} className="pop mr-3 -mb-3 -mt-10" />}
+            {settings.companion && <Button onClick={() => useStore.setState({ calling: true })}><Phone size={15} />Call him</Button>}
+            <Button onClick={() => (models.length ? startChat(null) : go("chat"))}><MessageSquare size={15} />Open chat</Button>
+            <Button variant="primary" onClick={() => useStore.setState({ finder: "" })}><Target size={15} />Find my best model</Button>
           </div>
         </div>
         {!h ? <Empty title="Hardware has not been scanned" action={<Button variant="primary" onClick={rescan}>Scan this computer</Button>}>Muse AI needs these numbers to say which models fit.</Empty>
@@ -108,7 +108,7 @@ export function Home() {
       <section aria-label="Models" className="mt-14">
         {settings.localOnly && !catalog?.models ? <Notice action={<Button onClick={() => go("settings", { settingsTab: "privacy" })}>Privacy settings</Button>}>Local-only mode is on and no catalogue is saved yet, so there is nothing to recommend.</Notice>
           : !recs || (recs.length === 0 && catalog?.refreshing) ? <Skeleton className="h-64" />
-          : recs.length === 0 ? <Empty title={h ? "The Muse models have not been loaded" : "Scan this computer first"} action={h && <Button onClick={() => refreshCatalog(true)}>Load them now</Button>}>{h ? (catalog?.sources.find((s) => s.error)?.error ?? "Connect to the internet once. The list is then kept on this computer.") : "Ratings depend on your hardware."}</Empty>
+          : recs.length === 0 ? <Empty title={h ? "The model list has not been loaded" : "Scan this computer first"} action={h && <Button onClick={() => refreshCatalog(true)}>Load them now</Button>}>{h ? (catalog?.sources.find((s) => s.error)?.error ?? "Connect to the internet once. The list is then kept on this computer.") : "Ratings depend on your hardware."}</Empty>
           : <Picks recs={recs} at={at} onAt={(i) => setSlot(recs[i]!.slot)} />}
       </section>
 
@@ -117,7 +117,7 @@ export function Home() {
           {h ? <ul className="divide-y divide-line">
             {row("Processor", h.cpu.model ?? UNKNOWN, live?.cpu != null ? <Num value={live.cpu} format={percent} /> : null)}
             {row("Graphics", g?.name ?? "None found", lg?.utilization != null ? <Num value={lg.utilization} format={percent} /> : null)}
-            {row("Engine", installed.length ? installed.map((r) => r.name).join(", ") : runtimes ? "None yet" : "Checking", null)}
+            {row("Runs models with", installed.length ? installed.map((r) => r.name).join(", ") : runtimes ? "Not set up yet" : "Checking", null)}
             {row("Storage", drive ? `${bytes(drive.free)} free` : UNKNOWN, drive ? `of ${bytes(drive.total)}` : null)}
           </ul> : <Empty title="Not scanned yet" />}
         </Panel>

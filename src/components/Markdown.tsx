@@ -37,7 +37,6 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   );
 }
 
-/** Model output is untrusted: raw HTML is not rendered, images are not fetched, links open in the browser. */
 const Block = memo(function Block({ text }: { text: string }) {
   return (
       <ReactMarkdown
@@ -58,10 +57,6 @@ const Block = memo(function Block({ text }: { text: string }) {
   );
 });
 
-/**
- * Split at blank lines outside code, so a growing reply only re-renders its last part.
- * Anything that reaches across blank lines (lists, quotes, link definitions) stays together.
- */
 export function blocks(text: string): string[] {
   if (/^ {0,3}\[[^\]]+\]:/m.test(text)) return [text];
   const out: string[] = [];
@@ -83,7 +78,6 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return <div className="md selectable">{blocks(text).map((b, i) => <Block key={i} text={b} />)}</div>;
 });
 
-/** Engines send words in bursts. Letting them out at a steady pace makes the reply read smoothly. */
 export function LiveMarkdown({ text, live }: { text: string; live: boolean }) {
   const [n, setN] = useState(still() ? text.length : 0);
   const goal = useRef(text.length);
@@ -100,7 +94,6 @@ export function LiveMarkdown({ text, live }: { text: string; live: boolean }) {
     id = requestAnimationFrame(step);
     return () => cancelAnimationFrame(id);
   }, []);
-  // Never cut a character that takes two units in half.
   const cut = n < text.length && /[\uD800-\uDBFF]/.test(text[n - 1] ?? "") ? n - 1 : n;
   return <div className={live || n < text.length ? "writing" : undefined}><Markdown text={text.slice(0, cut)} /></div>;
 }

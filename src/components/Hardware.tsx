@@ -23,9 +23,8 @@ const STAGES: [string, string, (d: never) => string][] = [
 ] as [string, string, (d: never) => string][];
 
 const SETUP: Record<string, string> = { plan: "Choosing the right version", runtime: "Adding Microsoft's Visual C++ runtime. Windows asks for permission", check: "Starting it once to check" };
-/** What the engine setup is doing right now, in words. */
 export function useSetup() {
-  const setup = useStore((s) => s.setup), p = useStore((s) => s.installProgress);
+  const setup = useStore((s) => s.setup), q = useStore((s) => s.installProgress), p = q?.id === "llamacpp" ? q : null;
   return { ...setup, pct: p?.total ? (p.done / p.total) * 100 : 0, text: !p ? "Starting" : (SETUP[p.step] ?? p.step) + (p.total ? `, ${bytes(p.done)} of ${bytes(p.total)}` : "") };
 }
 
@@ -45,11 +44,11 @@ export function ScanProgress({ engine }: { engine?: boolean }) {
   );
   return (
     <div aria-live="polite">
-      <Progress value={setup.state === "running" ? setup.pct : ((done + (done === STAGES.length && !scanning ? 1 : 0)) / 7) * 100} active={scanning || setup.state === "running"} label={setup.state === "running" ? "Engine setup" : "Hardware scan"} height={30} />
+      <Progress value={setup.state === "running" ? setup.pct : ((done + (done === STAGES.length && !scanning ? 1 : 0)) / 7) * 100} active={scanning || setup.state === "running"} label={setup.state === "running" ? "Setup" : "Hardware scan"} height={30} />
       <ul className="mt-4">
         {STAGES.map(([id, label, fmt]) => row(id, label, stages[id]?.state, stages[id]?.state === "done" ? fmt(stages[id].data as never) : undefined))}
         {row("recommend", "Preparing model recommendations", done === STAGES.length ? (scanning ? "running" : "done") : undefined)}
-        {engine && row("engine", "Installing the engine", setup.state === "running" ? "running" : setup.state === "done" ? "done" : undefined, setup.state === "running" ? setup.text : setup.state === "done" ? "llama.cpp" : undefined)}
+        {engine && row("engine", "Adding the program that runs models", setup.state === "running" ? "running" : setup.state === "done" ? "done" : undefined, setup.state === "running" ? setup.text : setup.state === "done" ? "llama.cpp" : undefined)}
       </ul>
     </div>
   );
@@ -123,7 +122,6 @@ export function FirstRun() {
   const engine = settings.autoSetup && !settings.localOnly;
   const finish = () => updateSettings({ onboarded: true });
   const acc = h?.gpus.filter((g) => g.kind !== "integrated" && (g.vramTotal ?? 0) >= 2 * 1024 ** 3) ?? [];
-  // Every finished stage and every bit of the download gives the bars a push.
   const beat = useRef(0);
   const done = Object.values(stages).filter((s) => s.state === "done").length;
   const got = useStore((s) => s.installProgress?.done ?? 0);
@@ -137,17 +135,17 @@ export function FirstRun() {
       <div className="mt-auto">{ready ? <MemoryField regions={regions(h)} model={best?.card.pick?.compat} rows={6} /> : <Voice active={working} beat={beat} height={200} mark />}</div>
       <div className="mt-12 grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <div key={String(ready)} className="rise">
-          <h1 className="display text-4xl text-balance">{ready ? "This computer is ready" : setup.state === "running" ? "Installing the engine" : "Your own AI, on this computer"}</h1>
+          <h1 className="display text-4xl text-balance">{ready ? "This computer is ready" : setup.state === "running" ? "Adding what runs the models" : "Your own AI, on this computer"}</h1>
           <p className="mt-4 max-w-md text-lg text-muted">{!ready ? (setup.state === "running" ? "llama.cpp runs the models. It comes from its official GitHub page, and every file is checked before use." : "Muse AI looks at your hardware, picks what fits and sets everything up. Nothing about this computer is sent anywhere.")
-            : best ? <><span className="mr-2 inline-block h-4 w-1 bg-accent align-[-0.1em]" aria-hidden />{plain(best.card.name)} fits, using about {bytes(best.card.pick?.compat.total)} of its memory.</> : "These bars are its memory. Muse AI rates every Muse model against them."}</p>
+            : best ? <><span className="mr-2 inline-block h-4 w-1 bg-accent align-[-0.1em]" aria-hidden />{plain(best.card.name)} fits, using about {bytes(best.card.pick?.compat.total)} of its memory.</> : "These bars are its memory. Muse AI rates every model against them."}</p>
           {ready && setup.state === "error" && <div className="mt-5 max-w-lg"><Notice tone="warn" action={<Button onClick={() => void setupEngine()}>Try again</Button>}>The engine could not be installed: {setup.error}</Notice></div>}
           <div className="mt-8 flex flex-wrap gap-2">
             {ready ? <>{best && have ? <><Button variant="primary" onClick={open}>Get {plain(best.card.name)}</Button><Button onClick={finish}>Open Muse AI</Button></> : <Button variant="primary" onClick={finish}>Open Muse AI</Button>}</>
               : <><Button variant="primary" busy={working} onClick={() => void setUpComputer()}>{setup.state === "running" ? "Installing" : started ? "Scanning" : "Set up this computer"}</Button>{setup.state === "running" ? <Button variant="ghost" onClick={() => void api.cancelInstall()}>Cancel</Button> : <Button variant="ghost" onClick={finish} disabled={working}>Skip for now</Button>}</>}
           </div>
-          {!started && !ready && <div className="mt-8 flex max-w-md items-center gap-3 text-sm text-muted"><Toggle label="Install the engine" checked={settings.autoSetup} onChange={(autoSetup) => updateSettings({ autoSetup })} /><span>Also install llama.cpp, the free engine that runs the models. If Windows lacks Microsoft's Visual C++ runtime, that is added too.</span></div>}
+          {!started && !ready && <div className="mt-8 flex max-w-md items-center gap-3 text-sm text-muted"><Toggle label="Install llama.cpp" checked={settings.autoSetup} onChange={(autoSetup) => updateSettings({ autoSetup })} /><span>Also install llama.cpp, the free program that runs the models. If Windows lacks Microsoft's Visual C++ runtime, that is added too.</span></div>}
         </div>
-        <div className="min-h-80">{ready ? <Facts className="rise gap-y-3" rows={[["Processor", h.cpu.model ?? UNKNOWN], ["Graphics", list(h.gpus)], ["Memory for models", acc.length ? `${bytes(acc.reduce((a, g) => a + (g.vramTotal ?? 0), 0))} graphics, ${bytes(h.memory.total)} system` : `${bytes(h.memory.total)} system`], ["Free storage", bytes(h.drives.reduce((a, d) => a + d.free, 0))], ["Engine", have ? runtimes!.filter((r) => r.installed || r.running).map((r) => r.name).join(", ") : "Not installed"]]} /> : <ScanProgress engine={engine} />}</div>
+        <div className="min-h-80">{ready ? <Facts className="rise gap-y-3" rows={[["Processor", h.cpu.model ?? UNKNOWN], ["Graphics", list(h.gpus)], ["Memory for models", acc.length ? `${bytes(acc.reduce((a, g) => a + (g.vramTotal ?? 0), 0))} graphics, ${bytes(h.memory.total)} system` : `${bytes(h.memory.total)} system`], ["Free storage", bytes(h.drives.reduce((a, d) => a + d.free, 0))], ["Runs models with", have ? runtimes!.filter((r) => r.installed || r.running).map((r) => r.name).join(", ") : "Not installed"]]} /> : <ScanProgress engine={engine} />}</div>
       </div>
       <div className="mb-auto" />
     </div>

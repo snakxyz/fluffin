@@ -1,4 +1,3 @@
-//! Ollama, through its documented local HTTP API.
 use super::*;
 use crate::{net::*, util::*};
 use parking_lot::{Mutex, RwLock};
@@ -14,7 +13,6 @@ pub struct Ollama {
     child: Mutex<Option<tokio::process::Child>>,
 }
 
-/// How long Ollama keeps an idle model. Zero means until it is unloaded.
 fn keep_alive(minutes: u32) -> Value {
     if minutes == 0 { json!(-1) } else { json!(format!("{minutes}m")) }
 }
@@ -47,7 +45,6 @@ impl Ollama {
         c.into_iter().find(|p| p.is_file()).or_else(|| find_on_path("ollama"))
     }
 
-    /// Start the user's own Ollama installation. It is stopped again when Muse AI closes.
     pub async fn start(&self) -> Result<()> {
         if self.version().await.is_ok() {
             return Ok(());
@@ -131,7 +128,6 @@ fn is_cloud(m: &Value) -> bool {
     set("remote_host") || set("remote_model") || m["name"].as_str().is_some_and(|n| n.ends_with("-cloud") || n.ends_with(":cloud"))
 }
 
-/// Ollama can also list models that run on ollama.com. Those are not local and are left out.
 pub fn parse_models(v: &Value) -> Vec<LocalModel> {
     v["models"]
         .as_array()
@@ -199,7 +195,6 @@ impl Runtime for Ollama {
 
     async fn models(&self) -> Result<Vec<LocalModel>> {
         let mut list = parse_models(&self.json(Method::GET, "/api/tags", None, 10).await?);
-        // /api/tags leaves out the context window and, on some versions, capabilities.
         let extra = futures_util::future::join_all(list.iter().map(|m| self.show(&m.id))).await;
         for (m, e) in list.iter_mut().zip(extra) {
             let Ok(v) = e else { continue };
@@ -237,7 +232,6 @@ impl Runtime for Ollama {
     }
 
     async fn load(&self, model: &str, o: &LoadOptions, cancel: &CancellationToken) -> Result<Option<f64>> {
-        // Ollama reloads by itself when options change, and answers at once when they do not.
         let was = self.loaded().await.unwrap_or_default().iter().any(|l| l.name == model && l.context.is_none_or(|c| c == o.context as u64));
         let t = Instant::now();
         let body = json!({"model": model, "stream": false, "keep_alive": keep_alive(o.keep_minutes), "options": Self::options(o)});
@@ -250,7 +244,6 @@ impl Runtime for Ollama {
 
     async fn unload(&self, model: &str) -> Result<()> {
         self.json(Method::POST, "/api/generate", Some(json!({"model": model, "keep_alive": 0, "stream": false})), 30).await?;
-        // The API answers before memory is released.
         for _ in 0..40 {
             if !self.loaded().await?.iter().any(|l| l.name == model) {
                 break;
@@ -288,9 +281,19 @@ impl Runtime for Ollama {
         if !req.tools.is_empty() {
             body["tools"] = json!(req.tools);
         }
+        if req.thinking == "quick" {
+            body["think"] = json!(false);
+        }
         let t = Instant::now();
-        let rb = self.net.server(Method::POST, &self.url("/api/chat"))?.json(&body);
-        let resp = tokio::select! { _ = cancel.cancelled() => return Err(Error::Cancelled), r = send(rb) => r? };
+        let ask = |body: &Value| -> Result<_> { Ok(send(self.net.server(Method::POST, &self.url("/api/chat"))?.json(body))) };
+        let resp = tokio::select! { _ = cancel.cancelled() => return Err(Error::Cancelled), r = ask(&body)? => r };
+        let resp = match resp {
+            Err(Error::Http { status: 400, .. }) if body.get("think").is_some() => {
+                body.as_object_mut().map(|o| o.remove("think"));
+                tokio::select! { _ = cancel.cancelled() => return Err(Error::Cancelled), r = ask(&body)? => r? }
+            }
+            r => r?,
+        };
         let mut lines = Lines::new(resp);
         let mut st = ChatStats { context: Some(req.load.context as u64), engine_timed: true, ..Default::default() };
         loop {

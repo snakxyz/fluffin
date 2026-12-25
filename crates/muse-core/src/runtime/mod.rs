@@ -1,5 +1,3 @@
-//! Inference engines. Each one is an adapter behind the `Runtime` trait, so new engines
-//! can be added without touching chat, benchmarks or the interface.
 pub mod install;
 pub mod llamacpp;
 pub mod ollama;
@@ -18,12 +16,10 @@ pub struct RuntimeStatus {
     pub name: String,
     pub installed: bool,
     pub running: bool,
-    /// Installed by Muse AI and too old for some Muse models.
     pub outdated: bool,
     pub version: Option<String>,
     pub detail: String,
     pub path: Option<String>,
-    /// Started by Muse AI, so Muse AI may stop it.
     pub managed: bool,
     pub can_start: bool,
     pub optional: bool,
@@ -32,7 +28,6 @@ pub struct RuntimeStatus {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LocalModel {
-    /// "<runtime>:<id>", unique across engines.
     pub reference: String,
     pub runtime: String,
     pub id: String,
@@ -44,6 +39,7 @@ pub struct LocalModel {
     pub context_length: Option<u64>,
     pub vision: bool,
     pub chat: bool,
+    pub kind: Option<String>,
     pub digest: Option<String>,
     pub modified_at: Option<String>,
     pub path: Option<String>,
@@ -51,9 +47,7 @@ pub struct LocalModel {
     pub license: Option<String>,
     pub removable: bool,
     pub managed: bool,
-    /// Set when the files this entry points to are gone.
     pub missing: bool,
-    /// Set when the model needs more memory than this computer has.
     pub too_big: Option<String>,
 }
 
@@ -68,12 +62,10 @@ pub struct LoadedModel {
     pub detail: Option<String>,
 }
 
-/// How to load a model. Two equal values mean no reload is needed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct LoadOptions {
     pub context: u32,
-    /// "auto", "max", "custom" or "off"
     pub offload: String,
     pub layers: u32,
     pub threads: u32,
@@ -92,12 +84,10 @@ impl LoadOptions {
     }
 }
 
-/// A model's request to use a tool.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Call {
     pub id: String,
     pub name: String,
-    /// JSON text, exactly as the model wrote it.
     pub args: String,
 }
 
@@ -105,11 +95,8 @@ pub struct Call {
 pub struct Msg {
     pub role: String,
     pub content: String,
-    /// Base64 image data without a data-URL prefix.
     pub images: Vec<String>,
-    /// Tools an assistant message asked for.
     pub calls: Vec<Call>,
-    /// For a message with the role "tool": the call it answers.
     pub answers: Option<Call>,
 }
 
@@ -122,8 +109,8 @@ pub struct ChatRequest {
     pub max_tokens: Option<u32>,
     pub seed: Option<i64>,
     pub load: LoadOptions,
-    /// Tool definitions in the format of the OpenAI interface, which all engines accept.
     pub tools: Vec<serde_json::Value>,
+    pub thinking: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -131,12 +118,9 @@ pub enum Chunk {
     Text(String),
     Reasoning(String),
     Call(Call),
-    /// How much of the conversation the engine has read before it starts to write, from 0 to 1.
     Reading(f32),
 }
 
-/// Measurements for one reply. `engine_timed` says whether the engine reported token
-/// timings itself or Muse AI measured them from the stream.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ChatStats {
@@ -161,7 +145,6 @@ pub trait Runtime: Send + Sync {
     async fn status(&self) -> RuntimeStatus;
     async fn models(&self) -> Result<Vec<LocalModel>>;
     async fn loaded(&self) -> Result<Vec<LoadedModel>>;
-    /// Bring the model into memory. Returns the time it took, or None if it was already there.
     async fn load(&self, model: &str, o: &LoadOptions, cancel: &CancellationToken) -> Result<Option<f64>>;
     async fn unload(&self, model: &str) -> Result<()>;
     async fn chat(&self, req: &ChatRequest, on: OnChunk<'_>, cancel: &CancellationToken) -> Result<ChatStats>;
@@ -171,7 +154,6 @@ pub fn split_ref(r: &str) -> Result<(&str, &str)> {
     r.split_once(':').filter(|(a, b)| !a.is_empty() && !b.is_empty()).ok_or_else(|| Error::Invalid("Choose a model first.".into()))
 }
 
-/// Reads a streaming response line by line without splitting UTF-8 characters.
 pub struct Lines {
     s: BoxStream<'static, reqwest::Result<Vec<u8>>>,
     buf: Vec<u8>,

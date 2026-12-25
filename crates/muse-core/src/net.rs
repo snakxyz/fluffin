@@ -1,23 +1,22 @@
-//! All outgoing traffic goes through here. Internet requests are limited to a fixed list
-//! of hosts over HTTPS (redirects included) and are refused in local-only mode. Local
-//! inference servers use a separate client that never touches a proxy.
 use crate::error::*;
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use reqwest::{redirect, Client, RequestBuilder, Response};
+use serde::Serialize;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Hosts Muse AI may contact, with the reason shown in Settings > Privacy.
 pub const HOSTS: &[(&str, &str)] = &[
-    ("huggingface.co", "Model catalogue, model files, companion voice"),
+    ("huggingface.co", "Model list, model files, voice and hearing files"),
     ("hf.co", "Hugging Face file storage (subdomains)"),
     ("ollama.com", "Ollama model library"),
     ("registry.ollama.ai", "Ollama model sizes and update checks"),
-    ("api.github.com", "llama.cpp releases, Muse AI update check"),
-    ("github.com", "llama.cpp and voice library downloads"),
+    ("api.github.com", "Releases of the programs that run models, update check"),
+    ("github.com", "The programs that run models, and extensions"),
     ("githubusercontent.com", "GitHub file storage (subdomains)"),
     ("nodejs.org", "Node.js for extensions, only when you add one"),
     ("registry.npmjs.org", "Extension packages, only when you add one"),
+    ("codeload.github.com", "Skills you add from GitHub"),
     ("aka.ms", "Microsoft Visual C++ runtime, only if it is missing"),
     ("download.visualstudio.microsoft.com", "Microsoft Visual C++ runtime, only if it is missing"),
 ];
@@ -29,34 +28,34 @@ pub fn host_allowed(host: &str) -> bool {
 
 #[derive(Clone)]
 pub struct Net {
-    external: Client,
+    external: Arc<RwLock<(Client, Client)>>,
+    seen: Arc<Mutex<VecDeque<Contact>>>,
     local: Client,
     local_only: Arc<RwLock<bool>>,
-    /// Tests point the registries at a mock server; never set by the app.
     allow_plain_loopback: bool,
 }
 
 impl Net {
     pub fn new(allow_plain_loopback: bool) -> Result<Self> {
-        let policy = redirect::Policy::custom(move |a| {
-            let u = a.url();
-            let host = u.host_str().unwrap_or("").to_string();
-            let loop_ok = allow_plain_loopback && crate::settings::is_loopback(u.as_str());
-            if a.previous().len() > 8 {
-                a.error("too many redirects")
-            } else if loop_ok || (u.scheme() == "https" && host_allowed(&host)) {
-                a.follow()
-            } else {
-                a.error(format!("redirect to an unexpected host ({host}) was blocked"))
-            }
-        });
-        let build = |b: reqwest::ClientBuilder| b.build().map_err(|e| Error::Runtime(format!("Could not start networking: {e}")));
         Ok(Self {
-            external: build(Client::builder().user_agent(concat!("MuseAI/", env!("CARGO_PKG_VERSION"))).connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(30)).redirect(policy))?,
-            local: build(Client::builder().no_proxy().connect_timeout(Duration::from_secs(3)).redirect(redirect::Policy::none()))?,
+            external: Arc::new(RwLock::new(clients(allow_plain_loopback, "")?)),
+            seen: Default::default(),
+            local: client(Client::builder().no_proxy().connect_timeout(Duration::from_secs(3)).redirect(redirect::Policy::none()))?,
             local_only: Arc::new(RwLock::new(false)),
             allow_plain_loopback,
         })
+    }
+
+    pub fn set_proxy(&self, proxy: &str) -> Result<()> {
+        *self.external.write() = clients(self.allow_plain_loopback, proxy)?;
+        Ok(())
+    }
+
+    pub fn contacts(&self) -> Vec<Contact> {
+        self.seen.lock().iter().rev().cloned().collect()
+    }
+    pub fn forget_contacts(&self) {
+        self.seen.lock().clear();
     }
 
     pub fn set_local_only(&self, on: bool) {
@@ -66,8 +65,13 @@ impl Net {
         *self.local_only.read()
     }
 
-    /// Start an internet GET after checking policy.
     pub fn get(&self, url: &str) -> Result<RequestBuilder> {
+        self.request(url, false)
+    }
+    pub fn get_file(&self, url: &str) -> Result<RequestBuilder> {
+        self.request(url, true)
+    }
+    fn request(&self, url: &str, file: bool) -> Result<RequestBuilder> {
         let u = url::Url::parse(url).map_err(|e| Error::Invalid(format!("Bad address: {e}")))?;
         let host = u.host_str().unwrap_or("").to_string();
         if self.local_only() {
@@ -76,10 +80,25 @@ impl Net {
         if !(self.allow_plain_loopback && crate::settings::is_loopback(url)) && (u.scheme() != "https" || !host_allowed(&host)) {
             return Err(Error::Invalid(format!("Muse AI does not download from {host}.")));
         }
-        Ok(self.external.get(u))
+        self.note(&host);
+        let c = self.external.read();
+        Ok(if file { c.1.get(u) } else { c.0.get(u) })
     }
 
-    /// Request to an inference server. Non-loopback servers are refused in local-only mode.
+    fn note(&self, host: &str) {
+        let why = HOSTS.iter().find(|(h, _)| host == *h || host.ends_with(&format!(".{h}"))).map_or("", |x| x.1);
+        let mut s = self.seen.lock();
+        if let Some(last) = s.back_mut().filter(|c| c.host == host) {
+            last.times += 1;
+            last.at = crate::util::now_iso();
+            return;
+        }
+        if s.len() >= 200 {
+            s.pop_front();
+        }
+        s.push_back(Contact { host: host.into(), why, times: 1, at: crate::util::now_iso() });
+    }
+
     pub fn server(&self, method: reqwest::Method, url: &str) -> Result<RequestBuilder> {
         if self.local_only() && !crate::settings::is_loopback(url) {
             return Err(Error::LocalOnly(host_of(url)));
@@ -87,7 +106,6 @@ impl Net {
         Ok(self.local.request(method, url))
     }
 
-    /// GET with retries for transient failures.
     pub async fn get_retry(&self, url: &str) -> Result<Response> {
         let mut wait = 500;
         for attempt in 0.. {
@@ -104,11 +122,46 @@ impl Net {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Contact {
+    pub host: String,
+    pub why: &'static str,
+    pub times: u32,
+    pub at: String,
+}
+
+fn client(b: reqwest::ClientBuilder) -> Result<Client> {
+    b.build().map_err(|e| Error::Runtime(format!("Could not start networking: {e}")))
+}
+
+fn clients(allow_plain_loopback: bool, proxy: &str) -> Result<(Client, Client)> {
+    let base = || -> Result<reqwest::ClientBuilder> {
+        let policy = redirect::Policy::custom(move |a| {
+            let u = a.url();
+            let host = u.host_str().unwrap_or("").to_string();
+            let loop_ok = allow_plain_loopback && crate::settings::is_loopback(u.as_str());
+            if a.previous().len() > 8 {
+                a.error("too many redirects")
+            } else if loop_ok || (u.scheme() == "https" && host_allowed(&host)) {
+                a.follow()
+            } else {
+                a.error(format!("redirect to an unexpected host ({host}) was blocked"))
+            }
+        });
+        let mut b = Client::builder().user_agent("MuseAI").connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(30)).redirect(policy);
+        if !proxy.is_empty() {
+            b = b.proxy(reqwest::Proxy::all(proxy).map_err(|_| Error::Invalid("That proxy address cannot be used.".into()))?);
+        }
+        Ok(b)
+    };
+    Ok((client(base()?)?, client(base()?.http1_only().tcp_nodelay(true).pool_max_idle_per_host(32))?))
+}
+
 pub fn host_of(url: &str) -> String {
     url::Url::parse(url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_else(|| "server".into())
 }
 
-/// Turn a reqwest error into one short reason without echoing full URLs into logs.
 pub fn net_err(host: &str, e: reqwest::Error) -> Error {
     use std::error::Error as _;
     let e = e.without_url();
@@ -138,7 +191,6 @@ pub async fn send(rb: RequestBuilder) -> Result<Response> {
     Err(Error::Http { host, status, detail: msg.map(|m| format!(": {m}")).unwrap_or_default() })
 }
 
-/// Read a body with a hard size cap, for untrusted metadata.
 pub async fn read_capped(resp: Response, cap: usize) -> Result<Vec<u8>> {
     use futures_util::StreamExt;
     let host = resp.url().host_str().unwrap_or("server").to_string();
@@ -165,6 +217,19 @@ mod tests {
         for bad in ["evil.com", "huggingface.co.evil.com", "xhf.co", "sub.ollama.com"] {
             assert!(!host_allowed(bad), "{bad}");
         }
+    }
+    #[test]
+    fn contacts_are_listed_once_in_a_row() {
+        let n = Net::new(false).unwrap();
+        for u in ["https://huggingface.co/a", "https://huggingface.co/b", "https://ollama.com/x"] {
+            let _ = n.get(u).unwrap();
+        }
+        let _ = n.get("https://evil.example/");
+        let c = n.contacts();
+        assert_eq!(c.iter().map(|c| (c.host.as_str(), c.times)).collect::<Vec<_>>(), [("ollama.com", 1), ("huggingface.co", 2)]);
+        n.forget_contacts();
+        assert!(n.contacts().is_empty());
+        assert!(n.set_proxy("socks5h://127.0.0.1:9050").is_ok());
     }
     #[test]
     fn policy() {

@@ -1,5 +1,3 @@
-//! Windows detection: DXGI for adapters (correct 64-bit memory sizes), the display
-//! driver registry keys as a second method, PDH counters for live GPU load on any vendor.
 use super::*;
 use ::windows::core::{Interface, PCWSTR};
 use ::windows::Win32::Graphics::Dxgi::*;
@@ -20,7 +18,6 @@ pub fn cpu_clock() -> (Option<u64>, Option<u64>) {
     }
     let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).max(64);
     let mut buf = vec![Info::default(); n];
-    // SAFETY: buf is a writable array of PROCESSOR_POWER_INFORMATION-shaped entries and its byte length is passed.
     let st = unsafe { CallNtPowerInformation(ProcessorInformation, None, 0, Some(buf.as_mut_ptr().cast()), (n * std::mem::size_of::<Info>()) as u32) };
     if st.is_err() {
         return (None, None);
@@ -31,7 +28,6 @@ pub fn cpu_clock() -> (Option<u64>, Option<u64>) {
 
 pub fn gpus() -> Vec<Gpu> {
     let mut out = vec![];
-    // SAFETY: standard DXGI enumeration; COM pointers are owned and released by the wrappers.
     unsafe {
         let Ok(f) = CreateDXGIFactory1::<IDXGIFactory1>() else { return registry_gpus() };
         let mut i = 0;
@@ -39,7 +35,7 @@ pub fn gpus() -> Vec<Gpu> {
             i += 1;
             let Ok(d) = a.GetDesc1() else { continue };
             if d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 || d.VendorId == 0x1414 {
-                continue; // Microsoft Basic Render Driver is not a graphics card
+                continue;
             }
             let name = String::from_utf16_lossy(&d.Description).trim_end_matches('\0').trim().to_string();
             let driver = a.CheckInterfaceSupport(&IDXGIDevice::IID).ok().map(|v| {
@@ -109,7 +105,6 @@ pub fn has_library(id: &str) -> bool {
     sys.join(file).is_file() || id == "rocm" && (sys.join("amdhip64.dll").is_file() || sys.join("amdhip64_7.dll").is_file())
 }
 
-/// Version of the installed Visual C++ runtime, which the official llama.cpp build needs.
 pub fn vc_runtime() -> Option<String> {
     let k = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(r"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64", KEY_READ).ok()?;
     k.get_value("Version").ok()
@@ -122,7 +117,6 @@ pub fn os() -> Os {
     let build = s("CurrentBuildNumber");
     let ubr = cur.as_ref().and_then(|c| c.get_value::<u32, _>("UBR").ok());
     let n: u32 = build.as_deref().and_then(|b| b.parse().ok()).unwrap_or(0);
-    // The registry still says "Windows 10" on Windows 11; the build number is authoritative.
     let name = s("ProductName").map(|p| if n >= 22000 { p.replace("Windows 10", "Windows 11") } else { p });
     let vc = vc_runtime();
     let wv = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
@@ -143,19 +137,16 @@ pub fn os() -> Os {
     }
 }
 
-/// Live GPU load and dedicated memory for every vendor, from the same counters Task Manager uses.
 pub struct GpuCounters {
     query: PDH_HQUERY,
     util: PDH_HCOUNTER,
     mem: PDH_HCOUNTER,
 }
-// SAFETY: PDH query handles may be used from any thread; access is exclusive through &mut self.
 unsafe impl Send for GpuCounters {}
 
 impl GpuCounters {
     pub fn open() -> Option<Self> {
         let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-        // SAFETY: out-pointers reference live locals; strings are NUL terminated and outlive the calls.
         unsafe {
             let mut query = PDH_HQUERY::default();
             if PdhOpenQueryW(PCWSTR::null(), 0, &mut query) != 0 {
@@ -173,9 +164,7 @@ impl GpuCounters {
         }
     }
 
-    /// (busiest engine type in percent, dedicated bytes of the most used adapter)
     pub fn sample(&mut self) -> (Option<f32>, Option<u64>) {
-        // SAFETY: the query is open for the lifetime of self.
         if unsafe { PdhCollectQueryData(self.query) } != 0 {
             return (None, None);
         }
@@ -191,8 +180,6 @@ impl GpuCounters {
     }
 
     fn array(c: PDH_HCOUNTER) -> Option<Vec<(String, f64)>> {
-        // SAFETY: first call asks for the size; the second gets a buffer of that size, aligned for the item type.
-        // Names point into the same buffer and are copied out before it is freed.
         unsafe {
             let (mut bytes, mut count) = (0u32, 0u32);
             PdhGetFormattedCounterArrayW(c, PDH_FMT_DOUBLE, &mut bytes, &mut count, None);
@@ -212,7 +199,6 @@ impl GpuCounters {
 
 impl Drop for GpuCounters {
     fn drop(&mut self) {
-        // SAFETY: closes the handle opened in open(); not used afterwards.
         unsafe { PdhCloseQuery(self.query) };
     }
 }

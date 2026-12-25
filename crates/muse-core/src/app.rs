@@ -1,4 +1,3 @@
-//! `Muse` ties the modules together. The desktop shell only calls methods on this type.
 use crate::{
     bench::*, catalog::{recommend::*, *}, chat::*, compat::*, db::Db, diag, downloads::*, error::*, events::*, hardware::{self, HardwareReport}, installed::*, net::Net, perf::*,
     runtime::{install, llamacpp::LlamaCpp, ollama::Ollama, openai::OpenAi, *},
@@ -12,9 +11,7 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 pub struct Paths {
-    /// Database, logs and managed runtimes.
     pub data: PathBuf,
-    /// Used until the user chooses a model folder.
     pub default_models: PathBuf,
 }
 
@@ -29,6 +26,9 @@ pub struct Muse {
     pub ollama: Arc<Ollama>,
     pub llama: Arc<LlamaCpp>,
     pub chats: Arc<Chats>,
+    pub skills: Arc<crate::skills::Skills>,
+    pub hearing: Arc<crate::hearing::Hearing>,
+    pub media: Arc<crate::media::Media>,
     pub monitor: Arc<Monitor>,
     pub bench: Arc<Bench>,
     hardware: RwLock<Option<HardwareReport>>,
@@ -53,7 +53,7 @@ pub struct DownloadPlan {
     pub size: Option<u64>,
     pub free: Option<u64>,
     pub projector_size: Option<u64>,
-    /// Published checksums exist for every file.
+    pub parts: Vec<(String, String, u64)>,
     pub verifiable: bool,
     pub compat: Option<Compat>,
     pub installed: bool,
@@ -91,7 +91,6 @@ pub struct SendRequest {
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 impl Muse {
-    /// Must be called inside a Tokio runtime.
     pub fn new(paths: Paths, sink: Arc<dyn EventSink>, endpoints: Endpoints, test_net: bool) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&paths.data)?;
         let db = Arc::new(Db::open(&paths.data.join("muse.db"))?);
@@ -102,6 +101,7 @@ impl Muse {
         }
         let net = Net::new(test_net)?;
         net.set_local_only(s.local_only);
+        net.set_proxy(&s.proxy)?;
         let settings = Arc::new(RwLock::new(s));
         let monitor = Monitor::new(events.clone());
         let hw: Option<HardwareReport> = db.kv_get("hardware")?.and_then(|j| serde_json::from_str(&j).ok());
@@ -109,13 +109,17 @@ impl Muse {
             monitor.set_gpus(h.gpus.clone());
         }
         let extensions = Arc::new(crate::extensions::Extensions::new(db.clone(), net.clone(), events.clone(), paths.data.join("extensions")));
+        let skills = Arc::new(crate::skills::Skills::new(db.clone(), net.clone(), events.clone()));
         let me = Arc::new(Self {
             catalog: Arc::new(Catalog::new(db.clone(), net.clone(), events.clone(), endpoints)?),
             downloads: Downloads::new(db.clone(), net.clone(), events.clone(), settings.clone())?,
             ollama: Arc::new(Ollama::new(net.clone(), settings.clone())),
             llama: Arc::new(LlamaCpp::new(net.clone(), settings.clone(), Store(db.clone()), paths.data.join("runtimes").join("llama.cpp"))),
-            chats: Arc::new(Chats::new(db.clone(), events.clone(), settings.clone(), monitor.live.clone(), extensions.clone())?),
+            chats: Arc::new(Chats::new(db.clone(), events.clone(), settings.clone(), monitor.live.clone(), extensions.clone(), skills.clone())?),
+            hearing: Arc::new(crate::hearing::Hearing::new(net.clone(), events.clone(), paths.data.join("runtimes").join(install::HEARING.folder), paths.data.join("hearing"))),
+            skills,
             bench: Arc::new(Bench { db: db.clone(), events: events.clone(), monitor: monitor.clone() }),
+            media: Arc::new(crate::media::Media::new(db.clone(), events.clone(), settings.clone(), paths.data.join("runtimes").join(install::PICTURES.folder), paths.data.join("creations"))),
             monitor,
             hardware: RwLock::new(hw),
             watch: Default::default(),
@@ -126,7 +130,6 @@ impl Muse {
             extensions,
             paths, db, events, net, settings,
         });
-        // Housekeeping: idle unload and periodic catalogue refresh.
         let w = Arc::downgrade(&me);
         tokio::spawn(async move {
             let mut n = 0u32;
@@ -135,6 +138,12 @@ impl Muse {
                 let Some(m) = w.upgrade() else { return };
                 if let Some(id) = m.llama.reap_idle().await {
                     m.events.emit("model:state", &ModelState { model: &format!("llamacpp:{id}"), state: "offline", detail: None });
+                }
+                if n % 720 == 0 {
+                    let days = m.settings.read().delete_after_days;
+                    if m.chats.delete_older(days).is_ok_and(|n| n > 0) {
+                        m.events.emit("chats:changed", &());
+                    }
                 }
                 n += 1;
                 if n % 360 == 0 {
@@ -158,10 +167,14 @@ impl Muse {
         self.llama.kill_now();
         self.ollama.kill_now();
         self.extensions.kill_now();
+        self.media.cancel();
+        self.hearing.kill_now();
         let _ = self.chats.forget_temporary();
+        if self.settings.read().clear_on_exit {
+            let _ = self.chats.delete_all();
+            let _ = self.media.delete_all();
+        }
     }
-
-    // ---- hardware --------------------------------------------------------------
 
     pub fn hardware(&self) -> Option<HardwareReport> {
         self.hardware.read().clone()
@@ -176,7 +189,6 @@ impl Muse {
         Ok(r)
     }
 
-    /// Free memory and disk change constantly, so they are read fresh every time.
     pub fn machine(&self) -> Machine {
         let s = self.settings.read().clone();
         let Some(mut h) = self.hardware() else { return Machine::default() };
@@ -192,8 +204,6 @@ impl Muse {
         c.unwrap_or(s.default_context).clamp(512, 1_048_576)
     }
 
-    // ---- settings --------------------------------------------------------------
-
     pub fn set_settings(&self, s: Settings) -> Result<Settings> {
         let mut s = s.validate()?;
         if s.models_dir.is_empty() {
@@ -208,6 +218,9 @@ impl Muse {
                 return Err(Error::NotFound("That llama-server program does not exist.".into()));
             }
         }
+        if s.proxy != old.proxy {
+            self.net.set_proxy(&s.proxy)?;
+        }
         settings::save(&self.db, &s)?;
         self.net.set_local_only(s.local_only);
         *self.settings.write() = s.clone();
@@ -216,19 +229,18 @@ impl Muse {
         Ok(s)
     }
 
-    // ---- catalogue -------------------------------------------------------------
-
     pub fn search(&self, q: &Query, ctx: Option<u32>) -> QueryResult {
         self.catalog.query(q, &self.machine(), self.context(ctx))
     }
     pub fn recommendations(&self) -> Vec<Recommendation> {
         if self.hardware().is_none() { vec![] } else { recommend(&self.catalog, &self.machine(), self.context(None)) }
     }
+    pub fn best_for(&self, purpose: &str) -> Vec<Recommendation> {
+        if self.hardware().is_none() { vec![] } else { best_for(&self.catalog, &self.machine(), self.context(None), purpose) }
+    }
     pub async fn detail(&self, key: &str, ctx: Option<u32>, force: bool) -> Result<ModelDetail> {
         self.catalog.detail(key, &self.machine(), self.context(ctx), force).await
     }
-
-    // ---- downloads -------------------------------------------------------------
 
     pub async fn plan_download(&self, key: &str, variant: &str, ctx: Option<u32>) -> Result<DownloadPlan> {
         let d = self.detail(key, ctx, false).await?;
@@ -255,11 +267,12 @@ impl Muse {
             license: e.license.clone(),
             url: e.url.clone(),
             folder: if ollama { "Ollama's own model folder".into() } else { self.model_dir(&s, &e.id).to_string_lossy().into() },
-            files: v.files.len().max(1) + d.projector.is_some() as usize,
-            size: v.size.map(|x| x + d.projector.as_ref().map(|p| p.size).unwrap_or(0)),
+            files: v.files.len().max(1) + d.projector.is_some() as usize + d.parts.len(),
+            size: v.size.map(|x| x + d.projector.as_ref().map(|p| p.size).unwrap_or(0) + d.parts.iter().map(|p| p.file.size).sum::<u64>()),
+            parts: d.parts.iter().map(|p| (p.role.clone(), p.repo.clone(), p.file.size)).collect(),
             free: hardware::free_space(Path::new(&s.models_dir)),
             projector_size: d.projector.as_ref().map(|p| p.size),
-            verifiable: ollama || v.files.iter().chain(d.projector.iter()).all(|f| f.sha256.is_some()),
+            verifiable: ollama || v.files.iter().chain(d.projector.iter()).chain(d.parts.iter().map(|p| &p.file)).all(|f| f.sha256.is_some()),
             compat: v.compat.clone(),
             installed,
             downloading: self.downloads.is_busy(key, variant),
@@ -271,8 +284,6 @@ impl Muse {
         id.split('/').fold(PathBuf::from(&s.models_dir), |p, x| p.join(x))
     }
 
-    /// `confirmed_bytes` must equal the size shown in the confirmation dialog, so nothing
-    /// can start (or grow) without the user having seen it.
     pub async fn start_download(&self, key: &str, variant: &str, confirmed_bytes: u64) -> Result<Job> {
         let p = self.plan_download(key, variant, None).await?;
         if let Some(b) = p.blocked {
@@ -289,16 +300,21 @@ impl Muse {
         };
         if e.source == "ollama" {
             j.ollama = Some(format!("{}:{variant}", e.id));
+        } else if let Some(r) = crate::media::recipe_for_repo(&e.id) {
+            j.recipe = Some(r.id.into());
+            j.dir = self.settings.read().models_dir.clone();
+            let own = v.files.iter().map(|f| (e.id.as_str(), f, false));
+            for (repo, f, part) in own.chain(d.parts.iter().map(|p| (p.repo.as_str(), &p.file, true))) {
+                j.files.push(JobFile { path: format!("{repo}/{}", f.path), url: self.catalog.hf.file_url(repo, &f.path)?, size: f.size, sha256: f.sha256.clone(), part, ..Default::default() });
+            }
         } else {
             j.dir = self.model_dir(&self.settings.read(), &e.id).to_string_lossy().into();
             for (f, projector) in v.files.iter().map(|f| (f, false)).chain(d.projector.iter().map(|f| (f, true))) {
-                j.files.push(JobFile { path: f.path.clone(), url: self.catalog.hf.file_url(&e.id, &f.path)?, size: f.size, sha256: f.sha256.clone(), projector, done: false, fetched: false });
+                j.files.push(JobFile { path: f.path.clone(), url: self.catalog.hf.file_url(&e.id, &f.path)?, size: f.size, sha256: f.sha256.clone(), projector, ..Default::default() });
             }
         }
         self.downloads.add(j)
     }
-
-    // ---- runtimes and local models ----------------------------------------------
 
     fn extras(&self) -> Vec<Arc<dyn Runtime>> {
         let s = self.settings.read();
@@ -306,12 +322,12 @@ impl Muse {
         std::iter::once(mk("lmstudio", "LM Studio", &s.lmstudio_url)).chain(s.custom_servers.iter().map(|c| mk(&format!("custom-{}", c.id), &c.name, &c.url))).collect()
     }
     pub fn runtimes(&self) -> Vec<Arc<dyn Runtime>> {
-        let mut v: Vec<Arc<dyn Runtime>> = vec![self.ollama.clone(), self.llama.clone()];
+        let mut v: Vec<Arc<dyn Runtime>> = vec![self.ollama.clone(), self.llama.clone(), self.media.clone()];
         v.extend(self.extras());
         v
     }
     pub fn runtime(&self, id: &str) -> Result<Arc<dyn Runtime>> {
-        self.runtimes().into_iter().find(|r| r.id() == id).ok_or_else(|| Error::NotFound("The engine for this model is no longer configured.".into()))
+        self.runtimes().into_iter().find(|r| r.id() == id).ok_or_else(|| Error::NotFound("The program that runs this model is no longer configured.".into()))
     }
     pub async fn runtime_status(&self) -> Vec<RuntimeStatus> {
         futures_util::future::join_all(self.runtimes().iter().map(|r| r.status())).await
@@ -328,7 +344,6 @@ impl Muse {
         for (id, m, l) in all {
             match m {
                 Ok(m) => out.models.extend(m),
-                // An engine that is not running is a normal state, shown elsewhere.
                 Err(Error::Network { .. } | Error::LocalOnly(_)) => {}
                 Err(e) => out.errors.push(format!("{id}: {e}")),
             }
@@ -370,6 +385,7 @@ impl Muse {
     pub async fn remove_model(&self, reference: &str) -> Result<u64> {
         let (r, id) = split_ref(reference)?;
         let freed = match r {
+            crate::media::ID => Store(self.db.clone()).remove(id)?,
             "llamacpp" => {
                 self.llama.unload(id).await?;
                 Store(self.db.clone()).remove(id)?
@@ -394,7 +410,6 @@ impl Muse {
         Ok(m)
     }
 
-    /// True when the registry now serves different files for an installed model.
     pub async fn has_update(&self, reference: &str) -> Result<bool> {
         let (r, id) = split_ref(reference)?;
         match r {
@@ -414,11 +429,10 @@ impl Muse {
 
     pub async fn plan_llama(&self) -> Result<install::Plan> {
         let h = self.hardware().ok_or_else(|| Error::Invalid("Scan your hardware first.".into()))?;
-        let p = install::plan(&self.net, &h, &self.paths.data.join("runtimes").join("llama.cpp")).await?;
+        let p = install::plan(&install::LLAMA, &self.net, &h, &self.paths.data.join("runtimes").join("llama.cpp")).await?;
         *self.install_plan.lock() = Some(p.clone());
         Ok(p)
     }
-    /// Installs a build from the plan the user was just shown; the interface can only name it.
     pub async fn install_llama(&self, version: &str, build: &str) -> Result<()> {
         let p = self.install_plan.lock().clone().filter(|p| p.version == version).ok_or_else(|| Error::Invalid("Review the installation again.".into()))?;
         let b = p.builds.iter().find(|b| b.id == build).ok_or_else(|| Error::NotFound("That build is not available.".into()))?;
@@ -426,12 +440,10 @@ impl Muse {
         if self.install_token.lock().replace(t.clone()).is_some_and(|o| !o.is_cancelled()) {
             return Err(Error::Invalid("An installation is already running.".into()));
         }
-        let r = install::install(&self.net, &self.events, &p.version, b, &self.paths.data.join("runtimes").join("llama.cpp"), &t).await;
+        let r = install::install(&install::LLAMA, &self.net, &self.events, &p.version, b, &self.paths.data.join("runtimes").join("llama.cpp"), &t).await;
         *self.install_token.lock() = None;
         r.map(|p| tracing::info!("installed llama.cpp at {}", p.display()))
     }
-    /// Get llama.cpp ready without further questions: choose the build for this hardware, add the
-    /// Microsoft runtime if Windows lacks it, install, and check that the engine starts.
     pub async fn setup_engine(&self) -> Result<()> {
         let old = self.llama.managed_build();
         if self.llama.find_binary().is_some() && !self.llama.outdated() {
@@ -440,10 +452,9 @@ impl Muse {
         if !cfg!(windows) {
             return Err(Error::Invalid("Automatic setup is only available on Windows. Choose a llama-server program in Settings.".into()));
         }
-        let step = |step| self.events.emit("runtime:install", &install::Progress { done: 0, total: 0, step });
+        let step = |step| self.events.emit("runtime:install", &install::Progress { id: "llamacpp", done: 0, total: 0, step });
         step("plan");
         let plan = self.plan_llama().await?;
-        // An update keeps the kind of build that is in use.
         let build = plan.builds.iter().find(|b| old.as_ref().is_some_and(|(_, k)| *k == b.id)).or(plan.builds.iter().find(|b| b.recommended)).or(plan.builds.first()).ok_or_else(|| Error::NotFound("No llama.cpp build fits this computer.".into()))?;
         #[cfg(windows)]
         if install::vc::missing() {
@@ -457,12 +468,10 @@ impl Muse {
         let s = self.llama.status().await;
         if s.version.is_none() {
             if old.is_some() {
-                // The build that worked before takes over again.
                 let _ = std::fs::remove_dir_all(dir.join(&new));
             }
             return Err(Error::Runtime("llama.cpp was installed but does not start. Try another build in Installed > Engines.".into()));
         }
-        // Builds this app installed earlier are no longer used. One that still runs stays until next time.
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().to_string();
             if name != new && install::parse_folder(&name).is_some() {
@@ -471,13 +480,63 @@ impl Muse {
         }
         Ok(())
     }
+    pub async fn setup_program(&self, prog: &'static install::Program) -> Result<()> {
+        let dir = self.paths.data.join("runtimes").join(prog.folder);
+        let exe = if cfg!(windows) { format!("{}.exe", prog.exe) } else { prog.exe.to_string() };
+        if install::newest(&dir, &exe).is_some() || find_on_path(prog.exe).is_some() {
+            return Ok(());
+        }
+        if !cfg!(windows) {
+            return Err(Error::Invalid(format!("Automatic setup is only available on Windows. Put {} on your PATH.", prog.exe)));
+        }
+        let t = CancellationToken::new();
+        {
+            let mut g = self.install_token.lock();
+            if g.is_some() {
+                return Err(Error::Invalid("Another program is being set up. Try again when it is done.".into()));
+            }
+            *g = Some(t.clone());
+        }
+        let r = async {
+            let step = |step| self.events.emit("runtime:install", &install::Progress { id: prog.id, done: 0, total: 0, step });
+            step("plan");
+            let h = self.hardware().unwrap_or_default();
+            let plan = install::plan(prog, &self.net, &h, &dir).await?;
+            let build = plan.builds.iter().find(|b| b.recommended).or(plan.builds.first()).ok_or_else(|| Error::NotFound(format!("No {} build fits this computer.", prog.name)))?;
+            #[cfg(windows)]
+            if install::vc::missing() {
+                step("runtime");
+                install::vc::install(&self.net, &self.paths.data.join("runtimes")).await?;
+            }
+            install::install(prog, &self.net, &self.events, &plan.version, build, &dir, &t).await.map(|_| ())
+        }
+        .await;
+        *self.install_token.lock() = None;
+        r
+    }
+    pub fn media_models(&self) -> Result<Vec<crate::media::MediaModel>> {
+        self.media.models(&self.machine())
+    }
+    pub async fn setup_hearing(&self) -> Result<()> {
+        self.setup_program(&install::HEARING).await?;
+        let t = CancellationToken::new();
+        *self.install_token.lock() = Some(t.clone());
+        let r = self.hearing.fetch_model(&t).await;
+        *self.install_token.lock() = None;
+        r
+    }
+    pub async fn make(&self, q: crate::media::MakeRequest) -> Result<crate::media::Creation> {
+        self.setup_program(&install::PICTURES).await?;
+        for l in self.llama.loaded().await.unwrap_or_default() {
+            self.unload_model(&l.reference).await?;
+        }
+        self.media.make(q).await
+    }
     pub fn cancel_install(&self) {
         if let Some(t) = &*self.install_token.lock() {
             t.cancel();
         }
     }
-
-    // ---- chat ------------------------------------------------------------------
 
     pub fn send(&self, r: SendRequest) -> Result<(Message, Message)> {
         let (rt, model) = self.chat_model(&r.conversation_id)?;
@@ -498,8 +557,6 @@ impl Muse {
         let m = self.chats.get(conv)?.model.ok_or_else(|| Error::Invalid("Choose a model first.".into()))?;
         Ok((self.runtime(split_ref(&m)?.0)?, m))
     }
-
-    // ---- performance -------------------------------------------------------------
 
     pub fn watch_performance(&self, on: bool) -> Vec<Sample> {
         let mut w = self.watch.lock();
@@ -538,7 +595,6 @@ impl Muse {
         let hw = self.hardware();
         let gpu = hw.as_ref().and_then(|h| h.accelerators().first().map(|g| g.name.clone()));
         let cpu = hw.and_then(|h| h.cpu.model);
-        // Free memory from other models first, or the first test would run under pressure.
         for rt in self.runtimes() {
             for l in rt.loaded().await.unwrap_or_default() {
                 let _ = rt.unload(split_ref(&l.reference)?.1).await;
@@ -561,8 +617,6 @@ impl Muse {
         }
     }
 
-    // ---- application -------------------------------------------------------------
-
     pub async fn check_update(&self) -> Result<UpdateInfo> {
         let repo = self.settings.read().update_repo.clone();
         let mut u = UpdateInfo { configured: !repo.is_empty(), current: VERSION.into(), latest: None, newer: false, url: None };
@@ -577,7 +631,6 @@ impl Muse {
         Ok(u)
     }
 
-    /// Technical report for troubleshooting. Contains no conversations and no user name.
     pub async fn diagnostics(&self) -> Result<String> {
         let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
         let s = self.settings.read().clone();

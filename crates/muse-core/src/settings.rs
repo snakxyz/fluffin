@@ -1,5 +1,3 @@
-//! Settings: a single validated document stored in SQLite. Every field is clamped on
-//! the way in, so a hand-edited or outdated database cannot put the app in a bad state.
 use crate::{db::Db, error::*};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -15,18 +13,15 @@ pub struct CustomServer {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    // Appearance
     pub theme: String,
     pub animation: String,
     pub ui_scale: f64,
-    // Models
     pub models_dir: String,
     pub default_model: Option<String>,
     pub default_runtime: String,
     pub auto_refresh_hours: u32,
     pub max_parallel_downloads: u32,
     pub notify_downloads: bool,
-    // Performance
     pub gpu_offload: String,
     pub gpu_layers: u32,
     pub cpu_threads: u32,
@@ -39,15 +34,19 @@ pub struct Settings {
     pub llama_server_path: Option<String>,
     pub lmstudio_url: String,
     pub custom_servers: Vec<CustomServer>,
-    // Privacy
     pub local_only: bool,
     pub save_history: bool,
-    // Application
-    /// Install the engine without asking when it is missing.
+    pub hide_from_capture: bool,
+    pub blur_unfocused: bool,
+    pub delete_after_days: u32,
+    pub clear_on_exit: bool,
+    pub strip_metadata: bool,
+    pub proxy: String,
+    pub thinking: String,
+    pub connections: u32,
+    pub welcome: bool,
     pub auto_setup: bool,
-    /// Show the furry companion.
     pub companion: bool,
-    /// Read replies aloud.
     pub voice_on: bool,
     pub voice: String,
     pub voice_speed: f64,
@@ -82,6 +81,15 @@ impl Default for Settings {
             custom_servers: vec![],
             local_only: false,
             save_history: true,
+            hide_from_capture: false,
+            blur_unfocused: false,
+            delete_after_days: 0,
+            clear_on_exit: false,
+            strip_metadata: true,
+            proxy: String::new(),
+            thinking: "quick".into(),
+            connections: 8,
+            welcome: true,
             auto_setup: true,
             companion: true,
             voice_on: false,
@@ -100,7 +108,6 @@ fn one_of(v: &mut String, allowed: &[&str]) {
     }
 }
 
-/// Accept only a plain http(s) origin: no credentials, query or fragment.
 pub fn clean_server_url(s: &str) -> Result<String> {
     let bad = |why: &str| Error::Invalid(format!("\"{s}\" is not a usable server address: {why}"));
     let u = url::Url::parse(s.trim()).map_err(|e| bad(&e.to_string()))?;
@@ -117,6 +124,19 @@ pub fn clean_server_url(s: &str) -> Result<String> {
     Ok(s.strip_suffix("/v1").unwrap_or(s).to_string())
 }
 
+pub fn clean_proxy(s: &str) -> Result<String> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Ok(String::new());
+    }
+    let bad = || Error::Invalid("A proxy looks like socks5h://127.0.0.1:9050 or http://127.0.0.1:8080.".into());
+    let u = url::Url::parse(s).map_err(|_| bad())?;
+    if !matches!(u.scheme(), "socks5" | "socks5h" | "http" | "https") || u.host_str().is_none_or(str::is_empty) || u.port_or_known_default().is_none() || u.query().is_some() || u.fragment().is_some() || !matches!(u.path(), "" | "/") {
+        return Err(bad());
+    }
+    Ok(s.trim_end_matches('/').replacen("socks5://", "socks5h://", 1))
+}
+
 pub fn is_loopback(url: &str) -> bool {
     match url::Url::parse(url).ok().as_ref().and_then(|u| u.host()) {
         Some(url::Host::Ipv4(a)) => a.is_loopback(),
@@ -131,6 +151,10 @@ impl Settings {
         one_of(&mut self.theme, &["dark", "light", "system"]);
         one_of(&mut self.animation, &["full", "reduced", "off"]);
         one_of(&mut self.gpu_offload, &["auto", "max", "custom", "off"]);
+        one_of(&mut self.thinking, &["quick", "short", "full"]);
+        self.connections = self.connections.clamp(1, 16);
+        self.delete_after_days = self.delete_after_days.min(3650);
+        self.proxy = clean_proxy(&self.proxy)?;
         one_of(&mut self.default_runtime, &["auto", "ollama", "llamacpp"]);
         one_of(&mut self.voice, &["F2", "F1", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"]);
         self.voice_speed = if self.voice_speed.is_finite() { self.voice_speed.clamp(0.8, 1.3) } else { 1.05 };
@@ -175,8 +199,6 @@ impl Settings {
     }
 }
 
-/// Only a file actually named llama-server may be configured as the runtime, so the
-/// setting cannot be used to launch an arbitrary program.
 pub fn check_llama_server_path(p: &str) -> Result<()> {
     let path = PathBuf::from(p);
     let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -210,6 +232,14 @@ mod tests {
         assert!(Settings { ollama_url: "http://u:p@host".into(), ..Default::default() }.validate().is_err());
         assert!(Settings { llama_server_path: Some("C:\\Windows\\System32\\cmd.exe".into()), ..Default::default() }.validate().is_err());
         assert!(Settings { models_dir: "relative/dir".into(), ..Default::default() }.validate().is_err());
+    }
+    #[test]
+    fn proxies() {
+        assert_eq!(clean_proxy(" socks5://127.0.0.1:9050/ ").unwrap(), "socks5h://127.0.0.1:9050");
+        assert_eq!(clean_proxy("").unwrap(), "");
+        for bad in ["127.0.0.1:9050", "ftp://a:1", "socks5h://", "http://a:1/x", "javascript:1"] {
+            assert!(clean_proxy(bad).is_err(), "{bad}");
+        }
     }
     #[test]
     fn loopback() {

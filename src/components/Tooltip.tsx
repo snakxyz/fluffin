@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 
-/** One tooltip for the whole window, driven by `data-tip`. Moving between targets shows the next at once. */
 export function Tooltips() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -22,7 +21,6 @@ export function Tooltips() {
       const y = r.bottom + b.height + 12 > innerHeight ? r.top - b.height - 6 : r.bottom + 6;
       el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
       el.style.opacity = "1";
-      // The button may vanish or change its meaning under the pointer.
       watch = window.setInterval(() => { if (!t.isConnected || t.dataset.tip !== text) hide(); }, 150);
     };
     const over = (e: Event) => {

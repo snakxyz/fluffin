@@ -6,13 +6,12 @@ import type { Step } from "../lib/types";
 import { Pulse } from "./brand";
 import { Button, cx } from "./ui";
 
-/** What the model wants to pass on, in full: the person decides by reading this. */
 export function Args({ json }: { json: string }) {
   let rows: [string, string][] | null = null;
   try {
     const v: unknown = JSON.parse(json);
     if (v && typeof v === "object" && !Array.isArray(v)) rows = Object.entries(v).map(([k, x]) => [k, typeof x === "string" ? x : JSON.stringify(x, null, 2)]);
-  } catch { /* shown as it is */ }
+  } catch { }
   if (rows && !rows.length) return null;
   return (
     <dl className="selectable max-h-64 space-y-2 overflow-y-auto text-sm">
@@ -24,7 +23,7 @@ export function Args({ json }: { json: string }) {
 function Ask({ s }: { s: Step }) {
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLElement>(null);
-  useEffect(() => { ref.current?.scrollIntoView?.({ block: "nearest" }); }, []); // newer browsers return a promise, which is not a cleanup
+  useEffect(() => { ref.current?.scrollIntoView?.({ block: "nearest" }); }, []);
   const say = async (a: "once" | "chat" | "no") => { setBusy(true); await attempt(api.answerTool(s.id, a)); setBusy(false); };
   return (
     <section ref={ref} role="group" aria-label={`Allow ${s.extension}: ${s.title}?`} className="pop my-3 rounded-xl bg-panel px-5 py-4">

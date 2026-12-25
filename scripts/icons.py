@@ -1,14 +1,8 @@
-"""Draws the app icon and the installer artwork. Needs Pillow: python scripts/icons.py
-
-Every size is drawn on its own pixel grid instead of being scaled down, so the five bars stay
-sharp in the taskbar.
-"""
 from pathlib import Path
 from PIL import Image, ImageDraw
 
 OUT = Path(__file__).parent.parent / "src-tauri" / "icons"
 PLATE, EDGE, LIGHT, ACCENT, CELL = "#1b1b1a", "#3a3a37", "#f5f4f0", "#ffd23f", "#4a4a46"
-# Top and height of each bar in twelfths of the letter, matching Mark in brand.tsx.
 BARS = [(0, 12), (0, 7), (3, 7), (0, 7), (0, 12)]
 SS = 8
 
@@ -21,7 +15,6 @@ def bars(d, x, y, w, gap, height, s=SS):
 
 
 def icon(n):
-    # Whole-pixel bar and gap widths for this size.
     w, gap = {16: (1, 1), 20: (2, 1), 24: (2, 1), 32: (3, 1), 40: (3, 2), 48: (4, 2), 64: (5, 3)}.get(n, (round(n * 0.082), round(n * 0.041)))
     im = Image.new("RGBA", (n * SS, n * SS))
     d = ImageDraw.Draw(im)
@@ -36,7 +29,6 @@ def icon(n):
 
 
 def memory(d, x0, y0, cols, rows, fill, tall=22, pitch=6):
-    """The app's memory picture: tall bars belong to the model, short ones are free."""
     for i in range(cols * rows):
         x, y = x0 + (i // rows) * pitch, y0 - (i % rows) * (tall + 6)
         h = tall if i < fill else 5
@@ -44,7 +36,6 @@ def memory(d, x0, y0, cols, rows, fill, tall=22, pitch=6):
 
 
 def art(w, h, mark, field):
-    """Installer pictures: the mark over the memory picture."""
     im = Image.new("RGB", (w * SS, h * SS), PLATE)
     bars(ImageDraw.Draw(im), *mark)
     im = im.resize((w, h), Image.BOX)

@@ -3,7 +3,6 @@ import { errorText } from "./api";
 export interface Clip { name: string; frames: string[]; seconds: number }
 const FRAMES = 8, SIDE = 448;
 
-/** Pictures spread evenly over a video, read in the window itself. The file goes nowhere. */
 export async function readVideo(file: File): Promise<Clip> {
   const url = URL.createObjectURL(file);
   const v = document.createElement("video");
@@ -19,7 +18,6 @@ export async function readVideo(file: File): Promise<Clip> {
   });
   try {
     await wait("loadeddata", () => { v.src = url; });
-    // Recordings made in a browser carry no length until they have been read to the end.
     if (!Number.isFinite(v.duration)) await wait("seeked", () => { v.currentTime = 1e7; });
     const seconds = Number.isFinite(v.duration) ? v.duration : v.currentTime;
     if (!v.videoWidth || !(seconds > 0)) throw new Error("This file has no picture to look at.");
@@ -43,5 +41,4 @@ export async function readVideo(file: File): Promise<Clip> {
   }
 }
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-/** Tells the model, and the reader, what the pictures are. */
 export const clipNote = (c: Clip) => `[Video ${c.name}, ${clock(c.seconds)} long: ${c.frames.length} pictures in order]`;

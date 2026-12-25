@@ -1,5 +1,4 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! Desktop shell: window, events, notifications and an orderly shutdown.
 mod commands;
 
 use muse_core::{app::*, catalog::Endpoints, diag, events::EventSink};
@@ -15,7 +14,6 @@ impl EventSink for Window {
         }
     }
     fn notify(&self, title: &str, body: &str) {
-        // Only when the window is not in front; otherwise the interface already shows it.
         let focused = self.0.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
         if !focused {
             let _ = self.0.notification().builder().title(title).body(body).show();
@@ -39,7 +37,6 @@ fn main() {
         .setup(|app| {
             let data = app.path().app_local_data_dir()?;
             diag::init(&data.join("logs"))?;
-            // Kept apart from app data so uninstalling with "delete data" never removes models.
             let default_models = app.path().home_dir()?.join("Muse AI").join("Models");
             let sink = Arc::new(Window(app.handle().clone()));
             let muse = tauri::async_runtime::block_on(async { Muse::new(Paths { data, default_models }, sink, Endpoints::default(), false) })
@@ -48,6 +45,9 @@ fn main() {
                     e
                 })?;
             tracing::info!("Muse AI {VERSION} started");
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_content_protected(muse.settings.read().hide_from_capture);
+            }
             app.manage(muse);
             Ok(())
         })

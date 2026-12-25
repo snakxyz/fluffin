@@ -1,16 +1,27 @@
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { useStore } from "../lib/store";
+import { Fluff } from "./Fluff";
 
-const M: [top: number, tall: number][] = [[0, 1], [0, 0.58], [0.25, 0.58], [0, 0.58], [0, 1]];
-/** On start the five bars of the mark stand up, then open like shutters onto the page. Clicks pass through. */
+export const greeting = (h = new Date().getHours()) => (h < 5 ? "Still up?" : h < 12 ? "Good morning." : h < 18 ? "Good afternoon." : "Good evening.");
+const BARS = [0, 1, 2, 3, 4];
+
 export function Intro() {
-  const [show, setShow] = useState(() => useStore.getState().settings.animation === "full" && !matchMedia("(prefers-reduced-motion: reduce)").matches);
-  if (!show) return null;
+  const s = useStore.getState().settings;
+  const [phase, setPhase] = useState<"in" | "out" | "off">(() => (s.welcome && s.animation === "full" && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "in" : "off"));
+  useEffect(() => {
+    if (phase === "off") return;
+    const leave = () => setPhase((p) => (p === "in" ? "out" : p));
+    const t = setTimeout(phase === "in" ? leave : () => setPhase("off"), phase === "in" ? 2300 : 900);
+    addEventListener("keydown", leave);
+    return () => { clearTimeout(t); removeEventListener("keydown", leave); };
+  }, [phase]);
+  if (phase === "off") return null;
   return (
-    <div aria-hidden className="pointer-events-none fixed inset-0 z-50 overflow-hidden">
-      {M.map((_, i) => <span key={i} className="shutter" style={{ "--i": i } as CSSProperties} />)}
-      <div className="intro-mark" onAnimationEnd={(e) => e.target === e.currentTarget && setShow(false)}>
-        {M.map(([top, tall], i) => <i key={i} className={i === 2 ? "bg-accent" : "bg-text"} style={{ "--i": i, top: `${top * 100}%`, height: `${tall * 100}%` } as CSSProperties} />)}
+    <div data-out={phase === "out"} className="intro fixed inset-0 z-50 overflow-hidden" onPointerDown={() => setPhase("out")}>
+      {BARS.map((i) => <span key={i} aria-hidden className="shutter" style={{ "--i": i } as CSSProperties} />)}
+      <div className="intro-words absolute inset-0 flex flex-col items-center justify-center">
+        {s.companion && <Fluff size={230} feeling={phase === "in" ? "excited" : "happy"} className="pop" />}
+        <p className="display mt-2 flex overflow-hidden pb-2 text-5xl">{greeting().split(" ").map((w, i) => <span key={i} className="word mr-[0.24em] inline-block" style={{ "--i": i } as CSSProperties}>{w}</span>)}</p>
       </div>
     </div>
   );

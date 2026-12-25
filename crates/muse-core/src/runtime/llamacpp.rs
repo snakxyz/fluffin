@@ -1,5 +1,3 @@
-//! llama.cpp. Muse AI starts `llama-server` on a random loopback port, protected by a
-//! one-time key, and stops it when the model is unloaded, idle, or the app closes.
 use super::{openai::OpenAi, *};
 use crate::{installed::Store, net::*, util::*};
 use parking_lot::{Mutex, RwLock};
@@ -18,10 +16,8 @@ struct Server {
     api: OpenAi,
     last_used: Instant,
     busy: usize,
-    /// What the server really uses: the request capped to what the model supports.
     context: u32,
     cpu_fallback: bool,
-    /// The engine is too old to read this model's picture file, so it runs with text only.
     text_only: bool,
     log: Log,
 }
@@ -35,7 +31,6 @@ pub struct LlamaCpp {
     managed_dir: PathBuf,
     server: Mutex<Option<Server>>,
     loading: tokio::sync::Mutex<()>,
-    /// Asking the program for its version starts the graphics driver, so ask once per file.
     version: Mutex<Option<(PathBuf, std::time::SystemTime, String)>>,
 }
 
@@ -46,7 +41,6 @@ impl LlamaCpp {
         Self { net, settings, store, managed_dir, server: Default::default(), loading: Default::default(), version: Default::default() }
     }
 
-    /// The configured program, then the one Muse AI installed, then PATH.
     pub fn find_binary(&self) -> Option<PathBuf> {
         if let Some(p) = self.settings.read().llama_server_path.as_ref().map(PathBuf::from).filter(|p| p.is_file()) {
             return Some(p);
@@ -54,7 +48,6 @@ impl LlamaCpp {
         install::newest(&self.managed_dir, EXE).or_else(|| find_on_path("llama-server"))
     }
 
-    /// Build number and kind of the program in use, when Muse AI installed it.
     pub fn managed_build(&self) -> Option<(u32, String)> {
         let bin = self.find_binary()?;
         let first = bin.strip_prefix(&self.managed_dir).ok()?.components().next()?;
@@ -103,11 +96,10 @@ impl LlamaCpp {
         }
     }
 
-    /// Unload when idle for longer than the setting allows. Returns the model that was unloaded.
     pub async fn reap_idle(&self) -> Option<String> {
         let limit = Duration::from_secs(self.settings.read().keep_loaded_minutes as u64 * 60);
         if limit.is_zero() {
-            return None; // zero means: keep it until it is unloaded
+            return None;
         }
         let name = self.server.lock().as_ref().filter(|s| s.busy == 0 && s.last_used.elapsed() >= limit).map(|s| s.model.clone())?;
         let _g = self.loading.lock().await;
@@ -129,8 +121,7 @@ impl LlamaCpp {
         let key = new_id();
         let ctx = m.meta.context_length.map(|c| o.context.min(c.min(u32::MAX as u64) as u32)).unwrap_or(o.context);
         let mut c = background_command(&bin);
-        // Keys and paths are passed as separate arguments; no shell is involved.
-        c.env("LLAMA_API_KEY", &key).args(["--host", "127.0.0.1", "--port", &port.to_string(), "-c", &ctx.to_string(), "--parallel", "1", "--jinja", "--offline", "--no-ui"]).arg("-m").arg(&m.path);
+        c.env("LLAMA_API_KEY", &key).args(["--host", "127.0.0.1", "--port", &port.to_string(), "-c", &ctx.to_string(), "--parallel", "1", "--jinja", "--offline", "--no-ui", "--cache-reuse", "256"]).arg("-m").arg(&m.path);
         let mut opts = o.clone();
         if cpu_only {
             opts.offload = "off".into();
@@ -177,10 +168,9 @@ impl LlamaCpp {
                 _ = tokio::time::sleep(Duration::from_millis(100)) => {}
             }
             if let Some(st) = child.try_wait()? {
-                tokio::time::sleep(Duration::from_millis(100)).await; // let the log drain
+                tokio::time::sleep(Duration::from_millis(100)).await;
                 return Err(Error::Runtime(explain(&log.lock(), &st.to_string())));
             }
-            // 503 while loading, 200 when ready
             if send(self.net.server(reqwest::Method::GET, &format!("{}/health", api.base))?.timeout(Duration::from_secs(5))).await.is_ok() {
                 break;
             }
@@ -209,7 +199,6 @@ fn drain(s: impl AsyncRead + Unpin + Send + 'static, log: Log) {
 
 const OLD_VISION: &str = "This llama.cpp build is too old to see pictures with this model. Update it in Installed > Engines.";
 
-/// Turn llama.cpp's log into one sentence a person can act on.
 fn explain(log: &VecDeque<String>, status: &str) -> String {
     let all = log.iter().map(|l| l.to_lowercase()).collect::<Vec<_>>().join("\n");
     if all.contains("unknown model architecture") {
@@ -221,28 +210,23 @@ fn explain(log: &VecDeque<String>, status: &str) -> String {
     if ["out of memory", "failed to allocate", "unable to allocate", "outofdevicememory", "bad_alloc"].iter().any(|s| all.contains(s)) {
         return "There was not enough memory to load the model. Try a smaller version, a shorter context or fewer GPU layers.".into();
     }
-    // The first complaint names the cause; later lines only repeat that loading failed.
     let has = |l: &&String, w: &[&str]| { let l = l.to_lowercase(); w.iter().any(|x| l.contains(x)) };
     let line = log.iter().find(|l| has(l, &["error loading", "failed", "error:"])).or_else(|| log.iter().rev().find(|l| has(l, &["error"]))).or(log.back()).cloned().unwrap_or_default();
     let stamp = regex::Regex::new(r"^[\d.]+ [A-Z] ").unwrap();
     format!("llama.cpp stopped while loading ({status}). {}", stamp.replace(&line, "").split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-/// The line that says how many layers went to the GPU.
 fn offload_line(log: &VecDeque<String>) -> Option<String> {
     let l = log.iter().rev().find(|l| l.contains("offloaded") && l.contains("layers to GPU"))?;
     Some(l[l.find("offloaded")?..].trim().replace("offloaded", "Offloaded"))
 }
 
-/// On Windows, put the process in a job object that Windows ends together with Muse AI,
-/// even if Muse AI crashes. Elsewhere `kill_on_drop` covers normal exits.
 pub fn tie_to_app(_child: &tokio::process::Child) {
     #[cfg(windows)]
     {
         use std::sync::OnceLock;
         use windows::Win32::{Foundation::HANDLE, System::JobObjects::*};
         static JOB: OnceLock<Option<usize>> = OnceLock::new();
-        // SAFETY: creates one process-lifetime job object; the struct passed matches the information class.
         let job = JOB.get_or_init(|| unsafe {
             let h = CreateJobObjectW(None, None).ok()?;
             let mut i = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
@@ -251,7 +235,6 @@ pub fn tie_to_app(_child: &tokio::process::Child) {
             Some(h.0 as usize)
         });
         if let (Some(j), Some(p)) = (job, _child.raw_handle()) {
-            // SAFETY: both handles are valid: the job lives for the whole process and the child has not been dropped.
             if let Err(e) = unsafe { AssignProcessToJobObject(HANDLE(*j as *mut _), HANDLE(p)) } {
                 tracing::warn!("could not tie a runtime process to the app: {e}");
             }
@@ -282,7 +265,7 @@ impl Runtime for LlamaCpp {
                 (None, _) => "Not installed".into(),
                 (_, true) => "A model is loaded".into(),
                 _ if version.is_none() => "Found, but it did not report a version. It may be damaged or missing files.".into(),
-                _ if self.outdated() => "Too old for the newest Muse models. Update it.".into(),
+                _ if self.outdated() => "Too old for some of the newest models. Update it.".into(),
                 _ => "Ready. Starts when you load a model".into(),
             },
             version,
@@ -298,6 +281,7 @@ impl Runtime for LlamaCpp {
             .store
             .list()?
             .into_iter()
+            .filter(|m| m.recipe.is_none())
             .map(|m| LocalModel {
                 reference: format!("llamacpp:{}", m.id),
                 runtime: "llamacpp".into(),
@@ -319,6 +303,7 @@ impl Runtime for LlamaCpp {
                 id: m.id,
                 digest: None,
                 too_big: None,
+                kind: None,
             })
             .collect())
     }
@@ -358,7 +343,6 @@ impl Runtime for LlamaCpp {
         let s = match r {
             Err(Error::Runtime(why)) if o.offload != "off" && !why.contains("architecture") => {
                 tracing::warn!("GPU load failed, trying the processor: {why}");
-                // If this fails too, the first reason is the useful one.
                 self.spawn(model, o, cancel, true, text_only).await.map_err(|e| if matches!(e, Error::Cancelled) { e } else { Error::Runtime(why) })?
             }
             r => r?,

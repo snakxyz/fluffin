@@ -49,7 +49,6 @@ export const Tag = ({ children, title }: { children: ReactNode; title?: string }
   </span>
 );
 
-/** A part of a page: a heading on a rule, then its content. No box around it. */
 export function Panel({ title, action, children, className }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={cx("min-w-0", className)}>
@@ -63,7 +62,6 @@ export function Panel({ title, action, children, className }: { title?: ReactNod
     </section>
   );
 }
-/** The top of a page. */
 export function Title({ children, sub, action }: { children: ReactNode; sub?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
@@ -84,18 +82,15 @@ export function Empty({ title, children, action }: { title: string; children?: R
 }
 export const Skeleton = ({ className }: { className?: string }) => <div className={cx("skeleton rounded-lg", className)} />;
 
-/** A number whose digits roll into place, for the few figures a page is about. */
 export function Roll({ children: text, className }: { children: string; className?: string }) {
   const chars = [...text];
   return (
     <span className={cx("tnum", className)}>
       <span className="sr-only">{text}</span>
-      {/* Keyed from the end, so units stay units when a number gets longer. */}
       <span aria-hidden className="roll">{chars.map((c, i) => (/\d/.test(c) ? <i key={chars.length - i} data-d="" style={{ "--n": c } as CSSProperties} /> : <i key={chars.length - i} style={{ "--n": 0 } as CSSProperties}>{c}</i>))}</span>
     </span>
   );
 }
-/** A number that counts to its new value, written straight to the page so React does not re-render. */
 export function Num({ value, format }: { value: number; format: (v: number) => string }) {
   const ref = useRef<HTMLSpanElement>(null);
   const at = useRef(value);

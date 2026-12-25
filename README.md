@@ -1,6 +1,6 @@
 # Muse AI
 
-A Windows desktop app that downloads and runs Muse, Meta's open AI models, on your own computer. No account, no subscription, no paid API.
+A Windows app that finds, downloads and runs AI models on your own computer: chat, coding, pictures, short videos and voice calls. No account, no subscription, no paid API.
 
 ## Install
 
@@ -12,38 +12,41 @@ Uninstall from **Settings > Apps**. Conversations and settings are kept unless y
 
 ## The models
 
-Muse AI offers the Muse family and nothing else:
+*Models* lists thousands of open models from Hugging Face and the Ollama library: Qwen, Gemma, Llama, Muse, DeepSeek, Mistral, Phi, FLUX, Stable Diffusion, Wan and many more. Filter by purpose, fit, size, licence and precision, or search Hugging Face directly.
 
-| Model | Smallest useful download | Comfortable on |
-| --- | --- | --- |
-| Muse Glimmer 1.5 (30B) | about 10 to 16 GB | a graphics card with 24 GB, or 32 GB of system memory (much slower: the processor does the work) |
-| Muse Glimmer (30B) | about 10 to 17 GB | the same |
-| Muse Spark Open (816B) | about 280 GB | servers |
+**Find my best model** on *Home* asks what you need, scans the computer and ranks the models that run well on it, with the reasons. Nothing is downloaded before you confirm.
 
-The *Muse models* page also lists the other files Meta publishes, such as the originals and the server and phone formats, with the reason each cannot run in this app. As of December 2026 Meta offers no Muse model for download that makes pictures or videos.
+Pictures and videos are made in *Create*. These need their own models:
 
-Files come from Meta (`meta-models`), from packagers that leave the models unchanged (`unsloth`, `ggml-org`, `bartowski`, `lmstudio-community`) and from the Ollama library. Edited or "uncensored" copies are left out. Models that are already installed, and GGUF files you import, keep working whatever they are.
+| Kind | Models with a built-in setup |
+| --- | --- |
+| Pictures | Stable Diffusion 1.5, FLUX.2 klein 4B, Z-Image Turbo, Qwen-Image 2.1 Turbo |
+| Videos | Wan 2.1 1.3B, Wan 2.2 5B |
 
-**Check your memory first.** On a computer with 16 GB and no large graphics card, every Muse model is rated *Not recommended*: the smallest versions may start, but slowly and with weaker answers.
+Videos need a graphics card with its own memory. Without one they can take hours.
 
 ## First use
 
 1. **Set up this computer.** One button does two things, and shows each step:
    - It reads the processor, graphics cards, memory, free space and acceleration support. This is read-only and does not open your files.
-   - It installs **llama.cpp**, the engine that runs the models. Muse AI picks the official build for your hardware from GitHub and checks its SHA-256. If Windows lacks Microsoft's Visual C++ runtime, that is downloaded from Microsoft, its signature is checked, and Windows asks for your permission. A switch under the button turns the engine install off. If the engine is missing later, it is installed again on start (*Settings > Performance*).
-2. **Other engines are optional.** *Installed > Engines* links to **Ollama**. **LM Studio**, or another program with an OpenAI-compatible address on your computer, is found when its server runs.
-3. **Choose a model** on *Home* or *Muse models*. Before anything is downloaded you see the size, free space, estimated memory and how well it fits.
+   - It installs **llama.cpp**, the program that runs the models. Muse AI picks the official build for your hardware from GitHub and checks its SHA-256. If Windows lacks Microsoft's Visual C++ runtime, that is downloaded from Microsoft, its signature is checked, and Windows asks for your permission. A switch under the button turns this off. If it is missing later, it is installed again on start (*Settings > Performance*).
+2. **Other programs are optional.** *Installed* links to **Ollama**. **LM Studio**, or another program with an OpenAI-compatible address on your computer, is found when its server runs.
+3. **Choose a model** with *Find my best model* or on *Models*. Before anything is downloaded you see the size, free space, estimated memory and how well it fits.
 4. **Chat.** Replies are made on your computer. You can attach pictures, or a video (MP4 with H.264, or WebM): Muse AI takes 8 pictures from it and shows the model those, without sound.
+
+## The companion
 
 The fluffy one on *Home* and in chats is the companion. His face follows what the model does and the words in its reply; this is acting from keywords and punctuation, not real feelings. He walks, dozes off when you are away, and reacts when you stroke or click him.
 
 He can read replies aloud in 31 languages with [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), which runs on the processor of your computer. The voice is optional: Muse AI asks before it downloads the files (about 460 MB, pinned versions, checksums verified). The model has an OpenRAIL-M licence with use restrictions. Everything is under *Settings > Companion*.
 
+**Call him** starts a voice call. He listens with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), thinks with your chat model and answers aloud; talk over him to interrupt. The first call asks before it downloads his hearing (about 60 MB). Sound is worked out in memory on this computer and never stored; the text of a call is kept as a conversation.
+
 You can also import a GGUF file you already have under *Installed*. It stays where it is.
 
 ## Extensions
 
-Extensions give a model tools, under *Settings > Extensions*. They speak the Model Context Protocol (MCP), the same one Claude and other apps use.
+Extensions give a model tools, under *Settings > Extensions*. They speak the Model Context Protocol (MCP), an open standard many apps use.
 
 | Extension | What it does | Internet |
 | --- | --- | --- |
@@ -57,6 +60,14 @@ Extensions give a model tools, under *Settings > Extensions*. They speak the Mod
 - **Add your own** takes the configuration block from an extension's page. Muse AI shows the exact program first. It does not check such programs, and they run with your rights: only add what you trust. Keys in the configuration are encrypted for your Windows account.
 - Extensions that run on a web server, with a sign-in, are not supported.
 - Every tool takes room in the conversation and makes the first reply slower. Switch off what you do not need, next to the message box. Small models use tools less reliably.
+
+### Skills and extensions from GitHub
+
+Paste the address of a GitHub project and Muse AI looks inside. It reads text files only and runs nothing.
+
+- **Skills** (`SKILL.md`) are instructions that teach a model a way of working. You see the full text and how much room it takes before you add it.
+- **Extensions** with an MCP configuration in their README can be set up from there, after you confirm the exact program.
+- Tools made for a terminal or for one other app, such as RTK, cannot work here. Muse AI says so when it finds nothing it can use.
 
 ## What the ratings mean
 
@@ -73,9 +84,16 @@ A rating adds up the model file, the memory for the conversation at the chosen c
 
 - Conversations, settings and results are in a SQLite database in your user profile. They are not sent anywhere.
 - There is no telemetry, analytics or crash reporting.
-- Muse AI only connects to Hugging Face, Ollama and GitHub, for the catalogue, downloads and update checks, to Microsoft if the Visual C++ runtime is missing, and to nodejs.org and the npm registry when you add an extension. *Settings > Privacy* lists each host, and **Local-only mode** blocks them all.
+- Muse AI only connects to Hugging Face, Ollama and GitHub, for the catalogue, downloads, skills and update checks, to Microsoft if the Visual C++ runtime is missing, and to nodejs.org and the npm registry when you add an extension. *Settings > Privacy* lists each host, and **Local-only mode** blocks them all.
 - Adding an OpenAI-compatible server that is not on this computer sends the messages of chats that use it to that server. The app warns you.
 - Extensions are other people's programs. Those that use the internet can send what a model gives them; you see that before you allow it. In Local-only mode they stay off.
+
+More under *Settings > Privacy*: hide the window from screenshots and screen sharing, blur it when you switch away, delete old conversations by age, forget everything on exit, keep descriptions out of picture files, send traffic through a proxy such as Tor, and a list of every host contacted since the app was opened.
+
+## Speed
+
+- *Thinking before it answers* (Settings > Models, or per conversation) sets how long a reasoning model thinks first. The default is hardly any, which gives the fastest answers.
+- Large files are downloaded over 8 connections. Change it under *Settings > Models*.
 
 ## Known limits
 
@@ -96,9 +114,13 @@ npm run tauri dev
 | --- | --- |
 | `npm test` | Interface tests |
 | `cargo test -p muse-core` | Core tests, including downloads against a local test server |
-| `cargo test -p muse-core --test live -- --ignored` | Real engines and real registries. See the top of `tests/live.rs` |
-| `npm run test:e2e` | Drives the built app on Linux. See the top of `tests/e2e/run.mjs` |
+| `cargo test -p muse-core --test live -- --ignored` | Real engines and real registries. See [Testing](docs/ARCHITECTURE.md#testing) |
+| `npm run test:e2e` | Drives the built app on Linux. See [Testing](docs/ARCHITECTURE.md#testing) |
 | `npm run tauri build` | Builds the installer |
 | `python scripts/icons.py` | Redraws the icon and installer pictures |
 
 The design is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Licence
+
+Copyright (c) 2026 Fluffin. All rights reserved. The source may not be copied, changed or redistributed without written permission; see [LICENSE](LICENSE). Components by others keep their own licences, listed in [THIRD-PARTY.md](THIRD-PARTY.md).

@@ -1,4 +1,3 @@
-//! Everything Muse AI does, independent of its window. See docs/ARCHITECTURE.md.
 pub mod app;
 pub mod bench;
 pub mod catalog;
@@ -13,6 +12,9 @@ pub mod extensions;
 pub mod gguf;
 pub mod hardware;
 pub mod installed;
+pub mod media;
+pub mod hearing;
+pub mod skills;
 pub mod net;
 pub mod perf;
 pub mod runtime;

@@ -6,22 +6,17 @@ import { fit, loop, still } from "../lib/paint";
 export interface FluffProps {
   feeling: Feeling;
   size: number;
-  /** Rises with arriving text; without a voice the mouth follows it. */
   beat?: RefObject<number>;
-  /** The mouth right now while he speaks aloud, or null when he does not. */
   mouth?: () => Mouth | null;
-  /** How far he may walk to the left, in pixels. */
   roam?: number;
   onPoke?: () => void;
   className?: string;
 }
 
-/** A value on a spring: it overshoots a little and settles, which is what makes him look alive. */
 class Spring {
   v = 0;
   constructor(public x: number, private k = 170, private d = 17) {}
   to(goal: number, s: number) {
-    // Two half steps keep it stable when a frame is late.
     for (let i = 0; i < 2; i++) { this.v += ((goal - this.x) * this.k - this.v * this.d) * (s / 2); this.x += this.v * (s / 2); }
     return this.x;
   }
@@ -29,14 +24,10 @@ class Spring {
 }
 const KEYS = Object.keys(LOOKS.calm) as (keyof Look)[];
 const BODY: [number, number, number] = [1, 0.93, 0.92];
+const TOP = 0.4;
 type Act = "none" | "look" | "hop" | "wave" | "wiggle" | "stretch";
 interface Heart { x: number; y: number; t: number; w: number }
 
-/**
- * The companion: a plush creature with a face. It breathes, blinks, looks around, walks, shows
- * a feeling, moves its mouth with the voice, and reacts to the pointer: click to make it hop, stroke it to
- * make it happy.
- */
 export function Fluff(props: FluffProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const now = useRef(props);
@@ -56,10 +47,8 @@ export function Fluff(props: FluffProps) {
     const l = loop((frame, time) => {
       const p = now.current, calm = still(), speaking = p.mouth?.() ?? null;
       const busy = speaking || act !== "none" || hop || hv || x !== goal || pet > 0.05 || joy > 0 || shock > 0 || mouse.near || (p.beat?.current ?? 0) > 0.02 || p.feeling === "thinking" || p.feeling !== wasFeeling;
-      // At rest half the frames are enough; the computer may be busy with a model.
       held += frame;
       if (!calm && !busy && held < 30) return seen && !document.hidden;
-      // When frames come late, for example because a model uses the graphics card, the fur gets lighter.
       if (busy && !calm && seen) {
         rate += (Math.min(60, frame) - rate) * 0.06;
         if (++settled > 45 && quality > 0 && rate > 21) { quality = Math.max(0, quality - 0.34); settled = 0; }
@@ -70,8 +59,8 @@ export function Fluff(props: FluffProps) {
       if (!f) return false;
       const { g, w, h } = f;
       if (p.feeling !== wasFeeling) {
-        if (["excited", "happy", "proud"].includes(p.feeling)) hv = Math.max(hv, 3.4);
-        if (p.feeling === "surprised") { hv = 2.6; s.squash.v = -4; }
+        if (["excited", "happy", "proud"].includes(p.feeling)) hv = hop ? hv : 2.8;
+        if (p.feeling === "surprised") { hv = hop ? hv : 2.4; s.squash.v = -3; }
         s.ear.v += 5;
         wasFeeling = p.feeling;
       }
@@ -79,7 +68,6 @@ export function Fluff(props: FluffProps) {
       const L = LOOKS[feeling], asleep = feeling === "sleepy";
       joy = Math.max(0, joy - dt); shock = Math.max(0, shock - dt); pet = Math.max(0, pet - dt * 0.45);
 
-      // Small things to do while nothing happens.
       actT += dt; next -= dt;
       if (act !== "none" && actT > (act === "look" ? 1.8 : 1.3)) act = "none";
       if (next < 0 && !calm && !asleep) {
@@ -91,15 +79,13 @@ export function Fluff(props: FluffProps) {
           if (r > 0.72 && p.roam) goal = -rnd() * Math.max(0, Math.min(p.roam, (el.offsetParent?.clientWidth ?? 0) - p.size - 24));
         } else if (speaking) gaze = [(rnd() - 0.5) * 0.7, (rnd() - 0.5) * 0.3];
       }
-      // Walking: speed eases in and out; feet and body follow the distance covered.
       if (calm) { goal = Math.max(-(p.roam ?? 0), goal); x = goal; vx = 0; }
       const far = goal - x, top = 74 + p.size * 0.3;
       vx += (Math.max(-top, Math.min(top, far * 3)) - vx) * (1 - Math.exp(-dt * 7));
       if (Math.abs(far) < 0.6 && Math.abs(vx) < 5) { x = goal; vx = 0; } else x += vx * dt;
       const pace = Math.min(1, Math.abs(vx) / 40);
       step += (Math.abs(vx) * dt) / (p.size * 0.085);
-      // A hop is a throw under gravity, and the landing presses the body flat for a moment.
-      if (hv || hop) { hop += hv * dt; hv -= 15 * dt; if (hop <= 0) { s.squash.v += Math.min(6, -hv * 1.5); s.ear.v -= 6; hop = hv = 0; } }
+      if (hv || hop) { hop += hv * dt; hv -= 15 * dt; if (hop > TOP) { hop = TOP; hv = Math.min(0, hv); } if (hop <= 0) { s.squash.v += Math.min(6, -hv * 1.5); s.ear.v -= 6; hop = hv = 0; } }
       if (act === "hop") act = "none";
 
       const R = h * 0.27, cx = w / 2, foot = h * 0.93;
@@ -124,7 +110,6 @@ export function Fluff(props: FluffProps) {
 
       if ((blink -= dt) < -0.11) blink = rnd() < 0.18 ? 0.12 : 1.8 + rnd() * 3.4;
       const face = Object.fromEntries(KEYS.map((k) => { const v = k === "open" && blink < 0 && !calm ? 0 : L[k]; if (calm) look[k].set(v); return [k, calm ? v : look[k].to(v, dt)]; })) as unknown as Look;
-      // The mouth follows the voice; without one it mumbles along with the text that arrives.
       const b = Math.min(1, p.beat?.current ?? 0);
       mutter = b > 0.08 && !p.mouth ? mutter + dt * 15 : 0;
       const say = speaking ?? (mutter ? { open: b * (0.35 + 0.35 * Math.sin(mutter) + 0.2 * Math.sin(mutter * 1.7)), wide: 0.4 + 0.4 * Math.sin(mutter * 0.6), round: 0.2, teeth: 0 } : feeling === "surprised" ? { open: 0.45, wide: 0, round: 1, teeth: 0 } : feeling === "excited" ? { open: 0.5, wide: 0.7, round: 0, teeth: 0.4 } : SHUT);
@@ -137,9 +122,9 @@ export function Fluff(props: FluffProps) {
       const ear = face.ears + s.ear.x * 0.06, lift = (o: number) => Math.max(0, Math.sin(step + o)) * 0.16 * pace;
       const arm = (k: number, a: number): Part => ({ at: [k * (0.86 + a * 0.1), -0.3 + a * 0.34, 0.24], size: [0.15, 0.27, 0.15], turn: k * (0.45 + a * 1.75), lean: -0.25, fur: 0.1 });
       const parts: Part[] = [
-        { at: [0, 0, 0], size: BODY, fur: 0.2 },
-        { at: [-0.5, 0.86 + ear * 0.05, -0.05], size: [0.2, 0.26, 0.13], turn: 0.75 - ear * 0.42, fur: 0.13 },
-        { at: [0.5, 0.86 + ear * 0.05, -0.05], size: [0.2, 0.26, 0.13], turn: -0.75 + ear * 0.42, fur: 0.13 },
+        { at: [0, 0, 0], size: BODY, fur: 0.185 },
+        { at: [-0.5, 0.86 + ear * 0.05, -0.05], size: [0.2, 0.26, 0.13], turn: 0.75 - ear * 0.42, fur: 0.11, pale: -1 },
+        { at: [0.5, 0.86 + ear * 0.05, -0.05], size: [0.2, 0.26, 0.13], turn: -0.75 + ear * 0.42, fur: 0.11, pale: -1 },
         arm(-1, s.armL.x), arm(1, s.armR.x),
         { at: [-0.36, -0.98 + lift(0), 0.2 + Math.cos(step) * 0.12 * pace], size: [0.22, 0.14, 0.27], fur: 0.09, pale: 0.55 },
         { at: [0.36, -0.98 + lift(Math.PI), 0.2 - Math.cos(step) * 0.12 * pace], size: [0.22, 0.14, 0.27], fur: 0.09, pale: 0.55 },
@@ -150,15 +135,17 @@ export function Fluff(props: FluffProps) {
       el.style.transform = x ? `translateX(${x.toFixed(1)}px)` : "";
       g.clearRect(0, 0, w, h);
       const air = Math.min(1, hop);
-      g.fillStyle = `rgb(0 0 0 / ${0.22 - air * 0.12})`;
-      g.beginPath(); g.ellipse(cx, foot, R * (0.72 - air * 0.2) * kx, R * 0.075, 0, 0, 7); g.fill();
+      g.save(); g.translate(cx, foot); g.scale((1.02 - air * 0.3) * kx, 0.13);
+      const dark = g.createRadialGradient(0, 0, 0, 0, 0, R);
+      dark.addColorStop(0, `rgb(0 0 0 / ${0.5 - air * 0.3})`); dark.addColorStop(0.55, `rgb(0 0 0 / ${0.26 - air * 0.16})`); dark.addColorStop(1, "rgb(0 0 0 / 0)");
+      g.fillStyle = dark; g.beginPath(); g.arc(0, 0, R, 0, 7); g.fill(); g.restore();
       g.save();
       g.translate(cx, foot - R * 0.06 - (hop * 0.5 + bob) * R);
       g.rotate(s.roll.x);
       g.scale(kx, ky);
       g.translate(0, -R * 1.14);
       if (quality === 1 && furIsCostly()) quality = 0.33;
-      const scale = (devicePixelRatio || 1) * (quality < 0.6 ? 0.75 : 1) * (quality < 0.3 ? 0.75 : 1), side = Math.min(w, h) * 1.1, px = Math.round(side * scale), fur = drawFur(coat, px, R / (side / 2), quality);
+      const scale = (devicePixelRatio || 1) * (quality === 1 && p.size * devicePixelRatio < 420 ? 1.5 : 1) * (quality < 0.6 ? 0.75 : 1) * (quality < 0.3 ? 0.75 : 1), side = Math.min(w, h) * 1.1, px = Math.round(side * scale), fur = drawFur(coat, px, R / (side / 2), quality);
       if (fur) g.drawImage(fur, 0, 0, px, px, -side / 2, -side / 2, side, side);
       else plain(g, R, coat);
       const at = (a: number, c: number): Spot => {
@@ -181,15 +168,14 @@ export function Fluff(props: FluffProps) {
 
     const move = (e: PointerEvent) => {
       const r = el.getBoundingClientRect(), z = r.width / el.clientWidth || 1, [px, py] = [mouse.x, mouse.y];
-      // `r` already contains the walk, so measure from the place where he started.
       [mouse.x, mouse.y] = [(e.clientX - r.left) / z + x, (e.clientY - r.top) / z];
       const d = Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height * 0.6);
       mouse.near = d < 380;
       mouse.over = d < r.width * 0.3;
       if (mouse.over) pet = Math.min(1.4, pet + Math.hypot(mouse.x - px, mouse.y - py) / 620);
     };
-    const down = (e: PointerEvent) => { move(e); if (mouse.over && e.button === 0) { s.squash.v += 7; shock = 0.28; pet = 0; } };
-    const up = () => { if (shock > 0) { hv = 4.6; joy = 1.8; now.current.onPoke?.(); } };
+    const down = (e: PointerEvent) => { move(e); if (mouse.over && e.button === 0) { s.squash.v = Math.min(6, s.squash.v + 5); shock = 0.28; pet = 0; } };
+    const up = () => { if (shock > 0) { if (!hop) hv = 3.1; joy = 1.8; now.current.onPoke?.(); } };
     const out = () => { mouse.near = mouse.over = false; };
     addEventListener("pointermove", move, { passive: true });
     addEventListener("pointerdown", down, { passive: true });
@@ -205,7 +191,6 @@ export function Fluff(props: FluffProps) {
   return <canvas ref={canvas} aria-hidden data-fluff={props.feeling} className={`pointer-events-none block shrink-0 ${props.className ?? ""}`} style={{ width: props.size, height: props.size }} />;
 }
 
-/** Without WebGL: the same body, smooth instead of furry. */
 function plain(g: CanvasRenderingContext2D, R: number, c: Coat) {
   c.parts.forEach((p, i) => {
     const [x, y, a, b] = [p.at[0] * R, -p.at[1] * R, (p.size[0] + p.fur * 0.5) * R, (p.size[1] + p.fur * 0.5) * R];

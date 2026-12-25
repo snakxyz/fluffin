@@ -20,14 +20,11 @@ pub fn human_bytes(b: u64) -> String {
     }
 }
 
-/// A child process command that never flashes a console window on Windows and is
-/// always given an argument vector, never a shell string.
 pub fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> tokio::process::Command {
     command(program, 0)
 }
-/// The same, but other programs come first, so the computer stays usable while a model works.
 pub fn background_command(program: impl AsRef<std::ffi::OsStr>) -> tokio::process::Command {
-    command(program, 0x4000) // BELOW_NORMAL_PRIORITY_CLASS
+    command(program, 0x4000)
 }
 fn command(program: impl AsRef<std::ffi::OsStr>, _flags: u32) -> tokio::process::Command {
     #[allow(unused_mut)]
@@ -35,14 +32,13 @@ fn command(program: impl AsRef<std::ffi::OsStr>, _flags: u32) -> tokio::process:
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000 | _flags); // CREATE_NO_WINDOW
+        c.creation_flags(0x0800_0000 | _flags);
     }
     let mut c = tokio::process::Command::from(c);
     c.kill_on_drop(true);
     c
 }
 
-/// Find an executable on PATH without running it.
 pub fn find_on_path(name: &str) -> Option<PathBuf> {
     let file = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
     std::env::split_paths(&std::env::var_os("PATH")?)
@@ -55,7 +51,6 @@ pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
 
-/// Compare paths after resolving links, so `C:\Models\..\Windows` cannot pass for a child of `C:\Models`.
 pub fn is_inside(child: &Path, parent: &Path) -> bool {
     match (child.canonicalize(), parent.canonicalize()) {
         (Ok(c), Ok(p)) => c != p && c.starts_with(p),

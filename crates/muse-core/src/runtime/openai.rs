@@ -1,5 +1,3 @@
-//! OpenAI-compatible local servers: LM Studio, a custom server, and the protocol spoken
-//! by the llama.cpp server that Muse AI manages itself.
 use super::*;
 use crate::net::*;
 use reqwest::Method;
@@ -55,14 +53,30 @@ impl OpenAi {
             }
         }
         if self.id == "llamacpp" {
-            body["return_progress"] = json!(true); // only llama.cpp knows this
+            body["return_progress"] = json!(true);
+        }
+        let kwargs = match req.thinking.as_str() {
+            "quick" => Some(json!({"enable_thinking": false, "reasoning_effort": "low"})),
+            "short" => Some(json!({"enable_thinking": true, "reasoning_effort": "medium"})),
+            _ => None,
+        };
+        if let (Some(k), "llamacpp") = (kwargs, self.id.as_str()) {
+            body["chat_template_kwargs"] = k;
         }
         if !req.tools.is_empty() {
             body["tools"] = json!(req.tools);
         }
         let mut calls: Vec<(u64, Call)> = vec![];
         let t = Instant::now();
-        let resp = tokio::select! { _ = cancel.cancelled() => return Err(Error::Cancelled), r = send(self.req(Method::POST, "/v1/chat/completions")?.json(&body)) => r? };
+        let ask = |body: &Value| -> Result<_> { Ok(send(self.req(Method::POST, "/v1/chat/completions")?.json(body))) };
+        let resp = tokio::select! { _ = cancel.cancelled() => return Err(Error::Cancelled), r = ask(&body)? => r };
+        let resp = match resp {
+            Err(Error::Http { status: 400 | 500, .. }) if body.get("chat_template_kwargs").is_some() => {
+                body.as_object_mut().map(|o| o.remove("chat_template_kwargs"));
+                tokio::select! { _ = cancel.cancelled() => return Err(Error::Cancelled), r = ask(&body)? => r? }
+            }
+            r => r?,
+        };
         let mut lines = Lines::new(resp);
         let mut st = ChatStats::default();
         let (mut first, mut last) = (None::<Instant>, t);
@@ -153,7 +167,6 @@ impl OpenAi {
     }
 }
 
-/// Detect the image type from the first base64 characters.
 pub fn image_mime(b64: &str) -> &'static str {
     match b64.get(..4) {
         Some("/9j/") => "image/jpeg",
@@ -188,10 +201,10 @@ impl Runtime for OpenAi {
         Ok(self.list().await?.into_iter().map(|m| LocalModel { reference: format!("{}:{m}", self.id), runtime: self.id.clone(), chat: !m.to_lowercase().contains("embed"), name: m.clone(), id: m, ..Default::default() }).collect())
     }
     async fn loaded(&self) -> Result<Vec<LoadedModel>> {
-        Ok(vec![]) // the protocol has no way to ask
+        Ok(vec![])
     }
     async fn load(&self, _: &str, _: &LoadOptions, _: &CancellationToken) -> Result<Option<f64>> {
-        Ok(None) // the server loads on first use
+        Ok(None)
     }
     async fn unload(&self, _: &str) -> Result<()> {
         Err(Error::Invalid(format!("{} manages its own memory. Unload the model there.", self.name)))

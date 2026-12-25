@@ -1,6 +1,3 @@
-//! The companion's voice: Supertonic 3, a small speech model that runs on the processor.
-//! Nothing is sent anywhere. The files come from fixed versions with known checksums and are
-//! downloaded only after the user agrees.
 use crate::{error::*, events::Events, net::*, runtime::install, util::new_id};
 use ort::{environment::Environment, session::Session, value::Tensor};
 use parking_lot::Mutex;
@@ -32,17 +29,14 @@ const FILES: &[(&str, u64, &str)] = &[
     ("voice_styles/M4.json", 291522, "ca8eefad4fcd989c9379032ff3e50738adc547eeb5e221b82593a6d7b3bac303"),
     ("voice_styles/M5.json", 291469, "dd22b92740314321f8ae11c5e87f8dd60d060f15dd3a632b5adf77f471f77af2"),
 ];
-/// Microsoft's ONNX Runtime, the program library that runs the model.
 const RUNTIME: (&str, u64, &str) = ("https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/onnxruntime-win-x64-1.31.1.zip", 82_929_944, "5869e26bb25314375f2d5ef1877e3ea06b1543d6c710e6e4a1ec2f7177ab4b2c");
 const LIB: &str = if cfg!(windows) { "onnxruntime.dll" } else { "libonnxruntime.so" };
 
 pub const VOICES: &[&str] = &["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"];
 const LANGS: &[&str] = &["en", "ko", "ja", "ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "hi", "hr", "hu", "id", "it", "lt", "lv", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "vi"];
 const RATE: usize = 44_100;
-/// Samples per step of the hidden sound picture, and its height.
 const CHUNK: usize = 512 * 6;
 const DIM: usize = 24 * 6;
-/// More steps sound cleaner and take longer; 8 is the model's own suggestion.
 const STEPS: usize = 8;
 const IDLE: Duration = Duration::from_secs(300);
 
@@ -51,7 +45,6 @@ const IDLE: Duration = Duration::from_secs(300);
 pub struct VoiceStatus {
     pub installed: bool,
     pub supported: bool,
-    /// What still has to be downloaded.
     pub size: u64,
     pub folder: String,
     pub license: &'static str,
@@ -86,8 +79,6 @@ impl Voice {
         VoiceStatus { installed: left == 0, supported: lib || cfg!(all(windows, target_arch = "x86_64")), size: left, folder: self.dir.to_string_lossy().into(), license: LICENSE_URL }
     }
 
-    /// Download what is missing. Each file counts only once its checksum matches, so a
-    /// stopped download goes on with the next file.
     pub async fn install(&self) -> Result<()> {
         if !self.status().supported {
             return Err(Error::Invalid("The voice is only available on 64-bit Windows.".into()));
@@ -109,7 +100,6 @@ impl Voice {
             t.cancel();
         }
     }
-    /// Delete the model files. The program library can still be in use and stays.
     pub fn remove(&self) -> Result<()> {
         if self.install.lock().is_some() {
             return Err(Error::Invalid("The voice is being downloaded.".into()));
@@ -198,7 +188,6 @@ impl Voice {
         Ok(())
     }
 
-    /// One sentence as 16-bit mono sound at 44.1 kHz.
     pub async fn speak(&self, text: &str, voice: &str, lang: &str, speed: f32) -> Result<Vec<u8>> {
         let voice = VOICES.iter().find(|v| **v == voice).ok_or_else(|| Error::Invalid("Unknown voice.".into()))?;
         let lang = LANGS.iter().find(|l| **l == lang).ok_or_else(|| Error::Invalid("The voice cannot read this language.".into()))?;
@@ -221,7 +210,6 @@ impl Voice {
         })
         .await
         .map_err(|e| Error::Runtime(format!("The voice stopped: {e}")))??;
-        // Give the memory back when he has been quiet for a while.
         let engine = self.engine.clone();
         tokio::spawn(async move {
             tokio::time::sleep(IDLE + Duration::from_secs(1)).await;
@@ -235,7 +223,6 @@ impl Voice {
     }
 }
 
-/// Spellings the model knows, wrapped in the language mark it expects.
 fn prepare(text: &str, lang: &str) -> String {
     let mut t = String::with_capacity(text.len() + 16);
     for c in text.nfkd() {
@@ -280,7 +267,6 @@ fn bad(e: impl std::fmt::Display) -> Error {
 
 impl Engine {
     fn open(dir: &Path) -> Result<Self> {
-        // Loaded once per run, and by an absolute path, so an older copy that belongs to Windows is never picked up.
         static ENV: Mutex<Option<&'static Environment>> = Mutex::new(None);
         let mut env = ENV.lock();
         if env.is_none() {
@@ -288,7 +274,6 @@ impl Engine {
             *env = Some(Box::leak(Box::new(e)));
         }
         let env = env.unwrap();
-        // Half of the processor at most: the model that writes the reply needs the rest.
         let threads = (std::thread::available_parallelism().map_or(4, |n| n.get()) / 2).clamp(1, 6);
         let open = |n: &str| -> Result<Session> { Session::builder(env).map_err(bad)?.with_intra_threads(threads).map_err(bad)?.commit_from_file(dir.join("onnx").join(n)).map_err(bad) };
         Ok(Self {
@@ -342,7 +327,6 @@ impl Engine {
         let len = samples.div_ceil(CHUNK);
         let lat_mask = Tensor::from_array(([1, 1, len], vec![1f32; len])).map_err(bad)?;
         let total = Tensor::from_array(([1], vec![STEPS as f32])).map_err(bad)?;
-        // Start from noise and let the model turn it into speech, a little at each step.
         let mut x = noise(DIM * len);
         for i in 0..STEPS {
             let step = Tensor::from_array(([1], vec![i as f32])).map_err(bad)?;
@@ -360,7 +344,6 @@ impl Engine {
     }
 }
 
-/// 16-bit samples with short fades, so sentences start and end without a click.
 fn pcm(wav: &[f32]) -> Vec<u8> {
     let fade = RATE / 200;
     let n = wav.len();
@@ -373,7 +356,6 @@ fn pcm(wav: &[f32]) -> Vec<u8> {
         .collect()
 }
 
-/// Normally distributed values (Box-Muller) from a small generator with a random start.
 fn noise(n: usize) -> Vec<f32> {
     let mut s = uuid::Uuid::new_v4().as_u128() as u64 | 1;
     let mut unit = || {

@@ -1,4 +1,3 @@
-//! Hugging Face Hub, through its documented public API. No account or key is needed.
 use super::{classify, quant, FileRef, ModelEntry, Page};
 use crate::{error::*, net::*};
 use serde_json::Value;
@@ -16,7 +15,6 @@ pub fn valid_repo_id(s: &str) -> bool {
     matches!(s.split('/').collect::<Vec<_>>()[..], [a, b] if part(a) && part(b))
 }
 
-/// A repository path that is safe to recreate under a folder on Windows.
 pub fn valid_file_path(p: &str) -> bool {
     const RESERVED: &[&str] = &["con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"];
     !p.is_empty()
@@ -63,7 +61,6 @@ impl Hf {
         parse_model(&serde_json::from_slice(&b)?, &self.base).ok_or_else(|| Error::NotFound(format!("{id} could not be read.")))
     }
 
-    /// All files with real sizes and SHA-256 checksums.
     pub async fn files(&self, id: &str) -> Result<Vec<FileRef>> {
         if !valid_repo_id(id) {
             return Err(Error::Invalid("That is not a valid Hugging Face model name.".into()));
@@ -98,7 +95,6 @@ impl Hf {
         Ok(u.into())
     }
 
-    /// Read just the start of a GGUF file to get exact architecture data before downloading it.
     pub async fn header(&self, id: &str, path: &str) -> Result<crate::gguf::GgufMeta> {
         let rb = self.net.get(&self.file_url(id, path)?)?.header("Range", "bytes=0-524287").timeout(std::time::Duration::from_secs(25));
         let resp = send(rb).await?;
@@ -108,7 +104,6 @@ impl Hf {
         crate::gguf::parse(&read_capped(resp, 1 << 20).await?[..])
     }
 
-    /// First real paragraph of the model card, as plain text.
     pub async fn summary(&self, id: &str) -> Result<Option<String>> {
         let url = self.file_url(id, "README.md")?;
         let b = read_capped(self.net.get_retry(&url).await?, 4 << 20).await?;
@@ -136,13 +131,11 @@ pub fn first_paragraph(md: &str) -> Option<String> {
         if code || t.contains("```") || t.starts_with(['#', '|', '-', '*', '>', '=']) && !t.starts_with("**") {
             continue;
         }
-        // A row of links is navigation, not a description.
         if para.matches("](").count() + para.matches("<a ").count() > 2 {
             continue;
         }
         let t = t.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'");
         let t = t.replace(['*', '`', '\\'], "").split_whitespace().collect::<Vec<_>>().join(" ");
-        // How the files were made says nothing about what the model is for.
         let about_files = ["authors:", "imatrix", "quants made", "quantized using", "quantized with"].iter().any(|w| t.to_lowercase().contains(w));
         if !about_files && t.split(' ').count() >= 8 {
             let mut out: String = t.chars().take(420).collect();
@@ -160,25 +153,20 @@ fn is_mmproj(p: &str) -> bool {
     p.rsplit('/').next().unwrap_or(p).to_lowercase().contains("mmproj")
 }
 
-/// Statistics used while compressing a model. Never a model, whatever the file ending says.
 fn is_imatrix(p: &str) -> bool {
     p.to_lowercase().contains("imatrix")
 }
 
-/// "E2B" states the effective size. The file holds up to about 2.5 times as many numbers.
 fn is_effective(name: &str) -> bool {
     static R: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)(?:^|[-_ .])E\d+B(?:[-_ .]|$)").unwrap());
     R.is_match(name)
 }
 
-/// Draft models used to speed up another model. They cannot chat on their own.
 fn is_draft(p: &str) -> bool {
     static R: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)(?:^|[-_./])(?:dflash\d*|eagle\d*|draft|mtp)(?:[-_.]|$)").unwrap());
     R.is_match(p.rsplit('/').next().unwrap_or(p))
 }
 
-/// The registry reads one file per repository, which may be a draft, a projector or the
-/// first part of a split model. Believe its parameter count only when it can be the whole model.
 fn trusted_params(total: Option<u64>, arch: Option<&str>, split: bool, named: Option<u64>) -> Option<u64> {
     let t = total.filter(|t| *t > 0)?;
     let whole = !split && arch.is_some_and(|a| !is_draft(a) && a != "clip");
@@ -213,14 +201,18 @@ pub fn parse_model(v: &Value, base: &str) -> Option<ModelEntry> {
     let split = ggufs.iter().any(|f| f.contains("-of-0"));
     let published = if is_gguf { trusted_params(v["gguf"]["total"].as_u64(), architecture.as_deref(), split, named) } else { v["safetensors"]["total"].as_u64().filter(|p| *p > 0) };
     let params = published.or(named);
-    let license = tagged("license:");
+    let license = tagged("license:").or_else(|| crate::media::recipe_for_repo(id).map(|r| r.license.to_string()));
     let mut categories = classify::categories(task, &tags, name);
     if projector && !categories.iter().any(|c| c == "vision") {
         categories.insert(0, "vision".into());
     }
     let custom_code = tags.iter().any(|t| t == "custom_code");
     let chat_ok = is_gguf && !quants.is_empty() || is_gguf && !ggufs.is_empty();
-    let non_chat = architecture.as_deref().is_some_and(classify::is_non_chat_arch) || categories.iter().any(|c| matches!(c.as_str(), "audio" | "embedding" | "image"));
+    let non_chat = architecture.as_deref().is_some_and(classify::is_non_chat_arch) || categories.iter().any(|c| matches!(c.as_str(), "audio" | "embedding" | "image" | "video"));
+    let recipe = crate::media::recipe_for_repo(id);
+    if let Some(r) = recipe {
+        categories = vec![r.kind.into()];
+    }
     let task_text = task.map(|t| t.replace('-', " "));
     let description = match (&base_model, &task_text, is_gguf) {
         (Some(b), Some(t), true) => format!("GGUF build of {b} for {t}."),
@@ -261,7 +253,7 @@ pub fn parse_model(v: &Value, base: &str) -> Option<ModelEntry> {
             c
         },
         format: if is_gguf { "gguf" } else if tags.iter().any(|t| t == "safetensors") { "safetensors" } else { "other" }.into(),
-        runtimes: if chat_ok && !non_chat { vec!["llamacpp".into()] } else { vec![] },
+        runtimes: if recipe.is_some() { vec![crate::media::ID.into()] } else if chat_ok && !non_chat { vec!["llamacpp".into()] } else { vec![] },
         family: classify::family_key(id),
         url: format!("{base}/{id}"),
         custom_code,
@@ -270,13 +262,11 @@ pub fn parse_model(v: &Value, base: &str) -> Option<ModelEntry> {
     })
 }
 
-/// Group a repository's GGUF files into downloadable versions. Split files belong together.
 pub fn variants(files: &[FileRef]) -> (Vec<super::Variant>, Option<FileRef>) {
     let split = regex::Regex::new(r"(?i)-(\d{5})-of-(\d{5})\.gguf$").unwrap();
     let mut groups: BTreeMap<String, Vec<FileRef>> = BTreeMap::new();
     let mut proj: Vec<&FileRef> = vec![];
     let ggufs = || files.iter().filter(|f| f.path.to_lowercase().ends_with(".gguf") && !is_imatrix(&f.path));
-    // Leave draft files out, unless the whole repository is named that way.
     let has_main = ggufs().any(|f| !is_mmproj(&f.path) && !is_draft(&f.path));
     for f in ggufs().filter(|f| !has_main || !is_draft(&f.path)) {
         if is_mmproj(&f.path) {
@@ -289,7 +279,6 @@ pub fn variants(files: &[FileRef]) -> (Vec<super::Variant>, Option<FileRef>) {
         .into_iter()
         .filter_map(|(id, mut fs)| {
             fs.sort_by(|a, b| a.path.cmp(&b.path));
-            // Offer a split model only when every part is present.
             if let Some(c) = split.captures(&fs[0].path) {
                 if c[2].parse::<usize>().ok()? != fs.len() {
                     return None;
@@ -310,7 +299,6 @@ pub fn variants(files: &[FileRef]) -> (Vec<super::Variant>, Option<FileRef>) {
         })
         .collect();
     out.sort_by_key(|v| v.size.unwrap_or(0));
-    // f16 projectors are the usual choice; otherwise the smallest one.
     proj.sort_by_key(|f| (!(f.path.to_lowercase().contains("f16") && !f.path.to_lowercase().contains("bf16")), f.size));
     (out, proj.first().map(|f| (*f).clone()))
 }
@@ -336,7 +324,6 @@ mod tests {
 
     #[test]
     fn partial_sizes_are_not_believed() {
-        // All three are real repositories, where the registry had read something else than the model.
         let split = json!({"id":"x/Qwen4-35B-A3B-GGUF","tags":["gguf"],"gguf":{"total":26817024u64,"architecture":"qwen4exp"},"siblings":[{"rfilename":"Qwen4-35B-A3B-Q4_K_M-00001-of-00002.gguf"}]});
         let m = parse_model(&split, "x").unwrap();
         assert_eq!((m.params, m.params_published), (Some(35_000_000_000), false));
@@ -345,7 +332,6 @@ mod tests {
         assert_eq!((m.params, m.architecture, m.quants), (Some(9_000_000_000), None, vec!["Q2_0".to_string()]));
         let unknown = json!({"id":"x/Flash-Next-GGUF","tags":["gguf"],"gguf":{"total":2988441600u64},"siblings":[{"rfilename":"a-IQ2_XS-00001-of-00002.gguf"}]});
         assert_eq!(parse_model(&unknown, "x").unwrap().params, None);
-        // Gemma 4 E2B really holds 4.6 billion numbers. Without that figure the size is not known.
         let e = |total: u64| parse_model(&json!({"id":"x/gemma-4-E2B-it-GGUF","tags":["gguf"],"gguf":{"total":total,"architecture":"gemma4"},"siblings":[{"rfilename":"a-Q4_K_M.gguf"}]}), "x").unwrap().params;
         assert_eq!((e(4_647_450_147), e(0)), (Some(4_647_450_147), None));
         let f = |p: &str| FileRef { path: p.into(), size: 1, sha256: None };

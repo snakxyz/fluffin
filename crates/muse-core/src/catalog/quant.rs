@@ -1,5 +1,3 @@
-//! Quantisation labels and their average bits per weight, as published in the
-//! llama.cpp quantize documentation. Used only when a real file size is not known yet.
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -16,7 +14,6 @@ static RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:^|[-._/ ])((?:UD-)?(?:IQ\d_[A-Z]+|Q\d_K(?:_(?:XL|S|M|L))?|Q\d_[01]|TQ\d_0|BF16|F16|F32|MXFP4))(?:[-._/ ]|$)").unwrap()
 });
 
-/// Find the quantisation label in a file name or path. The last match wins.
 pub fn from_filename(path: &str) -> Option<String> {
     let base = path.rsplit('/').next().unwrap_or(path);
     let find = |s: &str| RE.captures_iter(s).last().map(|c| c[1].to_uppercase());
@@ -33,7 +30,6 @@ pub fn estimate_size(params: u64, label: &str) -> Option<u64> {
     bits(label).map(|b| (params as f64 * b / 8.0) as u64)
 }
 
-/// "7B", "1.5b", "270M", "8x7B" -> parameter count. Only as reliable as the name it came from.
 pub fn params_from_name(name: &str) -> Option<u64> {
     static P: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:^|[-_ .:/])(?:(\d{1,2})x)?e?(\d{1,4}(?:\.\d{1,2})?)([bm])(?:[-_ .:/]|$)").unwrap());
     let c = P.captures(name)?;
@@ -43,7 +39,6 @@ pub fn params_from_name(name: &str) -> Option<u64> {
     Some((n * mul * unit) as u64).filter(|p| *p >= 1_000_000)
 }
 
-/// Mixture-of-experts names state the active size: "30B-A3B" -> 3 billion.
 pub fn active_params(name: &str) -> Option<u64> {
     static A: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)-A(\d{1,3}(?:\.\d+)?)B(?:[-_.]|$)").unwrap());
     A.captures(name)?[1].parse::<f64>().ok().map(|n| (n * 1e9) as u64)
@@ -73,6 +68,6 @@ mod tests {
         assert_eq!(params_from_name("phi-4"), None);
         assert_eq!(active_params("Qwen3-30B-A3B-Instruct"), Some(3_000_000_000));
         let gb = estimate_size(8_030_000_000, "Q4_K_M").unwrap() as f64 / 1e9;
-        assert!((4.8..5.0).contains(&gb), "{gb}"); // published file: 4.92 GB
+        assert!((4.8..5.0).contains(&gb), "{gb}");
     }
 }

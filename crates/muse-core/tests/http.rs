@@ -1,5 +1,3 @@
-//! Network behaviour against an in-process server that can cut connections, corrupt data
-//! and speak just enough of each protocol. Real registries and engines are covered in live.rs.
 use muse_core::{app::*, catalog::*, chat::*, downloads::*, events::*, runtime::*, settings::*};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -12,7 +10,6 @@ use tokio_util::sync::CancellationToken;
 struct World {
     file: Vec<u8>,
     published_sha: String,
-    /// Close the connection after this many bytes, once per entry.
     cuts: Mutex<Vec<usize>>,
     ranges: Mutex<Vec<String>>,
     slow: AtomicBool,
@@ -22,7 +19,6 @@ struct World {
 }
 
 fn gguf_file() -> Vec<u8> {
-    // Same layout as the unit-test sample: header, then filler standing in for weights.
     let mut b = b"GGUF".to_vec();
     let s = |b: &mut Vec<u8>, t: &str| {
         b.extend((t.len() as u64).to_le_bytes());
@@ -128,7 +124,6 @@ async fn route(w: &World, method: &str, path: &str, range: Option<String>, body:
             }
             let n = if last.contains("long") { 200 } else { 3 };
             for i in 0..n {
-                // Split inside a two-byte character on purpose.
                 let l = format!("{{\"message\":{{\"content\":\"é{i} \"}},\"done\":false}}\n").into_bytes();
                 let cut = l.iter().position(|b| *b == 0xC3).unwrap() + 1;
                 if c.write_all(&l[..cut]).await.is_err() { return; }
@@ -208,16 +203,15 @@ async fn wait(m: &Muse, id: &str, want: State) -> Job {
 async fn catalogue_refresh_pages_and_caches() {
     let e = env(|_| {}).await;
     let s = e.m.catalog.refresh(24).await.unwrap();
-    assert_eq!(s.models, 1, "malformed entries and models that are not Muse are skipped");
+    assert_eq!(s.models, 3, "malformed entries are skipped, duplicates merged");
     assert_eq!(s.sources[0].ok, Some(true));
-    assert!(e.m.detail("hf:unsloth/Other-1B-GGUF", None, false).await.is_err(), "nothing else can be opened or downloaded by its address");
     assert_eq!(s.sources[1].ok, Some(false), "a broken registry is reported, not hidden");
     let hits = e.w.listing_hits.load(Ordering::SeqCst);
     e.m.catalog.refresh(24).await.unwrap();
     assert_eq!(e.w.listing_hits.load(Ordering::SeqCst), hits, "fresh data is not fetched again");
     e.w.fail_listing.store(true, Ordering::SeqCst);
     let s = e.m.catalog.refresh(0).await.unwrap();
-    assert_eq!((s.models, s.sources[0].ok), (1, Some(false)), "cached models survive an outage");
+    assert_eq!((s.models, s.sources[0].ok), (3, Some(false)), "cached models survive an outage");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -234,6 +228,47 @@ async fn download_survives_cut_connections() {
     assert!(e.m.plan_download(KEY, VAR, None).await.unwrap().installed);
     assert_eq!(e.m.remove_model(&m.reference).await.unwrap(), e.w.file.len() as u64);
     assert!(!e.dir.path().join("models/org").exists());
+}
+
+fn big(w: &mut World) {
+    let filler: Vec<u8> = (0..60_000_000u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
+    w.file.extend(filler);
+    w.published_sha = hex::encode(Sha256::digest(&w.file));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn big_files_use_several_connections() {
+    let e = env(|w| {
+        big(w);
+        w.cuts = Mutex::new(vec![2_000_000, 900_000]);
+    }).await;
+    let j = start(&e).await;
+    wait(&e.m, &j.id, State::Completed).await;
+    let r = e.w.ranges.lock().unwrap().clone();
+    let starts: std::collections::HashSet<_> = r.iter().filter(|x| x.as_str() != "bytes=0-524287").map(|x| x.split('-').next().unwrap().to_string()).collect();
+    assert!(starts.len() >= 4, "{r:?}");
+    let model = e.dir.path().join("models/unsloth/Muse-First-1B-GGUF").join(VAR);
+    assert!(std::fs::read(&model).unwrap() == e.w.file);
+    assert!(!model.with_extension("gguf.part.map").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn several_connections_pause_and_resume() {
+    let e = env(|w| {
+        big(w);
+        w.slow = AtomicBool::new(true);
+    }).await;
+    let j = start(&e).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    e.m.downloads.pause(&j.id).unwrap();
+    let have = wait(&e.m, &j.id, State::Paused).await.downloaded;
+    assert!(have > 1_000_000 && have < j.total, "{have}");
+    let m = open(e.dir.path(), &e.base, e.ev.clone());
+    assert_eq!(m.downloads.list()[0].downloaded, have, "what was saved is known after a restart");
+    e.w.slow.store(false, Ordering::SeqCst);
+    m.downloads.resume(&j.id).unwrap();
+    wait(&m, &j.id, State::Completed).await;
+    assert!(std::fs::read(e.dir.path().join("models/unsloth/Muse-First-1B-GGUF").join(VAR)).unwrap() == e.w.file);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -258,14 +293,12 @@ async fn pause_restart_resume_and_cancel() {
     let tmp = e.dir.path().join("models/unsloth/Muse-First-1B-GGUF").join(format!("{VAR}.part"));
     assert!(tmp.exists());
     e.m.shutdown();
-    // "Restart" the app: the download is still there, paused, and continues.
     let m2 = open(e.dir.path(), &e.base, e.ev.clone());
     let j2 = m2.downloads.list().pop().unwrap();
     assert_eq!((j2.state, j2.downloaded), (State::Paused, std::fs::metadata(&tmp).unwrap().len()));
     e.w.slow.store(false, Ordering::SeqCst);
     m2.downloads.resume(&j.id).unwrap();
     wait(&m2, &j.id, State::Completed).await;
-    // Cancel removes partial data.
     let id = m2.local_models().await.models.into_iter().find(|m| m.runtime == "llamacpp").unwrap().reference;
     m2.remove_model(&id).await.unwrap();
     e.w.slow.store(true, Ordering::SeqCst);
@@ -283,7 +316,6 @@ async fn cancel_right_after_a_pause_is_not_lost() {
     for _ in 0..12 {
         tokio::time::sleep(Duration::from_millis(60)).await;
         e.m.downloads.pause(&j.id).unwrap();
-        // As fast as possible, to meet the moment in which the job has paused but not yet ended.
         while e.m.downloads.list().iter().any(|x| x.id == j.id && x.state != State::Paused) {
             std::hint::spin_loop();
         }
@@ -301,7 +333,6 @@ async fn cancel_reports_files_it_cannot_delete() {
     e.m.downloads.pause(&j.id).unwrap();
     wait(&e.m, &j.id, State::Paused).await;
     let tmp = e.dir.path().join("models/unsloth/Muse-First-1B-GGUF").join(format!("{VAR}.part"));
-    // A folder with the same name cannot be deleted as a file on any system.
     std::fs::remove_file(&tmp).unwrap();
     std::fs::create_dir(&tmp).unwrap();
     e.m.downloads.cancel(&j.id).unwrap();
@@ -311,14 +342,12 @@ async fn cancel_reports_files_it_cannot_delete() {
     assert!(e.m.downloads.dismiss(&j.id).is_err(), "stays listed while the file is there");
     std::fs::remove_dir(&tmp).unwrap();
     std::fs::write(&tmp, b"left over").unwrap();
-    // The next start tries again.
     let m2 = open(e.dir.path(), &e.base, e.ev.clone());
     assert!(!tmp.exists());
     assert_eq!(m2.downloads.list()[0].error, None);
     m2.downloads.dismiss(&j.id).unwrap();
 }
 
-/// Windows refuses to delete a file that another program opened without sharing it.
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn cancel_waits_for_a_locked_file() {

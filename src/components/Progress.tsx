@@ -2,10 +2,6 @@ import { useEffect, useRef } from "react";
 import { color, css, fit, loop, mix, still } from "../lib/paint";
 
 const PITCH = 6, WIDTH = 3;
-/**
- * Progress as a row of bars. Each stands up when its share arrives, a ripple runs through the
- * finished ones while data flows, and all of them jump once when the work is complete.
- */
 export function Progress({ value, label, active, tone = "accent", height = 22 }: { value: number; label: string; active: boolean; tone?: "accent" | "bad" | "faint"; height?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const props = useRef({ value, active, tone });

@@ -1,6 +1,3 @@
-//! Compatibility engine. Turns a hardware report and a model's memory needs into one of
-//! four levels plus the reasons for it. Everything here is an estimate made before
-//! loading; the interface says so.
 use crate::{gguf::GgufMeta, hardware::HardwareReport, settings::Settings, util::human_bytes};
 use serde::{Deserialize, Serialize};
 
@@ -9,7 +6,6 @@ const GB: f64 = 1073741824.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Level {
-    /// Not enough published data to judge.
     Unknown,
     NotRecommended,
     Limited,
@@ -20,22 +16,18 @@ pub enum Level {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Reason {
-    /// "good", "warn", "bad" or "info"
     pub tone: &'static str,
     pub text: String,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct ModelNeeds {
-    /// Size of all weight files, including a vision projector.
     pub file_size: Option<u64>,
-    /// True when file_size came from the registry rather than from parameters x bits.
     pub size_exact: bool,
     pub params: Option<u64>,
     pub active_params: Option<u64>,
     pub context: u32,
     pub max_context: Option<u64>,
-    /// Exact cache size per token when the file header was read.
     pub kv_per_token: Option<f64>,
     pub needs_download: bool,
 }
@@ -64,7 +56,6 @@ pub struct Compat {
     pub level: Level,
     pub headline: String,
     pub reasons: Vec<Reason>,
-    /// "gpu", "hybrid", "cpu" or "none"
     pub mode: &'static str,
     pub weights: u64,
     pub kv_cache: u64,
@@ -83,7 +74,6 @@ pub struct Compat {
     pub kv_exact: bool,
 }
 
-/// The parts of the machine that matter, separated so tests can describe any PC.
 #[derive(Debug, Clone, Default)]
 pub struct Machine {
     pub vram_total: u64,
@@ -117,9 +107,6 @@ impl Machine {
     }
 }
 
-/// Typical f16 cache per token by model size, fitted to published Llama and Qwen
-/// configurations (1B: 32-50 KB, 8B: 128 KB, 70B: 320 KB). Replaced by the exact value
-/// once a file header has been read.
 fn typical_kv_per_token(params: u64) -> f64 {
     131072.0 * (params as f64 / 8e9).powf(0.45)
 }
@@ -142,12 +129,10 @@ pub fn evaluate(n: &ModelNeeds, m: &Machine) -> Compat {
     }
     let params = n.params.unwrap_or((weights as f64 * 8.0 / 4.9) as u64);
     let kv = (n.kv_per_token.unwrap_or_else(|| typical_kv_per_token(params)) * n.context as f64) as u64;
-    // Compute buffers grow with model size: about 0.3 GB for small models, 1-2 GB for very large ones.
     let overhead = (0.3 * GB + weights as f64 * 0.03).min(2.0 * GB) as u64;
     let total = weights + kv + overhead;
     (c.weights, c.kv_cache, c.overhead, c.total) = (weights, kv, overhead, total);
 
-    // Work done per token follows the active experts, which decides how slow CPU parts feel.
     let active = n.active_params.map(|a| a as f64 / params as f64).unwrap_or(1.0).clamp(0.05, 1.0);
     let touched_gb = weights as f64 * active / GB;
 
@@ -175,7 +160,6 @@ pub fn evaluate(n: &ModelNeeds, m: &Machine) -> Compat {
         why("bad", format!("Needs about {}, and {} is usable (GPU and system memory together).", human_bytes(total), human_bytes(m.vram_usable + m.ram_usable)));
     } else {
         let share = on_gpu as f64 / total as f64;
-        // Offloading a sliver is not worth the transfer overhead.
         let hybrid = share >= 0.15;
         let ram_need = if hybrid { on_ram } else { total };
         if !hybrid && total > m.ram_usable {
@@ -248,7 +232,6 @@ pub fn evaluate(n: &ModelNeeds, m: &Machine) -> Compat {
     c
 }
 
-/// Keep this much space free after a download so Windows stays healthy.
 pub const DISK_MARGIN: u64 = 1 << 30;
 
 #[cfg(test)]
@@ -272,7 +255,7 @@ mod tests {
     fn typical_machines() {
         use Level::*;
         assert_eq!(lv(model(8.0, 4.9, 4096), &pc(12.0, 32.0)), Excellent);
-        assert_eq!(lv(model(14.0, 4.9, 4096), &pc(8.0, 32.0)), Good); // partial offload
+        assert_eq!(lv(model(14.0, 4.9, 4096), &pc(8.0, 32.0)), Good);
         assert_eq!(lv(model(70.0, 4.9, 4096), &pc(12.0, 64.0)), Limited);
         assert_eq!(lv(model(70.0, 4.9, 4096), &pc(12.0, 32.0)), NotRecommended);
         assert_eq!(lv(model(1.0, 4.9, 4096), &pc(0.0, 16.0)), Excellent);
@@ -294,7 +277,6 @@ mod tests {
             let mut last = Level::Unknown;
             for v in [0.0, 6.0, 8.0, 12.0, 16.0, 24.0, 48.0, 96.0] {
                 let l = lv(model(p, 4.9, 4096), &pc(v, 32.0));
-                // A small model on the CPU may rate "excellent" where a hybrid split does not exist.
                 assert!(l >= last || p <= 3.0, "{p}B dropped to {l:?} at {v} GB");
                 last = last.max(l);
             }

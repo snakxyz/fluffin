@@ -10,7 +10,6 @@ import { Facts } from "./ModelCard";
 import { Progress } from "./Progress";
 import { Button, IconButton, Modal, Notice, Skeleton, cx } from "./ui";
 
-/** Nothing downloads without passing through this dialog. */
 export function DownloadDialog() {
   const want = useStore((s) => s.confirm);
   const [plan, setPlan] = useState<DownloadPlan | null>(null);
@@ -49,6 +48,7 @@ export function DownloadDialog() {
               ["Model", plan.name],
               ["Version", plan.variant],
               ["Required storage", <strong key="s" className="font-semibold">{bytes(plan.size)}</strong>],
+              ...(plan.parts ?? []).map(([role, repo, size]): [string, string] => [`Includes ${role.toLowerCase()}`, `${bytes(size)}, ${repo}`]),
               ["Available storage", bytes(plan.free)],
               ["Estimated memory use", plan.compat ? bytes(plan.compat.total) : "Unknown"],
               ["Licence", plan.license ?? "Unknown licence"],

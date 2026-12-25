@@ -67,13 +67,12 @@ export const LICENSE: Record<LicenseClass, { label: string; hint: string }> = {
   restricted: { label: "Restricted licence", hint: "Free to download, but limited to non-commercial or research use." },
   unknown: { label: "Unknown licence", hint: "The registry does not state a licence. Check the model page before relying on it." },
 };
-/** How the model is offered. Paid or hosted services must never look like local models. */
 export function access(e: ModelEntry): string {
   if (e.cloud) return "Cloud service with usage limits";
   if (e.gated) return "Free after accepting terms";
   return "Free to download";
 }
-export const RUNTIME: Record<string, string> = { ollama: "Ollama", llamacpp: "llama.cpp", lmstudio: "LM Studio" };
+export const RUNTIME: Record<string, string> = { ollama: "Ollama", llamacpp: "llama.cpp", lmstudio: "LM Studio", sdcpp: "stable-diffusion.cpp" };
 export const CATEGORY: Record<string, string> = {
   chat: "General chat",
   reasoning: "Reasoning",
@@ -82,10 +81,10 @@ export const CATEGORY: Record<string, string> = {
   audio: "Audio",
   embedding: "Embeddings",
   specialised: "Specialised",
-  image: "Image and video",
+  image: "Making pictures",
+  video: "Making videos",
 };
 
-/** "Muse-Glimmer-1.5-30B" and "muse-glimmer-1.5" are the same model: Muse Glimmer 1.5. */
 export function plain(name: string): string {
   if (!/^muse-/i.test(name)) return name;
   return name.replace(/:.*$/, "").replace(/-\d+B(-A\d+B)?$/i, "").split("-").map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ");

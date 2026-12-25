@@ -1,4 +1,3 @@
-// A small extension for the tests, written against the protocol text and not our client.
 import { createInterface } from "node:readline";
 const mode = process.argv[2];
 if (mode === "exit") { console.error("starting\nerror: no licence\nbye"); process.exit(3); }

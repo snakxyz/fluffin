@@ -1,5 +1,3 @@
-//! Live telemetry. Samples only while something is watching (the Performance page or a
-//! benchmark), so an idle app does no work. Missing sensors stay `None`.
 use crate::{events::Events, hardware::*, util::now_iso};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -26,11 +24,9 @@ pub struct Sample {
     pub ram_used: Option<u64>,
     pub ram_total: Option<u64>,
     pub gpus: Vec<GpuSample>,
-    /// Pieces of text received per second from the engine during the last second.
     pub speed: Option<f64>,
 }
 
-/// Counts streamed pieces so the monitor can show speed while a reply is written.
 #[derive(Default)]
 pub struct Live {
     marks: Mutex<VecDeque<Instant>>,
@@ -89,7 +85,7 @@ impl Sources {
     fn open() -> Self {
         let mut sys = sysinfo::System::new().ok();
         if let Some(s) = &mut sys {
-            s.refresh_cpu_usage(); // the first reading is only a baseline
+            s.refresh_cpu_usage();
         }
         Self { sys, nv: Nvidia::open(), pdh: GpuCounters::open() }
     }
@@ -107,7 +103,6 @@ impl Sources {
             .map(|g| GpuSample { name: g.name, utilization: g.utilization, vram_used: g.vram_used, vram_total: g.vram_total, temperature: g.temperature, source: g.source })
             .collect();
         if gpus.is_empty() {
-            // Windows counters are totals per machine, so they are shown for the main GPU only.
             if let Some(g) = known.iter().max_by_key(|g| g.vram_total) {
                 let (u, m) = self.pdh.as_mut().map(|p| p.sample()).unwrap_or_default();
                 gpus.push(GpuSample { name: g.name.clone(), utilization: u, vram_used: m, vram_total: g.vram_total, temperature: None, source: if u.is_some() { "Windows counters".into() } else { String::new() } });
@@ -132,7 +127,6 @@ impl Monitor {
         self.running.load(Ordering::SeqCst)
     }
 
-    /// Keep sampling while the returned guard lives.
     pub fn watch(self: &Arc<Self>) -> Watch {
         self.watchers.fetch_add(1, Ordering::SeqCst);
         if !self.running.swap(true, Ordering::SeqCst) {
@@ -145,14 +139,12 @@ impl Monitor {
     fn work(&self) {
         let mut src = Sources::open();
         let mut idle = 0;
-        // A gap in time would draw a misleading line, so every session starts empty.
         self.history.lock().clear();
         loop {
             std::thread::sleep(Duration::from_millis(1000));
             idle = if self.watchers.load(Ordering::SeqCst) == 0 { idle + 1 } else { 0 };
             if idle >= 3 {
                 self.running.store(false, Ordering::SeqCst);
-                // Someone may have started watching between the check and the store.
                 if self.watchers.load(Ordering::SeqCst) == 0 || self.running.swap(true, Ordering::SeqCst) {
                     return;
                 }
@@ -172,7 +164,6 @@ impl Monitor {
     }
 }
 
-/// Resident memory of one process.
 pub fn process_memory(pid: u32) -> Option<u64> {
     let mut s = sysinfo::System::new().ok()?;
     let p = sysinfo::Pid::from_u32(pid);
@@ -212,8 +203,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         let r = l.rate().unwrap();
-        // Sleeps last longer on a busy machine, so compare with the time that really passed.
-        // The token before the reply counts as the start: 10 more followed it.
         let real = 10.0 / t.elapsed().as_secs_f64();
         assert!((r / real - 1.0).abs() < 0.2, "{r}, expected about {real}");
         l.end();

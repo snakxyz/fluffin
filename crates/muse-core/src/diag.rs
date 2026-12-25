@@ -1,5 +1,3 @@
-//! Local log files. They hold technical events only: never prompts, replies or keys.
-//! Nothing is sent anywhere.
 use crate::error::*;
 use parking_lot::Mutex;
 use std::fs::{File, OpenOptions};
@@ -17,7 +15,7 @@ struct Rotating {
 impl Write for Rotating {
     fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
         if self.size + b.len() as u64 > MAX {
-            self.file = None; // Windows cannot rename an open file
+            self.file = None;
             let _ = std::fs::rename(&self.path, self.path.with_extension("old.log"));
             self.size = 0;
         }
@@ -66,7 +64,6 @@ pub fn tail(dir: &Path, lines: usize) -> Result<Vec<String>> {
     Ok(v[v.len().saturating_sub(lines)..].iter().map(|l| redact(l)).collect())
 }
 
-/// Replace the user's home folder, which usually contains their name.
 pub fn redact(s: &str) -> String {
     match crate::util::home_dir().map(|h| h.to_string_lossy().to_string()).filter(|h| h.len() > 3) {
         Some(h) => s.replace(&h.replace('\\', "\\\\"), "~").replace(&h, "~"),

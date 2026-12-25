@@ -4,7 +4,6 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { backend, card, compat, emit, extension, message, model, settings } from "./fake";
 
 const GB = 1024 ** 3;
-/** Fresh modules per test, because the store lives for the life of the window. */
 async function start(over: Parameters<typeof backend>[0] = {}) {
   const b = backend(over);
   const { App } = await import("../../src/App");
@@ -26,14 +25,48 @@ test("first run asks before scanning and shows what was found", async () => {
   expect(of("set_settings").at(-1).settings.onboarded).toBe(true);
 });
 
-test("each Muse model is listed once, with everyone who packages it", async () => {
-  const [a, b, other] = [card(1, { family: "muse-x", name: "Muse-X-30B", creator: "one" }), card(2, { family: "muse-x", name: "Muse-X-30B", creator: "two" }), card(3, { family: "muse-y", creator: "three" })];
-  const { user } = await start({ recommendations: () => [{ slot: "muse-x", title: "Best for this computer", card: a, why: ["Fits.", "Takes 5 GB."] }], catalog_query: () => ({ items: [a, b, other], total: 3, page: 0, pages: 1, licenses: [], quants: [] }) });
-  await user.click(nav("Muse models"));
-  expect(await screen.findByRole("heading", { name: "Muse X" })).toBeTruthy();
-  await user.click(await screen.findByRole("button", { name: "2 sources" }));
-  for (const n of ["one", "two"]) expect(screen.getByRole("button", { name: n })).toBeTruthy();
-  expect(screen.queryByText("three")).toBeNull();
+test("the model list shows every kind and can be filtered", async () => {
+  const { user, of } = await start();
+  await user.click(nav("Models"));
+  expect(await screen.findByRole("button", { name: "Model 1" })).toBeTruthy();
+  expect(of("catalog_query").length).toBeGreaterThan(0);
+});
+
+test("the finder asks what for, scans, and offers the best model without downloading it", async () => {
+  const { user, of } = await start({
+    best_for: () => [{ slot: "coding", title: "Coding", card: card(1), why: ["Fits in graphics memory.", "Good at code."] }, { slot: "coding", title: "Coding", card: card(2), why: ["Smaller."] }],
+    model_detail: () => ({ entry: card(1), variants: [], projector: null, header: null, summary: null, recommended: "q4.gguf", fetchedAt: "2026-01-01T00:00:00Z" }),
+    plan_download: () => ({ key: "k", variant: "v", name: "Model 1", license: "mit", url: "", folder: "", files: 1, size: GB, free: 9 * GB, projectorSize: null, verifiable: true, compat: null, installed: false, downloading: false, blocked: null }),
+  });
+  await user.click(await screen.findByRole("button", { name: "Find my best model" }));
+  const d = await screen.findByRole("dialog", { name: "What do you need a model for?" });
+  expect(of("scan_hardware")).toHaveLength(0);
+  await user.click(within(d).getByRole("button", { name: /^Coding/ }));
+  expect(await screen.findByText("Good at code.")).toBeTruthy();
+  expect(of("scan_hardware")).toHaveLength(1);
+  expect(of("best_for")).toEqual([{ purpose: "coding" }]);
+  await user.click(screen.getAllByRole("button", { name: "Download" })[0]!);
+  expect(await screen.findByRole("dialog", { name: "Download this model?" })).toBeTruthy();
+  expect(of("start_download")).toHaveLength(0);
+});
+
+test("a call asks before it downloads his voice and hearing", async () => {
+  const { user, of } = await start();
+  await user.click(await screen.findByRole("button", { name: "Call him" }));
+  expect(await screen.findByRole("heading", { name: "Before the first call" })).toBeTruthy();
+  expect(of("setup_hearing")).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: "Not now" }));
+  expect(screen.queryByRole("dialog", { name: "Call" })).toBeNull();
+});
+
+test("deleting conversations by age or on exit asks first", async () => {
+  const { user, of } = await start();
+  await user.click(nav("Settings"));
+  await user.click(await screen.findByRole("tab", { name: "Privacy" }));
+  await user.click(await screen.findByRole("switch", { name: "Forget everything on exit" }));
+  expect(of("set_settings")).toHaveLength(0);
+  await user.click(await screen.findByRole("button", { name: "Turn on" }));
+  await waitFor(() => expect(of("set_settings").at(-1).settings.clearOnExit).toBe(true));
 });
 
 test("a download starts only after the confirmation dialog", async () => {
@@ -44,7 +77,7 @@ test("a download starts only after the confirmation dialog", async () => {
     plan_download: () => plan,
     start_download: () => ({ id: "j", key: plan.key, variant: plan.variant, name: "Model 1", creator: "", source: "", dir: "", ollama: null, total: 4 * GB, downloaded: 0, speed: 0, etaSeconds: null, state: "queued", error: null, verified: false, createdAt: "", finishedAt: null }),
   });
-  await user.click(nav("Muse models"));
+  await user.click(nav("Models"));
   await user.click(await screen.findByRole("button", { name: "Model 1" }));
   await user.click(await screen.findByRole("button", { name: "Download Q4_K_M" }));
   const d = await screen.findByRole("dialog", { name: "Download this model?" });
@@ -159,7 +192,7 @@ test("the engine is not installed when that is switched off", async () => {
 });
 test("a missing engine is installed on start, and a failure is shown with a way to retry", async () => {
   const { user, of } = await start({ get_settings: () => ({ ...settings, autoSetup: true }), runtime_status: () => none, setup_engine: () => { throw { kind: "network", message: "github.com could not be reached." }; } });
-  expect(await screen.findByText("Engine setup failed")).toBeTruthy();
+  expect(await screen.findByText("Setup did not finish")).toBeTruthy();
   await user.click(nav("Installed"));
   expect(await screen.findByText(/github.com could not be reached/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -167,17 +200,9 @@ test("a missing engine is installed on start, and a failure is shown with a way 
 });
 test("local-only mode never installs anything", async () => {
   const { of } = await start({ get_settings: () => ({ ...settings, autoSetup: true, localOnly: true }), runtime_status: () => none });
-  expect(await screen.findByText("No engine")).toBeTruthy();
+  expect(await screen.findByText("Setup needed")).toBeTruthy();
   expect(of("setup_engine")).toHaveLength(0);
 });
-test("official files that cannot run here are listed with the reason", async () => {
-  const run = card(1), off = card(2, { creator: "meta-models", name: "Muse-X-assistant", runtimes: [], pick: null });
-  const { user } = await start({ recommendations: () => [{ slot: "model-1", title: "Best for this computer", card: run, why: ["Fits.", "5 GB."] }], catalog_query: () => ({ items: [run, off], total: 2, page: 0, pages: 1, licenses: [], quants: [] }) });
-  await user.click(nav("Muse models"));
-  expect(await screen.findByText("Muse-X-assistant")).toBeTruthy();
-  expect(screen.getByText(/It cannot chat by itself/)).toBeTruthy();
-});
-
 test("the companion sleeps without an engine and can be switched off", async () => {
   const { user, of } = await start({ runtime_status: () => none });
   await waitFor(() => expect(document.querySelector("[data-fluff=sleepy]")).toBeTruthy());
@@ -223,7 +248,8 @@ test("the voice is downloaded only after the size and licence were confirmed", a
 });
 test("a reply is read aloud, without its code, and can be stopped", async () => {
   class Node { buffer: unknown; onended = null; connect() {} start() {} stop() {} }
-  vi.stubGlobal("AudioContext", class { currentTime = 0; destination = {}; resume() { return Promise.resolve(); } createGain() { return { gain: { value: 1 }, connect() {} }; } createBufferSource() { return new Node(); } createBuffer(_: number, n: number, r: number) { return { duration: n / r, copyToChannel() {} }; } });
+  for (const n of ["DynamicsCompressorNode", "GainNode"]) vi.stubGlobal(n, class { connect(x: unknown) { return x; } });
+  vi.stubGlobal("AudioContext", class { currentTime = 0; destination = {}; resume() { return Promise.resolve(); } createGain() { return { gain: { value: 1 }, connect(x: unknown) { return x; } }; } createBufferSource() { return new Node(); } createBuffer(_: number, n: number, r: number) { return { duration: n / r, copyToChannel() {} }; } });
   const c = { id: "c1", title: "Sorting", model: model.reference, params: { systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null }, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", snippet: null };
   const { user, of } = await start({
     voice_status: () => ({ installed: true, supported: true, size: 0, folder: "", license: "" }), speak: () => new Int16Array(44100).buffer,

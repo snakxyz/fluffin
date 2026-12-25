@@ -1,5 +1,3 @@
-//! Read-only hardware detection. Nothing here needs administrator rights and nothing
-//! reads user files. Values that cannot be determined are `None` and shown as "Unknown".
 mod nvidia;
 #[cfg(not(windows))]
 mod other;
@@ -37,7 +35,6 @@ pub struct Gpu {
     pub index: u32,
     pub vendor: String,
     pub name: String,
-    /// "discrete", "integrated" or "unknown"
     pub kind: String,
     pub vram_total: Option<u64>,
     pub vram_used: Option<u64>,
@@ -45,7 +42,6 @@ pub struct Gpu {
     pub driver: Option<String>,
     pub utilization: Option<f32>,
     pub temperature: Option<u32>,
-    /// Which local API supplied the data.
     pub source: String,
 }
 
@@ -113,10 +109,8 @@ pub struct HardwareReport {
 }
 
 impl HardwareReport {
-    /// GPUs worth offloading to: a discrete card with at least 2 GB of its own memory.
     pub fn accelerators(&self) -> Vec<&Gpu> {
         let usable: Vec<&Gpu> = self.gpus.iter().filter(|g| g.kind != "integrated" && g.vram_total.unwrap_or(0) >= 2 << 30).collect();
-        // Different vendors need different backends and cannot share one model, so use the vendor with the most memory.
         let sum = |v: &str| usable.iter().filter(|g| g.vendor == v).filter_map(|g| g.vram_total).sum::<u64>();
         match usable.iter().max_by_key(|g| sum(&g.vendor)).map(|g| g.vendor.clone()) {
             Some(v) => usable.into_iter().filter(|g| g.vendor == v).collect(),
@@ -142,7 +136,6 @@ pub fn vendor_name(id: u32) -> &'static str {
     }
 }
 
-/// Integrated GPUs borrow system RAM and report only a small dedicated carve-out.
 pub fn classify_gpu(vendor: &str, name: &str, dedicated: Option<u64>) -> String {
     let n = name.to_lowercase();
     let has = |xs: &[&str]| xs.iter().any(|x| n.contains(x));
@@ -201,7 +194,6 @@ fn detect_cpu() -> Cpu {
     }
 }
 
-/// All zeros when the operating system refuses to answer; the interface shows that as "Unknown".
 pub fn memory_now() -> Memory {
     match sysinfo::System::new() {
         Ok(mut s) => read_memory(&mut s),
@@ -232,7 +224,6 @@ pub fn detect_drives() -> Vec<Drive> {
         if d.total_space() < 1 << 30 || d.is_read_only() || matches!(fs.as_str(), "overlay" | "tmpfs" | "squashfs") && mount != "/" {
             continue;
         }
-        // The same volume can be mounted more than once; list it once.
         if !cfg!(windows) && out.iter().any(|o| o.name == d.name().to_string_lossy() && o.total == d.total_space()) {
             continue;
         }
@@ -257,7 +248,6 @@ pub fn detect_drives() -> Vec<Drive> {
     out
 }
 
-/// Prefer fixed SSDs (models load faster), then the most free space. FAT32 cannot hold files over 4 GB.
 pub fn recommend_drive(d: &[Drive]) -> Option<usize> {
     let score = |x: &Drive| {
         let speed = match x.kind.as_deref() { Some("SSD") => 2.0, Some("HDD") => 1.0, _ => 1.4 };
@@ -271,7 +261,6 @@ pub fn recommend_drive(d: &[Drive]) -> Option<usize> {
 }
 
 pub fn free_space(path: &Path) -> Option<u64> {
-    // The folder may not exist yet: ask about its closest existing ancestor.
     let p = path.ancestors().find(|p| p.exists())?.canonicalize().ok()?;
     let clean = p.to_string_lossy().trim_start_matches(r"\\?\").to_string();
     disks()?
@@ -315,8 +304,6 @@ struct Stage<'a, T: Serialize> {
     data: Option<T>,
 }
 
-/// Full scan. Runs on a blocking thread and reports each stage as it finishes.
-/// `pace` keeps very fast stages on screen long enough to read; pass zero to disable.
 pub fn scan(events: &Events, pace: Duration) -> HardwareReport {
     let t0 = Instant::now();
     let mut r = HardwareReport { scanned_at: crate::util::now_iso(), ..Default::default() };
@@ -339,7 +326,6 @@ pub fn scan(events: &Events, pace: Duration) -> HardwareReport {
         merge_nvidia(&mut g, from_nv);
         g
     });
-    // Second pass for cards whose memory the first method could not read.
     r.gpus = stage(events, pace, 2, "vram", || {
         let mut g = r.gpus.clone();
         for x in &mut g {

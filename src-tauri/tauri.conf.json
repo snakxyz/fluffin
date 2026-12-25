@@ -45,7 +45,7 @@
     "shortDescription": "Local AI workspace",
     "longDescription": "Discover, download and run AI models on your own computer.",
     "category": "Productivity",
-    "copyright": "Copyright (c) 2026 Muse AI",
+    "copyright": "Copyright (c) 2026 Fluffin. All rights reserved.",
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper",

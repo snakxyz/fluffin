@@ -34,7 +34,6 @@ export function Benchmarks() {
     try { await api.benchmark(picked, protocol); } catch (e) { bench({ error: errorText(e) }); }
     bench({ running: false });
   };
-  // Only runs with the same settings as the newest one are charted together; the latest per model counts.
   const base = rows?.[0];
   const same = base ? rows!.filter((r) => setup(r) === setup(base)) : [];
   const latest = [...new Map([...same].reverse().map((r) => [r.model, r])).values()].filter((r) => r[metric] != null).sort((a, b) => (metric === "tokensPerSecond" ? b[metric]! - a[metric]! : a[metric]! - b[metric]!));
@@ -45,7 +44,7 @@ export function Benchmarks() {
         <Title sub="Real runs on this computer, one model after another.">Benchmarks</Title>
         <Panel title="Run a benchmark">
           <div className="space-y-5 pt-5">
-            {models.length === 0 ? <Empty title="No model to test" action={<Button onClick={() => go("explore")}>See the Muse models</Button>}>Install a chat model first.</Empty> : (
+            {models.length === 0 ? <Empty title="No model to test" action={<Button onClick={() => go("explore")}>See the models</Button>}>Install a chat model first.</Empty> : (
               <>
                 <div className="flex flex-wrap gap-2" role="group" aria-label="Models to test">{models.map((m) => { const on = picked.includes(m.reference); return <button key={m.reference} type="button" aria-pressed={on} disabled={running} onClick={() => setPicked(on ? picked.filter((x) => x !== m.reference) : [...picked, m.reference])} className={cx("rounded-lg px-3.5 py-2 text-left text-sm transition-[background-color,color,transform] active:scale-[0.97]", on ? "bg-text text-bg" : "bg-raised/60 hover:bg-raised")}><span className="font-medium">{plain(m.name)}</span> <span className="opacity-70">{m.quant ? `${m.quant}, ` : ""}{engineName(m.runtime)}</span></button>; })}</div>
                 <div className="flex flex-wrap items-center gap-3">
@@ -66,7 +65,7 @@ export function Benchmarks() {
               <ul key={metric} className="space-y-5">{latest.map((r) => (
                 <li key={r.id} title={`${r.name}: ${METRIC[metric].fmt(r[metric]!)}, ${engineName(r.runtime)}, ${ago(r.createdAt)}`} className="group">
                   <p className="mb-1.5 flex items-baseline justify-between gap-4"><span className="truncate font-medium">{plain(r.name)} <span className="font-normal text-faint">{r.quant ? `${r.quant}, ` : ""}{engineName(r.runtime)}</span></span><Roll className="text-xl font-semibold tracking-tight">{METRIC[metric].fmt(r[metric]!)}</Roll></p>
-                  <div className="ticks h-7 bg-cell">{/* Each bar takes as long to arrive as its measurement says, so the race is a true one. */}<div className="grow-x h-full bg-accent" style={{ width: `${(r[metric]! / top) * 100}%`, animationTimingFunction: "linear", animationDuration: `${metric === "tokensPerSecond" ? Math.min(4000, (900 * top) / Math.max(r[metric]!, 1e-6)) : 900 * (r[metric]! / top) + 60}ms` }} /></div>
+                  <div className="ticks h-7 bg-cell"><div className="grow-x h-full bg-accent" style={{ width: `${(r[metric]! / top) * 100}%`, animationTimingFunction: "linear", animationDuration: `${metric === "tokensPerSecond" ? Math.min(4000, (900 * top) / Math.max(r[metric]!, 1e-6)) : 900 * (r[metric]! / top) + 60}ms` }} /></div>
                 </li>))}
               </ul>
             </div>
@@ -74,8 +73,8 @@ export function Benchmarks() {
         )}
         <Panel title="History" action={!!rows?.length && <Button variant="ghost" onClick={() => setWipe(true)}>Clear history</Button>}>
           {!rows?.length ? <Empty title="No results yet">Results are real measurements and stay on this computer.</Empty> : (
-            <div className="overflow-x-auto"><table className="tnum w-full text-left text-sm whitespace-nowrap"><thead className="text-faint"><tr>{["Model", "Engine", "Test", "Speed", "Reading", "First token", "Load", "Memory", "CPU", "GPU", "When", ""].map((h, i) => <th key={i} className="px-3 py-3 font-normal first:pl-0">{h}</th>)}</tr></thead>
-              <tbody>{rows.map((r) => <tr key={r.id} className="border-t border-line"><td className="max-w-56 truncate py-2.5 font-medium" title={r.model}>{plain(r.name)} <span className="font-normal text-faint">{r.quant}</span></td><td className="max-w-40 truncate px-3 text-muted" title={[r.runtimeVersion, r.placement].filter(Boolean).join(", ")}>{engineName(r.runtime)} {r.runtimeVersion}</td><td className="px-3 text-muted">{r.protocol.id}</td><td className="px-3" title={r.engineTimed ? "Timed by the engine" : "Timed by Muse AI"}>{r.tokensPerSecond != null ? `${r.tokensPerSecond.toFixed(1)}/s` : UNKNOWN}</td><td className="px-3">{r.promptTokensPerSecond != null ? `${r.promptTokensPerSecond.toFixed(0)}/s` : UNKNOWN}</td><td className="px-3">{ms(r.ttftMs)}</td><td className="px-3">{ms(r.loadMs)}</td><td className="px-3">{bytes(r.memory)}</td><td className="px-3">{percent(r.cpuAverage)}</td><td className="px-3">{percent(r.gpuAverage)}</td><td className="px-3 text-muted">{ago(r.createdAt)}</td><td className="pr-2"><IconButton label="Delete result" onClick={() => attempt(api.deleteBenchmark(r.id)).then(load)}><Trash2 size={14} /></IconButton></td></tr>)}</tbody></table></div>)}
+            <div className="overflow-x-auto"><table className="tnum w-full text-left text-sm whitespace-nowrap"><thead className="text-faint"><tr>{["Model", "Run with", "Test", "Speed", "Reading", "First token", "Load", "Memory", "CPU", "GPU", "When", ""].map((h, i) => <th key={i} className="px-3 py-3 font-normal first:pl-0">{h}</th>)}</tr></thead>
+              <tbody>{rows.map((r) => <tr key={r.id} className="border-t border-line"><td className="max-w-56 truncate py-2.5 font-medium" title={r.model}>{plain(r.name)} <span className="font-normal text-faint">{r.quant}</span></td><td className="max-w-40 truncate px-3 text-muted" title={[r.runtimeVersion, r.placement].filter(Boolean).join(", ")}>{engineName(r.runtime)} {r.runtimeVersion}</td><td className="px-3 text-muted">{r.protocol.id}</td><td className="px-3" title={r.engineTimed ? "Timed by the program itself" : "Timed by Muse AI"}>{r.tokensPerSecond != null ? `${r.tokensPerSecond.toFixed(1)}/s` : UNKNOWN}</td><td className="px-3">{r.promptTokensPerSecond != null ? `${r.promptTokensPerSecond.toFixed(0)}/s` : UNKNOWN}</td><td className="px-3">{ms(r.ttftMs)}</td><td className="px-3">{ms(r.loadMs)}</td><td className="px-3">{bytes(r.memory)}</td><td className="px-3">{percent(r.cpuAverage)}</td><td className="px-3">{percent(r.gpuAverage)}</td><td className="px-3 text-muted">{ago(r.createdAt)}</td><td className="pr-2"><IconButton label="Delete result" onClick={() => attempt(api.deleteBenchmark(r.id)).then(load)}><Trash2 size={14} /></IconButton></td></tr>)}</tbody></table></div>)}
         </Panel>
       </div>
       <Confirm open={ask} title="Run this benchmark?" action="Run benchmark" onConfirm={run} onClose={() => setAsk(false)}>Your processor or graphics card will work at full load for a while, and the computer may feel slow. Each tested model is unloaded and loaded again so load times are fair. You can stop at any time.</Confirm>

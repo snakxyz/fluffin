@@ -1,30 +1,18 @@
-/**
- * Soft fur in 3D. Each body part is drawn as a stack of thin shells; every shell shows only the
- * strands that reach its height, so together they read as plush. One hidden WebGL canvas is
- * shared by every companion on screen, and the result is copied into the visible one.
- */
 export interface Part {
-  /** Centre, in body radii. y points up, z towards the viewer. */
   at: [number, number, number];
   size: [number, number, number];
-  /** Turn around z, then lean around x, in radians. */
   turn?: number;
   lean?: number;
   fur: number;
-  /** 0 is honey, 1 is cream. */
   pale?: number;
 }
 export interface Coat {
-  /** Body first; it carries the pale face and belly. */
   parts: Part[];
   yaw: number;
   pitch: number;
   roll: number;
-  /** How far the fur is swept, by movement and by breath. */
   sway: [number, number, number];
-  /** Pointer on the body, and how strongly it presses the fur. */
   touch: [number, number, number];
-  /** Directions of the two eyes and the mouth on the body, where the fur is short. */
   marks: [number, number, number][];
 }
 
@@ -48,7 +36,6 @@ void main(){
   vp=p; vn=n; vh=h; vl=len/max(fur,.001);
   gl_Position=vec4(w.xy*zoom,-w.z*.25,1.);
 }`;
-/** Works out the strands on one face of a cube map: how far the nearest root is, its random length and shade, and a soft mottling. */
 const BAKE_VS = `#version 300 es
 layout(location=0) in vec3 p; out vec2 uv; void main(){uv=p.xy;gl_Position=vec4(p.xy,0.,1.);}`;
 const BAKE_FS = `#version 300 es
@@ -56,8 +43,6 @@ precision highp float;
 in vec2 uv; uniform float dense; uniform vec3 fx,fy,fz; out vec4 o;
 vec3 h3(vec3 p){p=fract(p*vec3(.1031,.103,.0973));p+=dot(p,p.yxz+33.33);return fract((p.xxy+p.yxx)*p.zyx);}
 float soft(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);float r=0.;for(int k=0;k<8;k++){vec3 g=vec3(k&1,(k>>1)&1,(k>>2)&1);vec3 w=mix(1.-f,f,g);r+=w.x*w.y*w.z*h3(i+g).x;}return r;}
-// Strand roots lie on a Fibonacci spiral, which covers a sphere evenly without seams or rows.
-// This finds the root nearest to p out of n (Keinert et al., "Spherical Fibonacci Mapping").
 const float TAU=6.2831853,PHI=1.6180340;
 vec2 root(vec3 p,float n){
   float k=max(2.,floor(log(n*.5*TAU*sqrt(5.)*(1.-p.z*p.z))/log(PHI+1.))), fk=pow(PHI,k)/sqrt(5.);
@@ -80,17 +65,20 @@ precision highp float; precision mediump samplerCube;
 in vec3 vp,vn; in float vh,vl; uniform float pale,body; uniform samplerCube strands; out vec4 o;
 void main(){
   vec4 hit=texture(strands,normalize(vp)); vec3 r=vec3(hit.g,hit.b,fract(hit.g*7.+hit.b*3.));
-  float len=.55+.45*r.x, a=1.;
-  if(vh>.001){ float t=vh/len; if(t>1.) discard; a=smoothstep(1.,.35,hit.r/(.576*(1.-t*t*.8))); if(a<.03) discard; }
-  float cream=pale;
+  float len=.68+.32*r.x, a=1.;
+  if(vh>.001){ float t=vh/len; if(t>1.) discard; a=smoothstep(1.,.3,hit.r/(.576*(1.-t*t*.86)))*(1.-.45*t*smoothstep(.5,.0,vn.z)); if(a<.03) discard; }
+  float cream=max(pale,0.), pink=0.;
+  if(pale<0.) pink=smoothstep(.45,.95,vp.z+vp.y*-.12);
   if(body>.5){ vec3 d=vp-normalize(vec3(0.,-.34,1.)); cream=smoothstep(.82,.42,length(d*vec3(.92,1.02,1.))); }
   vec3 honey=mix(vec3(.96,.66,.16),vec3(1.,.84,.38),vh), milk=mix(vec3(.98,.86,.66),vec3(1.,.96,.87),vh);
-  vec3 c=mix(honey,milk,cream);
+  vec3 c=mix(mix(honey,milk,cream),mix(vec3(.93,.52,.42),vec3(1.,.74,.62),vh),pink);
+  if(body>.5) c=mix(c,c*vec3(.93,.80,.62),smoothstep(-.35,-.95,vp.y)*.55);
   c*=.95+.10*r.y; c*=.95+.10*hit.a;
   vec3 N=normalize(vn+(r-.5)*.22), L=normalize(vec3(-.45,.8,.62));
-  float lit=dot(N,L)*.5+.5, deep=mix(.76,1.,smoothstep(0.,.7,vh/max(vl,.35)));
+  float lit=dot(N,L)*.5+.5, deep=mix(.66,1.,smoothstep(0.,.7,vh/max(vl,.35)));
   c*=mix(vec3(.70,.55,.50),vec3(1.12,1.10,1.06),smoothstep(.12,.95,lit))*deep;
-  float rim=pow(1.-max(vn.z,0.),2.6)*vh; c+=vec3(1.,.86,.60)*rim*.34*smoothstep(-.3,.8,vn.y);
+  float rim=pow(1.-max(vn.z,0.),2.6)*vh; c+=vec3(1.,.74,.50)*rim*.42*smoothstep(-.4,.7,vn.y);
+  vec3 T=normalize(vec3(.1,1.,.2)-vn*vn.y+(r-.5)*.5); float sheen=pow(max(0.,1.-abs(dot(T,normalize(L+vec3(0.,0.,1.))))),7.)*vh; c+=vec3(1.,.9,.7)*sheen*.13;
   o=vec4(min(c,1.)*a,a);
 }`;
 
@@ -98,10 +86,8 @@ type GL = WebGL2RenderingContext;
 type Mesh = { vao: WebGLVertexArrayObject; count: number };
 interface Kit {
   gl: GL; el: HTMLCanvasElement; prog: WebGLProgram; at: Record<string, WebGLUniformLocation | null>;
-  /** A finer ball for the body, a coarser one for ears, arms and feet. */
   ball: [Mesh, Mesh];
   strands: (dense: number) => WebGLTexture;
-  /** WebGL drawn by the processor, as on a computer without a working graphics driver. */
   soft: boolean;
 }
 let kit: Kit | null | undefined;
@@ -156,7 +142,7 @@ function build(): Kit | null {
   const strands = (dense: number) => {
     const old = made.get(dense);
     if (old) return old;
-    const t = gl.createTexture()!, size = dense > 20 ? 512 : dense > 10 ? 256 : 128, fb = gl.createFramebuffer();
+    const t = gl.createTexture()!, size = dense > 40 ? 1024 : dense > 20 ? 512 : dense > 10 ? 256 : 128, fb = gl.createFramebuffer();
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, t);
     gl.texStorage2D(gl.TEXTURE_CUBE_MAP, 1, gl.RGBA8, size, size);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_CUBE_MAP, k, gl.LINEAR);
@@ -179,24 +165,19 @@ function build(): Kit | null {
   };
   const at: Kit["at"] = {};
   for (const n of ["at", "size", "sway", "mark", "rot", "head", "touch", "fur", "shells", "zoom", "body", "pale"]) at[n] = gl.getUniformLocation(prog, n);
-  // The driver may take the context away, for example after sleep; the next frame builds a new one.
   el.addEventListener("webglcontextlost", (e) => { e.preventDefault(); kit = undefined; }, { once: true });
   const info = gl.getExtension("WEBGL_debug_renderer_info");
   const soft = /swiftshader|basic render|llvmpipe|software/i.test(String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : ""));
-  return { gl, el, prog, at, ball: [ball(gl, 32, 22), ball(gl, 18, 12)], strands, soft };
+  return { gl, el, prog, at, ball: [ball(gl, 48, 32), ball(gl, 24, 16)], strands, soft };
 }
-/** True when the fur is drawn without a graphics card, which calls for the lighter version from the start. */
 export const furIsCostly = () => !!kit?.soft;
 
-/** Draws the coat into a square of `px` pixels, or returns null where WebGL is missing. `quality` from 0 to 1 sets how many layers it has. */
 export function drawFur(c: Coat, px: number, zoom: number, quality = 1): HTMLCanvasElement | null {
   if (kit === undefined) kit = build();
   if (!kit) return null;
   const { gl, el, at, ball: [fine, coarse], strands, prog } = kit;
-  // Density follows a few fixed steps, so a changed size reuses the strands that were worked out.
-  const thick = px < 180 ? 20 : px < 320 ? 28 : 34;
+  const thick = px < 180 ? 21 : px < 320 ? 30 : px < 600 ? 38 : 46;
   const hair = c.parts.map((p) => strands(Math.max(5, Math.round(Math.max(...p.size) * thick))));
-  // Grow only, so two companions of different size do not fight over it.
   if (el.width < px) el.width = el.height = px;
   gl.useProgram(prog);
   gl.enable(gl.DEPTH_TEST);
@@ -204,7 +185,7 @@ export function drawFur(c: Coat, px: number, zoom: number, quality = 1): HTMLCan
   gl.viewport(0, el.height - px, px, px);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  const shells = Math.round((px < 160 ? 16 : px < 300 ? 22 : 28) * (0.4 + 0.6 * quality));
+  const shells = Math.round((px < 160 ? 16 : px < 300 ? 24 : px < 600 ? 32 : 38) * (0.4 + 0.6 * quality));
   gl.uniform1f(at.zoom!, zoom);
   gl.uniform3fv(at.sway!, c.sway);
   gl.uniform3fv(at.touch!, c.touch);

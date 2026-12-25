@@ -1,19 +1,18 @@
-//! Model catalogue: discovers models from public registries, caches their metadata in
-//! SQLite and answers searches locally so the interface never waits for the network.
 pub mod classify;
 pub mod hf;
 pub mod ollama;
 pub mod quant;
 pub mod recommend;
 
-use crate::{compat::*, db::Db, error::*, events::Events, gguf::GgufMeta, net::Net, util::now_iso};
+use crate::{compat::*, db::Db, error::*, events::Events, gguf::GgufMeta, media::{evaluate_media, recipe_for_repo}, net::Net, util::now_iso};
 use classify::LicenseClass;
 use futures_util::{stream, StreamExt};
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{atomic::*, Arc};
+use std::time::Instant;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -26,7 +25,6 @@ pub struct ModelEntry {
     pub base_model: Option<String>,
     pub description: String,
     pub params: Option<u64>,
-    /// False when the count was read from the model's name.
     pub params_published: bool,
     pub active_params: Option<u64>,
     pub architecture: Option<String>,
@@ -44,13 +42,11 @@ pub struct ModelEntry {
     pub categories: Vec<String>,
     pub capabilities: Vec<String>,
     pub format: String,
-    /// Runtimes in this app that can chat with it. Empty means it is listed for reference only.
     pub runtimes: Vec<String>,
     pub family: String,
     pub url: String,
     pub custom_code: bool,
     pub projector: bool,
-    /// Quantisation labels (Hugging Face) or size tags (Ollama).
     pub quants: Vec<String>,
 }
 
@@ -84,9 +80,20 @@ pub struct Page {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PartFile {
+    pub role: String,
+    pub repo: String,
+    #[serde(flatten)]
+    pub file: FileRef,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct CachedDetail {
     variants: Vec<Variant>,
     projector: Option<FileRef>,
+    #[serde(default)]
+    parts: Vec<PartFile>,
     header: Option<GgufMeta>,
     summary: Option<String>,
 }
@@ -97,6 +104,7 @@ pub struct ModelDetail {
     pub entry: ModelEntry,
     pub variants: Vec<Variant>,
     pub projector: Option<FileRef>,
+    pub parts: Vec<PartFile>,
     pub header: Option<GgufMeta>,
     pub summary: Option<String>,
     pub recommended: Option<String>,
@@ -114,7 +122,6 @@ pub struct Query {
     pub quant: Option<String>,
     pub license_class: Option<LicenseClass>,
     pub license: Option<String>,
-    /// "gpu", "cpu" or none
     pub fits: Option<String>,
     pub level: Option<Level>,
     pub free_only: bool,
@@ -139,7 +146,6 @@ pub struct Card {
     #[serde(flatten)]
     pub entry: ModelEntry,
     pub pick: Option<Pick>,
-    /// Other repackagings of the same model hidden behind this one.
     pub duplicates: usize,
 }
 
@@ -172,22 +178,34 @@ pub struct Status {
     pub done: usize,
     pub steps: usize,
     pub models: usize,
+    pub can_load_more: bool,
     pub refreshed_at: Option<String>,
     pub sources: Vec<SourceStatus>,
 }
 
-/// Who may publish what the catalogue shows: Meta itself, and packagers known for unmodified GGUF builds.
-const MAKERS: &[&str] = &["meta-models", "unsloth", "ggml-org", "bartowski", "lmstudio-community"];
-
-/// Muse AI offers Meta's Muse models and nothing else. Edited copies and unrelated models
-/// that happen to be called "Muse" do not pass, whichever feed or link they come from.
-pub fn is_muse(source: &str, id: &str) -> bool {
-    let id = id.to_lowercase();
-    match source {
-        "ollama" => id.starts_with("muse-"),
-        _ => id.split_once('/').is_some_and(|(maker, name)| MAKERS.contains(&maker) && name.starts_with("muse-") && !["abliterated", "uncensored", "heretic"].iter().any(|w| name.contains(w))),
-    }
-}
+const HF_FEEDS: &[(&str, &[(&str, &str)], u32)] = &[
+    ("gguf-popular", &[("filter", "gguf"), ("sort", "downloads"), ("direction", "-1")], 200),
+    ("gguf-trending", &[("filter", "gguf"), ("sort", "trendingScore"), ("direction", "-1")], 100),
+    ("gguf-recent", &[("filter", "gguf"), ("sort", "lastModified"), ("direction", "-1")], 60),
+    ("gguf-chat", &[("filter", "gguf"), ("pipeline_tag", "text-generation"), ("sort", "downloads"), ("direction", "-1")], 100),
+    ("gguf-vision", &[("filter", "gguf"), ("pipeline_tag", "image-text-to-text"), ("sort", "downloads"), ("direction", "-1")], 100),
+    ("gguf-coding", &[("filter", "gguf"), ("search", "coder"), ("sort", "downloads"), ("direction", "-1")], 60),
+    ("gguf-reasoning", &[("filter", "gguf"), ("search", "reasoning"), ("sort", "downloads"), ("direction", "-1")], 60),
+    ("gguf-math", &[("filter", "gguf"), ("search", "math"), ("sort", "downloads"), ("direction", "-1")], 30),
+    ("gguf-image", &[("filter", "gguf"), ("pipeline_tag", "text-to-image"), ("sort", "downloads"), ("direction", "-1")], 80),
+    ("gguf-video", &[("filter", "gguf"), ("pipeline_tag", "text-to-video"), ("sort", "downloads"), ("direction", "-1")], 60),
+    ("gguf-video-from-image", &[("filter", "gguf"), ("pipeline_tag", "image-to-video"), ("sort", "downloads"), ("direction", "-1")], 60),
+    ("gguf-translation", &[("filter", "gguf"), ("pipeline_tag", "translation"), ("sort", "downloads"), ("direction", "-1")], 40),
+    ("muse", &[("author", "meta-models"), ("search", "muse-"), ("sort", "downloads"), ("direction", "-1")], 50),
+    ("muse-builds", &[("search", "muse-"), ("filter", "gguf"), ("sort", "downloads"), ("direction", "-1")], 60),
+    ("embedding", &[("pipeline_tag", "feature-extraction"), ("sort", "downloads"), ("direction", "-1")], 50),
+    ("similarity", &[("pipeline_tag", "sentence-similarity"), ("sort", "downloads"), ("direction", "-1")], 50),
+    ("speech", &[("pipeline_tag", "automatic-speech-recognition"), ("sort", "downloads"), ("direction", "-1")], 50),
+    ("tts", &[("pipeline_tag", "text-to-speech"), ("sort", "downloads"), ("direction", "-1")], 50),
+    ("translation", &[("pipeline_tag", "translation"), ("sort", "downloads"), ("direction", "-1")], 40),
+    ("image", &[("pipeline_tag", "text-to-image"), ("sort", "downloads"), ("direction", "-1")], 80),
+    ("video", &[("pipeline_tag", "text-to-video"), ("sort", "downloads"), ("direction", "-1")], 60),
+];
 
 pub struct Catalog {
     db: Arc<Db>,
@@ -197,6 +215,7 @@ pub struct Catalog {
     cache: RwLock<HashMap<String, Arc<ModelEntry>>>,
     refreshing: AtomicBool,
     progress: (AtomicUsize, AtomicUsize),
+    searched: Mutex<HashMap<String, Instant>>,
 }
 
 pub struct Endpoints {
@@ -212,8 +231,7 @@ impl Default for Endpoints {
 
 impl Catalog {
     pub fn new(db: Arc<Db>, net: Net, events: Events, e: Endpoints) -> Result<Self> {
-        let mut rows: Vec<ModelEntry> = db.json_rows("SELECT json FROM catalog", [])?;
-        rows.retain(|e| is_muse(&e.source, &e.id)); // lists saved by earlier versions held everything
+        let rows: Vec<ModelEntry> = db.json_rows("SELECT json FROM catalog", [])?;
         Ok(Self {
             db,
             hf: hf::Hf { net: net.clone(), base: e.hf },
@@ -222,6 +240,7 @@ impl Catalog {
             cache: RwLock::new(rows.into_iter().map(|m| (m.key.clone(), Arc::new(m))).collect()),
             refreshing: AtomicBool::new(false),
             progress: Default::default(),
+            searched: Default::default(),
         })
     }
 
@@ -256,17 +275,8 @@ impl Catalog {
         Ok(cache.len() - before)
     }
 
-    // ---- feeds -----------------------------------------------------------------
-
     fn feeds(&self) -> Vec<(String, String)> {
-        let mut f: Vec<_> = MAKERS.iter().map(|m| {
-            let mut q = vec![("author", *m), ("search", "muse-"), ("sort", "downloads"), ("direction", "-1")];
-            // Everything Meta publishes is listed, also what needs other software. Packagers count for GGUF only.
-            if *m != MAKERS[0] {
-                q.push(("filter", "gguf"));
-            }
-            (format!("hf:{m}"), self.hf.feed_url(&q, 50))
-        }).collect();
+        let mut f: Vec<_> = HF_FEEDS.iter().map(|(id, q, n)| (format!("hf:{id}"), self.hf.feed_url(q, *n))).collect();
         f.push(("ollama:library".into(), self.ollama.library_url()));
         f
     }
@@ -274,8 +284,7 @@ impl Catalog {
     async fn fetch(&self, id: &str, url: &str) -> Result<usize> {
         let r = if id.starts_with("ollama") { self.ollama.page(url).await } else { self.hf.page(url).await };
         let (next, err, out) = match r {
-            Ok(mut p) => {
-                p.items.retain(|e| is_muse(&e.source, &e.id));
+            Ok(p) => {
                 let n = p.items.len();
                 self.upsert(p.items)?;
                 (p.next, None, Ok(n))
@@ -297,7 +306,6 @@ impl Catalog {
         if self.refreshing.swap(true, Ordering::SeqCst) {
             return self.status();
         }
-        // Clears the flag even if this future is dropped half way.
         struct Reset<'a>(&'a AtomicBool);
         impl Drop for Reset<'_> {
             fn drop(&mut self) {
@@ -323,7 +331,6 @@ impl Catalog {
         Ok(s)
     }
 
-    /// Fetch the first page of every feed that is older than `max_age_hours`.
     pub async fn refresh(&self, max_age_hours: u32) -> Result<Status> {
         let fresh: HashSet<String> = {
             let c = self.db.lock();
@@ -341,7 +348,50 @@ impl Catalog {
         r
     }
 
-    /// Forget entries that no registry has returned for three months.
+    pub async fn load_more(&self) -> Result<Status> {
+        let jobs: Vec<(String, String)> = {
+            let c = self.db.lock();
+            let mut st = c.prepare("SELECT id, next_cursor FROM catalog_feeds WHERE next_cursor IS NOT NULL")?;
+            let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<std::result::Result<_, _>>()?;
+            v
+        };
+        self.run(jobs).await
+    }
+
+    pub async fn search_online(&self, text: &str) -> Result<usize> {
+        let q: String = text.trim().chars().take(100).collect();
+        if q.len() < 2 {
+            return Ok(0);
+        }
+        let key = q.to_lowercase();
+        if self.searched.lock().get(&key).is_some_and(|t| t.elapsed().as_secs() < 900) {
+            return Ok(0);
+        }
+        let g = self.hf.feed_url(&[("search", &q), ("filter", "gguf"), ("sort", "downloads"), ("direction", "-1")], 100);
+        let a = self.hf.feed_url(&[("search", &q), ("sort", "downloads"), ("direction", "-1")], 30);
+        let o = self.ollama.search_url(&q);
+        let (g, a, o) = tokio::join!(self.hf.page(&g), self.hf.page(&a), self.ollama.page(&o));
+        let mut added = 0;
+        let mut err = None;
+        let mut ok = false;
+        for r in [g, a, o] {
+            match r {
+                Ok(p) => {
+                    ok = true;
+                    added += self.upsert(p.items)?;
+                }
+                Err(e) => err = Some(e),
+            }
+        }
+        match err {
+            Some(e) if !ok => Err(e),
+            _ => {
+                self.searched.lock().insert(key, Instant::now());
+                Ok(added)
+            }
+        }
+    }
+
     fn prune(&self) -> Result<()> {
         let cut = (chrono::Utc::now() - chrono::Duration::days(90)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         let c = self.db.lock();
@@ -363,6 +413,7 @@ impl Catalog {
     pub fn clear(&self) -> Result<()> {
         self.db.lock().execute_batch("DELETE FROM catalog; DELETE FROM catalog_details; DELETE FROM catalog_feeds;")?;
         self.cache.write().clear();
+        self.searched.lock().clear();
         Ok(())
     }
 
@@ -394,12 +445,11 @@ impl Catalog {
             done: self.progress.0.load(Ordering::SeqCst),
             steps: self.progress.1.load(Ordering::SeqCst),
             models: self.len(),
+            can_load_more: rows.iter().any(|r| r.1.is_some()),
             refreshed_at: rows.iter().filter_map(|r| r.2.clone()).max(),
             sources: vec![src("hf:", "huggingface", "Hugging Face Hub"), src("ollama:", "ollama", "Ollama library")],
         })
     }
-
-    // ---- queries ---------------------------------------------------------------
 
     pub fn query(&self, q: &Query, m: &Machine, ctx: u32) -> QueryResult {
         let words: Vec<String> = q.text.to_lowercase().split_whitespace().map(String::from).collect();
@@ -437,7 +487,6 @@ impl Catalog {
             }
             let mode_ok = match q.fits.as_deref() {
                 Some("gpu") => pick.as_ref().is_some_and(|p| p.compat.mode == "gpu"),
-                // Would it run acceptably with the processor alone?
                 Some("cpu") => {
                     let cpu = Machine { vram_total: 0, vram_usable: 0, gpu_name: None, gpu_count: 0, ..m.clone() };
                     self::pick(e, &cpu, ctx, q.quant.as_deref()).is_some_and(|p| p.compat.level >= Level::Good)
@@ -450,7 +499,6 @@ impl Catalog {
         }
         let level = |c: &Card| c.pick.as_ref().map(|p| p.compat.level).unwrap_or(Level::Unknown);
         let size = |c: &Card| c.pick.as_ref().and_then(|p| p.size);
-        // Ties always resolve by key so pages never shuffle.
         cards.sort_by(|a, b| {
             let pop = popularity(&b.entry).total_cmp(&popularity(&a.entry));
             match q.sort.as_str() {
@@ -464,7 +512,6 @@ impl Catalog {
             .then_with(|| a.entry.key.cmp(&b.entry.key))
         });
         if !q.show_duplicates {
-            // Keep the most downloaded build of each model, wherever the sort puts it.
             let mut best = HashMap::<String, (f64, String, usize)>::new();
             for c in &cards {
                 let p = popularity(&c.entry);
@@ -493,9 +540,6 @@ impl Catalog {
     }
 
     pub async fn detail(&self, key: &str, m: &Machine, ctx: u32, force: bool) -> Result<ModelDetail> {
-        if !key.split_once(':').is_some_and(|(s, id)| is_muse(s, id)) {
-            return Err(Error::Invalid("Muse AI only offers Meta's Muse models.".into()));
-        }
         let mut entry = match self.get(key) {
             Some(e) => e,
             None => {
@@ -517,7 +561,6 @@ impl Catalog {
                     self.db.lock().execute("INSERT INTO catalog_details VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET json=?2, fetched_at=?3", params![key, serde_json::to_string(&d)?, at])?;
                     (d, at)
                 }
-                // Offline: older details are better than none, and the date is shown.
                 Err(e) => match old {
                     Some(o) if !force => o,
                     _ => return Err(e),
@@ -528,9 +571,14 @@ impl Catalog {
             entry.context_length = h.context_length.or(entry.context_length);
             entry.architecture = h.architecture.clone().or(entry.architecture);
         }
+        let recipe = recipe_for_repo(&entry.id);
         let proj = d.projector.as_ref().map(|p| p.size).unwrap_or(0);
         for v in &mut d.variants {
-            // Without a label, the real size says how compressed a file is.
+            if let Some(r) = recipe {
+                let sizes: Vec<u64> = d.parts.iter().map(|p| p.file.size).collect();
+                v.compat = Some(rate_precision(evaluate_media(r, v.size.unwrap_or(0), &sizes, true, true, m), v.bits.unwrap_or(4.9)));
+                continue;
+            }
             let bits = v.bits.or_else(|| Some(v.size.filter(|_| v.size_exact)? as f64 * 8.0 / v.params.or(entry.params)? as f64)).unwrap_or(4.9);
             v.compat = Some(rate_precision(evaluate(
                 &ModelNeeds {
@@ -547,13 +595,13 @@ impl Catalog {
             ), bits));
         }
         let recommended = best_index(d.variants.iter().map(|v| (v.bits.unwrap_or(4.9), v.params.unwrap_or(0), v.compat.as_ref().unwrap())), entry.source == "ollama").map(|i| d.variants[i].id.clone());
-        Ok(ModelDetail { entry, variants: d.variants, projector: d.projector, header: d.header, summary: d.summary, recommended, fetched_at: at })
+        Ok(ModelDetail { entry, variants: d.variants, projector: d.projector, parts: d.parts, header: d.header, summary: d.summary, recommended, fetched_at: at })
     }
 
     async fn fetch_detail(&self, e: &ModelEntry) -> Result<CachedDetail> {
         if e.source == "ollama" {
             if e.cloud {
-                return Ok(CachedDetail { variants: vec![], projector: None, header: None, summary: Some(e.description.clone()) });
+                return Ok(CachedDetail { variants: vec![], projector: None, parts: vec![], header: None, summary: Some(e.description.clone()) });
             }
             let mut tags = self.ollama.tags(&e.id).await?;
             tags.truncate(48);
@@ -564,49 +612,52 @@ impl Catalog {
                 .await;
             let mut variants: Vec<Variant> = tags.iter().zip(sizes).map(|(t, s)| ollama::variant(t, s, e.params)).collect();
             variants.sort_by_key(|v| v.size.unwrap_or(u64::MAX));
-            return Ok(CachedDetail { variants, projector: None, header: None, summary: Some(e.description.clone()) });
+            return Ok(CachedDetail { variants, projector: None, parts: vec![], header: None, summary: Some(e.description.clone()) });
         }
         let (files, summary) = tokio::join!(self.hf.files(&e.id), self.hf.summary(&e.id));
-        let (variants, projector) = hf::variants(&files?);
+        let files = files?;
+        if let Some(r) = recipe_for_repo(&e.id) {
+            let variants = hf::variants(&files).0.into_iter().filter(|v| !r.parts.iter().any(|p| v.files.iter().any(|f| f.path == p.path))).collect();
+            let mut parts = vec![];
+            for p in r.parts {
+                let there = if p.repo == e.id { files.clone() } else { self.hf.files(p.repo).await? };
+                let file = there.into_iter().find(|f| f.path == p.path).ok_or_else(|| Error::NotFound(format!("{} no longer offers a file this model needs.", p.repo)))?;
+                parts.push(PartFile { role: p.role.into(), repo: p.repo.into(), file });
+            }
+            return Ok(CachedDetail { variants, projector: None, parts, header: None, summary: summary.ok().flatten() });
+        }
+        let (variants, projector) = hf::variants(&files);
         let header = match variants.first().and_then(|v| v.files.first()) {
             Some(f) if !e.gated => self.hf.header(&e.id, &f.path).await.map_err(|x| tracing::info!("no remote header for {}: {x}", e.id)).ok(),
             _ => None,
         };
-        Ok(CachedDetail { variants, projector, header, summary: summary.ok().flatten() })
+        Ok(CachedDetail { variants, projector, parts: vec![], header, summary: summary.ok().flatten() })
     }
 }
 
-/// Comparable popularity: Hugging Face counts 30 days, Ollama counts all time.
 pub fn popularity(e: &ModelEntry) -> f64 {
     let d = e.downloads.unwrap_or(0) as f64;
     (if e.source == "ollama" { d / 24.0 } else { d } + 1.0).log10()
 }
 
-/// Below this many bits per weight, quality drops sharply.
 pub const LOW_BITS: f64 = 3.9;
 
-/// A version that fits only because most of its precision was thrown away is not an
-/// excellent choice, however fast it runs. Rate it one level lower and say why.
 fn rate_precision(mut c: Compat, bits: f64) -> Compat {
     if bits < LOW_BITS && c.level > Level::NotRecommended {
         c.level = match c.level { Level::Excellent => Level::Good, Level::Good => Level::Limited, _ => Level::NotRecommended };
-        c.reasons.push(crate::compat::Reason { tone: "warn", text: format!("Heavily compressed, to about {bits:.0} bits per number. Answers are noticeably weaker than from a 4-bit version.") });
+        c.reasons.push(crate::compat::Reason { tone: "warn", text: format!("Heavily compressed, to about {bits:.0} bits per number. Results are noticeably weaker than from a 4-bit version.") });
     }
     c
 }
 
-/// Choose the version to suggest: best level first, then the most precise version that
-/// still has it, ignoring sizes beyond Q6 that add memory with little benefit.
 fn best_index<'a>(it: impl Iterator<Item = (f64, u64, &'a Compat)>, by_params: bool) -> Option<usize> {
     it.enumerate()
         .filter(|(_, (_, _, c))| c.level != Level::Unknown)
         .max_by(|(_, (ab, ap, a)), (_, (bb, bp, b))| {
-            // "Good" at a bigger size beats "Excellent" at a tiny one for Ollama size tags.
             let rank = |l: Level| if by_params && l == Level::Good { Level::Excellent } else { l };
             let taste = |b: f64| if (3.9..=6.8).contains(&b) { b } else if b < 3.9 { b - 10.0 } else { 3.5 - b / 10.0 };
             let (ra, rb) = (rank(a.level), rank(b.level));
             let ord = ra.cmp(&rb);
-            // When nothing fits well, a smaller version is the better suggestion.
             if ra <= Level::Limited && rb <= Level::Limited {
                 return ord.then((*ab >= 3.9).cmp(&(*bb >= 3.9))).then(b.total.cmp(&a.total));
             }
@@ -615,11 +666,11 @@ fn best_index<'a>(it: impl Iterator<Item = (f64, u64, &'a Compat)>, by_params: b
         .map(|(i, _)| i)
 }
 
-/// Pick a version for a catalogue card from published labels, before sizes are known.
 pub fn pick(e: &ModelEntry, m: &Machine, ctx: u32, quant_filter: Option<&str>) -> Option<Pick> {
     if e.cloud || e.runtimes.is_empty() {
         return None;
     }
+    let recipe = recipe_for_repo(&e.id);
     let mut opts: Vec<(String, f64, Option<u64>)> = if e.source == "ollama" {
         e.quants.iter().map(|s| (s.clone(), 4.89, quant::params_from_name(s))).collect()
     } else {
@@ -631,6 +682,12 @@ pub fn pick(e: &ModelEntry, m: &Machine, ctx: u32, quant_filter: Option<&str>) -
     let evald: Vec<(String, f64, Option<u64>, Option<u64>, Compat)> = opts
         .into_iter()
         .map(|(l, b, p)| {
+            if let Some(r) = recipe {
+                let main = r.main_size(b);
+                let sizes: Vec<u64> = r.parts.iter().map(|p| p.size).collect();
+                let c = rate_precision(evaluate_media(r, main, &sizes, false, true, m), b);
+                return (l, b, Some(r.params), Some(main + r.parts_size()), c);
+            }
             let size = p.map(|p| (p as f64 * b / 8.0) as u64);
             let c = evaluate(&ModelNeeds { file_size: size, params: p, active_params: e.active_params, context: ctx, max_context: e.context_length, needs_download: true, ..Default::default() }, m);
             let c = rate_precision(c, b);
@@ -649,25 +706,17 @@ pub(crate) mod tests {
     pub fn machine() -> Machine {
         Machine { vram_total: 12 << 30, vram_usable: 11 << 30, gpu_name: Some("T".into()), gpu_count: 1, ram_total: 32 << 30, ram_usable: 29 << 30, ram_available: 20 << 30, avx2: true, disk_free: Some(500 << 30) }
     }
-    fn entry(id: &str, p: f64, dl: u64, cat: &str) -> ModelEntry {
+    pub fn entry(id: &str, p: f64, dl: u64, cat: &str) -> ModelEntry {
         ModelEntry {
             key: format!("hf:{id}"), source: "huggingface".into(), id: id.into(), name: id.into(), params: Some((p * 1e9) as u64), downloads: Some(dl), categories: vec![cat.into()], format: "gguf".into(),
             runtimes: vec!["llamacpp".into()], family: classify::family_key(id), quants: ["Q2_K", "Q4_K_M", "Q6_K", "Q8_0", "F16"].map(String::from).to_vec(), license: Some("mit".into()), license_class: LicenseClass::OpenSource,
             updated_at: Some("2026-01-01T00:00:00Z".into()), ..Default::default()
         }
     }
-    fn cat() -> Catalog {
+    pub fn cat() -> Catalog {
         let c = Catalog::new(Arc::new(Db::open_in_memory().unwrap()), Net::new(false).unwrap(), Events(Arc::new(NullSink)), Endpoints::default()).unwrap();
         c.upsert(vec![entry("a/Small-3B-GGUF", 3.0, 100, "chat"), entry("b/Small-3B-GGUF", 3.0, 900, "chat"), entry("a/Coder-14B-GGUF", 14.0, 500, "coding"), entry("a/Huge-400B-GGUF", 400.0, 9000, "chat"),
             ModelEntry { cloud: true, runtimes: vec![], family: "x".into(), ..entry("a/Hosted", 1.0, 1, "chat") }]).unwrap();
-        c
-    }
-    pub fn muse() -> Catalog {
-        let c = cat();
-        c.clear().unwrap();
-        let at = |mut e: ModelEntry, d: &str| { e.created_at = Some(d.into()); e };
-        c.upsert(vec![at(entry("unsloth/Muse-Glimmer-30B-GGUF", 27.9, 9, "chat"), "2026-08-10"), at(entry("unsloth/Muse-Glimmer-1.5-30B-GGUF", 27.9, 9, "chat"), "2026-12-18"),
-            at(entry("meta-models/Muse-Glimmer-1.5-30B-GGUF", 27.9, 5, "chat"), "2026-12-10"), at(entry("ggml-org/Muse-Spark-Open-816B-A42B-GGUF", 820.0, 99, "chat"), "2026-10-14")]).unwrap();
         c
     }
     fn ids(c: &Catalog, q: Query) -> Vec<String> {
@@ -702,27 +751,15 @@ pub(crate) mod tests {
     fn picks_sensible_quant() {
         let p = pick(&entry("a/x-3B", 3.0, 1, "chat"), &machine(), 4096, None).unwrap();
         assert_eq!(p.label, "Q6_K");
-        // 14B on 12 GB: Q4 fits fully, Q6 would spill over.
         assert_eq!(pick(&entry("a/x-14B", 14.0, 1, "chat"), &machine(), 4096, None).unwrap().label, "Q4_K_M");
         assert_eq!(pick(&entry("a/x-400B", 400.0, 1, "chat"), &machine(), 4096, None).unwrap().compat.level, Level::NotRecommended);
-    }
-
-    #[test]
-    fn only_muse_models_pass() {
-        for ok in ["meta-models/Muse-Glimmer-1.5-30B-GGUF", "unsloth/Muse-Spark-Open-816B-A42B-GGUF"] {
-            assert!(is_muse("hf", ok), "{ok}");
-        }
-        for no in ["AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF", "LatitudeGames/Muse-12B-GGUF", "bartowski/darkc0de_Muse-Glimmer-30B-heretic-GGUF", "unsloth/Qwen3.5-2B-GGUF", "Muse-Glimmer"] {
-            assert!(!is_muse("hf", no), "{no}");
-        }
-        assert!(is_muse("ollama", "muse-glimmer-1.5") && !is_muse("ollama", "gemma4") && !is_muse("ollama", "someone/muse-glimmer"));
     }
 
     #[test]
     fn survives_restart() {
         let db = Arc::new(Db::open_in_memory().unwrap());
         let mk = || Catalog::new(db.clone(), Net::new(false).unwrap(), Events(Arc::new(NullSink)), Endpoints::default()).unwrap();
-        mk().upsert(vec![entry("unsloth/Muse-b", 1.0, 1, "chat"), entry("a/other", 1.0, 1, "chat")]).unwrap();
+        mk().upsert(vec![entry("unsloth/Muse-b", 1.0, 1, "chat")]).unwrap();
         assert_eq!(mk().len(), 1);
         mk().upsert(vec![entry("unsloth/Muse-b", 1.0, 2, "chat")]).unwrap();
         assert_eq!((mk().len(), mk().get("hf:unsloth/Muse-b").unwrap().downloads), (1, Some(2)));

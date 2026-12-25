@@ -1,5 +1,3 @@
-//! Benchmarks: the same prompts, sampling and limits for every model, measured on this
-//! computer. Results are stored locally together with the settings that produced them.
 use crate::{db::Db, error::*, events::Events, perf::*, runtime::*, util::*};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -60,7 +58,6 @@ pub struct BenchResult {
     pub tokens_per_second: Option<f64>,
     pub prompt_tokens_per_second: Option<f64>,
     pub runs: Vec<Run>,
-    /// Memory reported by the engine for this model.
     pub memory: Option<u64>,
     pub vram: Option<u64>,
     pub cpu_average: Option<f32>,
@@ -116,7 +113,6 @@ impl Bench {
             engine_timed: true, placement: None, cpu_name: cpu, gpu_name: gpu, error: None,
         };
         say("load", 0);
-        // Start from a cold model so load times are comparable. Some servers manage this themselves.
         let _ = rt.unload(&m.id).await;
         r.load_ms = rt.load(&m.id, &load, cancel).await?;
         let _w = self.monitor.watch();

@@ -1,4 +1,3 @@
-/** Helpers for the canvas parts: theme colours as numbers, sharp pixels, and one shared frame loop. */
 export type RGB = [number, number, number];
 let theme = "";
 let cache: Record<string, RGB> = {};
@@ -8,7 +7,6 @@ export function color(name: string): RGB {
   return (cache[name] ??= parse(getComputedStyle(document.documentElement).getPropertyValue(`--${name}`)));
 }
 function parse(v: string): RGB {
-  // The build shortens #ffffff to #fff.
   const h = v.trim().replace("#", "").replace(/^(.)(.)(.)$/, "$1$1$2$2$3$3");
   return h.length >= 6 ? [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)] : [128, 128, 128];
 }
@@ -17,7 +15,6 @@ export const css = (c: RGB, a = 1) => `rgb(${c[0] | 0} ${c[1] | 0} ${c[2] | 0} /
 
 export const still = () => document.documentElement.dataset.animation !== "full";
 
-/** Size the canvas for the screen's real pixels. Returns the drawing context in CSS pixels. */
 export function fit(c: HTMLCanvasElement): { g: CanvasRenderingContext2D; w: number; h: number } | null {
   const w = c.clientWidth, h = c.clientHeight, d = devicePixelRatio || 1;
   const g = c.getContext("2d");
@@ -28,7 +25,6 @@ export function fit(c: HTMLCanvasElement): { g: CanvasRenderingContext2D; w: num
   return { g, w, h };
 }
 
-/** Runs only while something moves: return false from `frame` to rest, call `wake` to go again. */
 export function loop(frame: (dt: number, now: number) => boolean) {
   let id = 0, last = 0;
   const tick = (now: number) => {

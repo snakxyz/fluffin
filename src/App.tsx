@@ -1,9 +1,11 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { MotionConfig } from "motion/react";
 import { useEffect, useRef, type ComponentType, type CSSProperties } from "react";
+import { Call } from "./components/Call";
 import { VoiceDialog } from "./components/Companion";
 import { Compare, CompareBar } from "./components/Compare";
 import { DownloadDialog, DownloadsPanel } from "./components/Downloads";
+import { Finder } from "./components/Finder";
 import { FirstRun } from "./components/Hardware";
 import { Intro } from "./components/Intro";
 import { ModelDetail } from "./components/ModelDetail";
@@ -15,13 +17,14 @@ import { go, startChat, updateSettings, useStore, type Page } from "./lib/store"
 import type { Settings } from "./lib/types";
 import { Benchmarks } from "./pages/Benchmarks";
 import { Chat } from "./pages/Chat";
+import { Create } from "./pages/Create";
 import { Explore } from "./pages/Explore";
 import { Home } from "./pages/Home";
 import { Models } from "./pages/Models";
 import { Performance } from "./pages/Performance";
 import { SettingsPage } from "./pages/Settings";
 
-const PAGES: Record<Page, ComponentType> = { home: Home, explore: Explore, models: Models, chat: Chat, performance: Performance, benchmarks: Benchmarks, settings: SettingsPage };
+const PAGES: Record<Page, ComponentType> = { home: Home, explore: Explore, create: Create, models: Models, chat: Chat, performance: Performance, benchmarks: Benchmarks, settings: SettingsPage };
 
 function useAppearance(s: Settings | null) {
   useEffect(() => {
@@ -66,7 +69,7 @@ function useShortcuts() {
       else if (k === "=" || k === "+") scale(s.settings.uiScale + 0.1);
       else if (k === "-") scale(s.settings.uiScale - 0.1);
       else if (k === "0") scale(1);
-      else if (/^[1-7]$/.test(k)) go(NAV[+k - 1]!.id);
+      else if (/^[1-8]$/.test(k)) go(NAV[+k - 1]!.id);
       else return;
       e.preventDefault();
     };
@@ -75,10 +78,22 @@ function useShortcuts() {
   }, []);
 }
 
+function useBlur(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const root = document.documentElement;
+    const hide = () => root.setAttribute("data-hidden", ""), show = () => root.removeAttribute("data-hidden");
+    addEventListener("blur", hide);
+    addEventListener("focus", show);
+    return () => { removeEventListener("blur", hide); removeEventListener("focus", show); show(); };
+  }, [on]);
+}
+
 export function App() {
   const { ready, fatal, settings, page } = useStore();
   useAppearance(settings);
   useShortcuts();
+  useBlur(settings?.blurUnfocused ?? false);
   const View = PAGES[page];
   const at = NAV.findIndex((n) => n.id === page);
   const was = useRef({ at, dir: 1 });
@@ -99,7 +114,6 @@ export function App() {
         {settings.onboarded ? (
           <main className="relative min-h-0 flex-1 overflow-hidden">
             <div className="h-full">
-              {/* The key restarts a CSS entrance, which runs on the compositor and cannot get stuck. */}
               <div key={page} className="page h-full" style={{ "--dir": was.current.dir } as CSSProperties}><View /></div>
             </div>
             {page !== "chat" && <CompareBar />}
@@ -115,6 +129,8 @@ export function App() {
       <Palette />
       <Toasts />
       <VoiceDialog />
+      <Finder />
+      <Call />
       <Tooltips />
       {settings.onboarded && <Intro />}
     </MotionConfig>

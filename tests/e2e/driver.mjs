@@ -1,4 +1,3 @@
-// A small WebDriver client for the real, built app (through tauri-driver).
 import { spawn, execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +8,6 @@ const windows = process.platform === "win32";
 export const APP = resolve(process.env.MUSE_E2E_APP ?? `target/release/muse-ai${windows ? ".exe" : ""}`);
 const PORT = +(process.env.MUSE_E2E_PORT ?? 4444);
 
-/** Start the app with an empty home folder, or with `home` to continue an earlier one. */
 export async function launch({ home, bin, size = [1280, 820] } = {}) {
   home ??= mkdtempSync(join(tmpdir(), "muse-e2e-"));
   const env = { ...process.env, HOME: home, XDG_DATA_HOME: join(home, ".local/share"), PATH: bin ? `${bin}:${process.env.PATH}` : process.env.PATH };
@@ -29,7 +27,6 @@ export async function launch({ home, bin, size = [1280, 820] } = {}) {
   const js = (code, ...args) => call("POST", `${s}/execute/sync`, { script: code, args });
   const KEY = "element-6066-11e4-a52e-4f735466cecf";
 
-  /** Finds visible elements by accessible name or text, the way a person would. */
   const FIND = `
     const [name, within, tags] = arguments; const seen = (e) => e.checkVisibility?.() ?? !!e.offsetParent;
     const roots = [...document.querySelectorAll(within || 'body')].filter(seen); const root = roots.at(-1); if (!root) return null;
@@ -51,7 +48,6 @@ export async function launch({ home, bin, size = [1280, 820] } = {}) {
     see: (t, ms, sel) => app.until(`text "${t}"`, async () => (t instanceof RegExp ? t.test(await app.text(sel)) : (await app.text(sel)).includes(t)), ms),
     go: (page) => app.click(page, "nav"),
     async shot(name) { await sleep(350); mkdirSync("tests/e2e/shots", { recursive: true }); writeFileSync(`tests/e2e/shots/${name}.png`, Buffer.from(await call("GET", `${s}/screenshot`), "base64")); },
-    /** Closes the window as a user does, then waits for the process to end. */
     async quit() {
       await js(`document.querySelector('[aria-label="Close"]').click()`).catch(() => {});
       await app.until("the app to exit", () => !running(), 10000);

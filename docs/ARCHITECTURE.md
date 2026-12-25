@@ -10,6 +10,9 @@ crates/muse-core/     Everything else. No window code, so it can be tested alone
   downloads.rs        Queue, resume, checksums
   runtime/            Engines behind one Runtime trait
   chat.rs             Conversations, streaming, and asking before a tool is used
+  media.rs            Pictures and videos
+  hearing.rs, voice.rs  Speech to text and text to speech
+  skills.rs           Instructions read from GitHub projects
   extensions.rs       MCP client; adds, starts and stops extensions
   perf.rs, bench.rs   Measurements
   db.rs               SQLite
@@ -20,8 +23,8 @@ crates/muse-core/     Everything else. No window code, so it can be tested alone
 
 - **One door to the internet.** `net.rs` holds the list of allowed hosts, checks every redirect against it and enforces local-only mode. Engines are reached through a separate client.
 - **The window has no power of its own.** The capability file grants window controls and named commands. There is no file system, shell or HTTP permission, and the content security policy blocks all remote content.
-- **Repositories are untrusted.** Only GGUF files are downloaded. File names are checked before they become paths, hashes are checked before a file gets its final name, and code in a repository is never fetched or run. Replies are shown without raw HTML or remote images.
-- **Nothing happens without consent.** `start_download` needs the size the user confirmed and fails if it has changed. The llama.cpp engine is installed by `setup_engine` when `auto_setup` is on, which the first screen states next to a switch. Progress is always visible and it can be cancelled. Microsoft's runtime installer runs only with a valid Microsoft signature, and Windows asks for permission.
+- **Repositories are untrusted.** Only model files (GGUF, safetensors) are downloaded. File names are checked before they become paths, hashes are checked before a file gets its final name, and code in a repository is never fetched or run. Replies are shown without raw HTML or remote images.
+- **Nothing happens without consent.** `start_download` needs the size the user confirmed and fails if it has changed. llama.cpp is installed by `setup_engine` when `auto_setup` is on, which the first screen states next to a switch. Progress is always visible and it can be cancelled. Microsoft's runtime installer runs only with a valid Microsoft signature, and Windows asks for permission.
 - **Tools ask.** `chat.rs` is the only caller of `Extensions::call`, and does so after an answer from the person. Ready-made extensions are installed with `npm ci` from the lock files in `crates/muse-core/extensions`; update a version by changing `package.json` there and making a new lock. A program from a pasted configuration is started only when the command the person confirmed is the one in the text.
 - **Engines are owned.** A process Muse AI starts is ended with the app. An Ollama that was already running is left alone.
 
@@ -33,9 +36,13 @@ Context memory uses the layer and head counts from the file header when it is kn
 
 The registry's parameter count describes one file, which can be a helper or the first part of a split model. `catalog/hf.rs` believes it only when it can be the whole model. Otherwise the size comes from the name, or stays unknown.
 
-## Only Muse
+## Pictures and videos
 
-`is_muse` in `catalog/mod.rs` is the one gate. Every entry passes it when it is read from a registry, from the saved catalogue, and before a detail page or a download is opened by its address. `MAKERS` lists the accepted publishers. Installed and imported models are not filtered.
+`media.rs` holds one recipe per supported model: its extra files, the options it needs and the working memory it takes. It runs `sd-cli` from stable-diffusion.cpp for each request and reads the progress from its output. A new model of a supported family needs only a new recipe.
+
+## Calls
+
+`listen.ts` cuts speech out of the microphone, `hearing.rs` turns it into text with whisper.cpp on a private local port, the chat model answers with extensions and skills off, and `speaker.ts` reads the answer sentence by sentence while it is still being written.
 
 ## Adding a source or an engine
 
@@ -52,3 +59,34 @@ The registry's parameter count describes one file, which can be a helper or the 
 - One typeface, Mona Sans, with its width axis for titles. JetBrains Mono is for code.
 - Entrances and transitions change only `opacity` and `transform`. Charts and the memory picture are drawn on a canvas and stop their loop when nothing moves (`paint.ts`). The Animation setting and the system's reduced-motion setting switch them off.
 - Colours, spacing and motion curves are defined once in `styles.css`.
+
+## Testing
+
+The tests in `tests/live.rs` use real programs and networks and are skipped by default. They read these variables:
+
+| Variable | Meaning |
+| --- | --- |
+| `MUSE_LLAMA_SERVER` | Path of `llama-server` |
+| `MUSE_GGUF` | A small chat model |
+| `MUSE_SPEECH`, `MUSE_HEARD` | A 16 kHz recording, and words it contains |
+| `MUSE_IMAGE_MODEL`, `MUSE_PNG_OUT` | A Stable Diffusion 1.5 GGUF, and where to put the picture |
+
+```bash
+MUSE_LLAMA_SERVER=/path/llama-server MUSE_GGUF=/path/model.gguf cargo test -p muse-core --test live -- --ignored llamacpp
+```
+
+`tests/e2e/run.mjs` drives the built app:
+
+| Variable | Meaning |
+| --- | --- |
+| `MUSE_E2E_GGUF` | A small chat model to import |
+| `MUSE_E2E_BIN` | A folder with `llama-server`, and optionally `ollama` |
+| `MUSE_E2E_ONLINE=1` | Also read the live catalogue and start a real download |
+| `MUSE_E2E_VOICE` | A folder with the voice files |
+| `MUSE_E2E_TOOL_GGUF`, `MUSE_E2E_FILES` | A model that can use tools, and `extensions/files` after `npm ci` |
+
+```bash
+xvfb-run -a -s "-screen 0 1400x900x24" npm run test:e2e
+```
+
+The strand layout of the companion's fur follows Keinert et al., *Spherical Fibonacci Mapping*, 2015.

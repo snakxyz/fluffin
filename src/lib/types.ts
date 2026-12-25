@@ -1,4 +1,3 @@
-// Mirrors the serialised types in crates/muse-core.
 export type Level = "unknown" | "not_recommended" | "limited" | "good" | "excellent";
 export type LicenseClass = "open-source" | "open-weight" | "restricted" | "unknown";
 
@@ -42,6 +41,7 @@ export interface Hardware {
 }
 export interface Stage { index: number; id: string; state: "running" | "done"; data: unknown }
 
+export type Thinking = "quick" | "short" | "full";
 export interface CustomServer { id: string; name: string; url: string }
 export interface Settings {
   theme: "dark" | "light" | "system";
@@ -67,6 +67,15 @@ export interface Settings {
   customServers: CustomServer[];
   localOnly: boolean;
   saveHistory: boolean;
+  hideFromCapture: boolean;
+  blurUnfocused: boolean;
+  deleteAfterDays: number;
+  clearOnExit: boolean;
+  stripMetadata: boolean;
+  proxy: string;
+  thinking: Thinking;
+  connections: number;
+  welcome: boolean;
   autoSetup: boolean;
   companion: boolean;
   voiceOn: boolean;
@@ -159,13 +168,14 @@ export interface CatalogStatus {
   done: number;
   steps: number;
   models: number;
+  canLoadMore: boolean;
   refreshedAt: string | null;
   sources: { id: string; name: string; ok: boolean | null; error: string | null; checkedAt: string | null; models: number }[];
 }
 export interface FileRef { path: string; size: number; sha256: string | null }
 export interface Variant { id: string; label: string; quant: string | null; bits: number | null; size: number | null; sizeExact: boolean; files: FileRef[]; params: number | null; compat: Compat | null }
 export interface GgufMeta { architecture: string | null; params: number | null; contextLength: number | null; blockCount: number | null; quant: string | null }
-export interface ModelDetail { entry: ModelEntry; variants: Variant[]; projector: FileRef | null; header: GgufMeta | null; summary: string | null; recommended: string | null; fetchedAt: string }
+export interface ModelDetail { entry: ModelEntry; variants: Variant[]; projector: FileRef | null; parts?: (FileRef & { role: string; repo: string })[]; header: GgufMeta | null; summary: string | null; recommended: string | null; fetchedAt: string }
 
 export interface DownloadPlan {
   key: string;
@@ -178,6 +188,7 @@ export interface DownloadPlan {
   size: number | null;
   free: number | null;
   projectorSize: number | null;
+  parts?: [string, string, number][];
   verifiable: boolean;
   compat: Compat | null;
   installed: boolean;
@@ -218,6 +229,7 @@ export interface LocalModel {
   contextLength: number | null;
   vision: boolean;
   chat: boolean;
+  kind?: string | null;
   modifiedAt: string | null;
   path: string | null;
   key: string | null;
@@ -225,7 +237,6 @@ export interface LocalModel {
   removable: boolean;
   managed: boolean;
   missing: boolean;
-  /** Why it does not fit in memory, if it does not. */
   tooBig?: string | null;
 }
 export interface LoadedModel { reference: string; name: string; memory: number | null; vram: number | null; context: number | null; detail: string | null }
@@ -233,7 +244,7 @@ export interface LocalModels { models: LocalModel[]; loaded: LoadedModel[]; erro
 export interface LlamaBuild { id: string; label: string; why: string; recommended: boolean; size: number; assets: { name: string }[] }
 export interface LlamaPlan { version: string; page: string; folder: string; builds: LlamaBuild[] }
 
-export interface ChatParams { systemPrompt: string; temperature: number | null; topP: number | null; maxTokens: number | null; context: number | null }
+export interface ChatParams { systemPrompt: string; temperature: number | null; topP: number | null; maxTokens: number | null; context: number | null; thinking?: Thinking | null; plain?: boolean }
 export interface Conversation { id: string; title: string; model: string | null; params: ChatParams; createdAt: string; updatedAt: string; snippet: string | null }
 export interface ChatStats {
   loadMs: number | null;
@@ -249,7 +260,6 @@ export interface ChatStats {
   trimmed: number;
 }
 export interface Message { id: string; conversationId: string; seq: number; role: "user" | "assistant"; content: string; reasoning: string | null; images: string[]; model: string | null; stats: ChatStats | null; status: string; createdAt: string; steps: Step[] }
-/** One use of a tool in a reply. `at` is its place in the text. */
 export interface Step { id: string; function: string; extension: string; title: string; args: string; reads: boolean; state: "asking" | "running" | "done" | "failed" | "refused" | "stopped"; result: string | null; at: number }
 export interface Extension {
   id: string; name: string; maker: string | null; about: string | null; url: string | null; license: string | null;
@@ -293,3 +303,12 @@ export interface BenchResult {
 export interface BenchProgress { model: string; name: string; step: string; done: number; total: number }
 export interface UpdateInfo { configured: boolean; current: string; latest: string | null; newer: boolean; url: string | null }
 export interface AppInfo { version: string; dataFolder: string; webview: string | null; hosts: [string, string][] }
+
+export interface MediaModel { id: string; name: string; kind: "image" | "video"; size: number; quant: string | null; width: number; height: number; multiple: number; steps: number; missing: boolean; compat: Compat }
+export interface MakeRequest { model: string; prompt: string; avoid: string; width: number | null; height: number | null; steps: number | null; seconds: number | null; seed: number | null }
+export interface MakeProgress { id: string; stage: string; step: number; steps: number; etaSeconds: number | null; preview: number }
+export interface Creation { id: string; kind: "image" | "video"; prompt: string; model: string; width: number; height: number; steps: number; seed: number; seconds: number; file: string; createdAt: string }
+export interface HearingStatus { ready: boolean; download: number }
+export interface Skill { id: string; name: string; about: string; source: string; license: string; text: string; tokens: number; enabled: boolean; added: boolean }
+export interface FoundSkills { source: string; license: string; skills: Skill[]; programs: string[] }
+export interface Contact { host: string; why: string; times: number; at: string }

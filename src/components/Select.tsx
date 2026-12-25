@@ -6,7 +6,6 @@ import { cx } from "./ui";
 
 export interface Option<V extends string> { value: V; label: string; hint?: ReactNode }
 
-/** A menu that looks and moves like the rest of the app, with the keyboard behaviour of a native one. */
 export function Select<V extends string>({ label, value, options, onChange, className, disabled, active, children }: { label: string; value: V; options: Option<V>[]; onChange: (v: V) => void; className?: string; disabled?: boolean; active?: boolean; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);

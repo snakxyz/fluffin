@@ -7,10 +7,11 @@ import { Facts } from "../components/ModelCard";
 import { Select } from "../components/Select";
 import { Bar, Button, Confirm, Empty, IconButton, Notice, Panel, Segmented, Toggle, cx } from "../components/ui";
 import { api } from "../lib/api";
-import { UNKNOWN, ago, bytes, percent } from "../lib/format";
+import { UNKNOWN, ago, bytes, percent, time } from "../lib/format";
 import { setVolume, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
 import { attempt, refreshRecommendations, refreshVoice, scan, toast, updateSettings, usableModels, useStore } from "../lib/store";
-import type { AppInfo, Settings as S, UpdateInfo } from "../lib/types";
+import type { AppInfo, Contact, Settings as S, UpdateInfo } from "../lib/types";
+import { THINK } from "./Chat";
 import { engineName } from "./Models";
 
 const TABS = [["appearance", "Appearance"], ["companion", "Companion"], ["extensions", "Extensions"], ["models", "Models"], ["performance", "Performance"], ["privacy", "Privacy"], ["application", "Application"], ["hardware", "Hardware"]] as const;
@@ -38,11 +39,11 @@ function Appearance({ s }: { s: S }) {
     <Group title="Appearance">
       <Row title="Theme"><Segmented label="Theme" value={s.theme} onChange={(theme) => updateSettings({ theme })} options={[["dark", "Dark"], ["light", "Light"], ["system", "System"]]} /></Row>
       <Row title="Animation" hint="Windows' own reduced-motion setting always wins."><Segmented label="Animation" value={s.animation} onChange={(animation) => updateSettings({ animation })} options={[["full", "Full"], ["reduced", "Reduced"], ["off", "Off"]]} /></Row>
+      <Row title="Welcome when Muse AI opens" hint="A click or any key skips it."><Toggle label="Welcome when Muse AI opens" checked={s.welcome} onChange={(welcome) => updateSettings({ welcome })} /></Row>
       <Row title="Interface size" hint="Also Ctrl and plus or minus."><Select label="Interface size" className="min-w-44" value={String(s.uiScale)} options={[...[0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5].map((v) => ({ value: String(v), label: `${Math.round(v * 100)}%` }))]} onChange={(v) => updateSettings({ uiScale: +v })} /></Row>
     </Group>
   );
 }
-/** Ordered by measured pitch, from high to low. */
 const VOICES = [["F1", "Voice 1", "high"], ["F2", "Voice 2", "high, lively"], ["F4", "Voice 3", "high"], ["F3", "Voice 4", "medium high"], ["F5", "Voice 5", "medium"], ["M1", "Voice 6", "medium, lively"], ["M4", "Voice 7", "low"], ["M3", "Voice 8", "low"], ["M2", "Voice 9", "low, lively"], ["M5", "Voice 10", "very low"]] as const;
 
 function Slider({ label, value, min, max, onSave, onMove }: { label: string; value: number; min: number; max: number; onSave: (v: number) => void; onMove?: (v: number) => void }) {
@@ -88,11 +89,15 @@ function ModelsTab({ s }: { s: S }) {
       <Group title="Models">
         <Row title="Storage folder" hint={s.modelsDir}><Button variant="ghost" onClick={() => attempt(api.openFolder("models"))}><FolderOpen size={14} />Open</Button><Button onClick={pick}>Change</Button></Row>
         <Row title="Default model" hint="Used for new conversations."><Select label="Default model" className="w-72" value={s.defaultModel ?? ""} options={[{ value: "", label: "Choose automatically" }, ...models.map((m) => ({ value: m.reference, label: m.name, hint: engineName(m.runtime) }))]} onChange={(v) => updateSettings({ defaultModel: v || null })} /></Row>
-        <Row title="Preferred engine" hint="Breaks the tie when no default model is set."><Select label="Preferred engine" className="min-w-44" value={s.defaultRuntime} options={[{ value: "auto", label: "Automatic" }, { value: "ollama", label: "Ollama" }, { value: "llamacpp", label: "llama.cpp" }]} onChange={(v) => updateSettings({ defaultRuntime: v as S["defaultRuntime"] })} /></Row>
+        <Row title="Run models with" hint="Breaks the tie when no default model is set."><Select label="Run models with" className="min-w-44" value={s.defaultRuntime} options={[{ value: "auto", label: "Automatic" }, { value: "ollama", label: "Ollama" }, { value: "llamacpp", label: "llama.cpp" }]} onChange={(v) => updateSettings({ defaultRuntime: v as S["defaultRuntime"] })} /></Row>
+      </Group>
+      <Group title="Answers">
+        <Row title="Thinking before it answers" hint="Many new models think for a long time before the first word. Hardly any is the fastest. You can change it for one conversation too."><Select label="Thinking before it answers" className="min-w-52" value={s.thinking} options={Object.entries(THINK).map(([value, label]) => ({ value, label }))} onChange={(v) => updateSettings({ thinking: v as S["thinking"] })} /></Row>
       </Group>
       <Group title="Catalogue and downloads">
-        <Row title="Refresh the catalogue" hint={`${cat?.models ?? 0} Muse sources saved, last checked ${cat?.refreshedAt ? ago(cat.refreshedAt) : "never"}.`}><Select label="Refresh the catalogue" className="min-w-44" value={String(s.autoRefreshHours)} options={[...([[0, "Only when I ask"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Every day"], [168, "Every week"]] as const).map(([v, l]) => ({ value: String(v), label: l }))]} onChange={(v) => updateSettings({ autoRefreshHours: +v })} /></Row>
+        <Row title="Refresh the catalogue" hint={`${cat?.models ?? 0} models saved, last checked ${cat?.refreshedAt ? ago(cat.refreshedAt) : "never"}.`}><Select label="Refresh the catalogue" className="min-w-44" value={String(s.autoRefreshHours)} options={[...([[0, "Only when I ask"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Every day"], [168, "Every week"]] as const).map(([v, l]) => ({ value: String(v), label: l }))]} onChange={(v) => updateSettings({ autoRefreshHours: +v })} /></Row>
         <Row title="Saved catalogue" hint="Clears the saved list. Installed models are not touched."><Button onClick={async () => { await attempt(api.catalogClear(), "Saved catalogue cleared"); useStore.setState({ catalog: await api.catalogStatus() }); void refreshRecommendations(true); }}>Clear</Button></Row>
+        <Row title="Connections per download" hint="More connections make big files arrive faster. Lower it if other things on your network slow down."><Segmented label="Connections per download" value={String(s.connections)} onChange={(v) => updateSettings({ connections: +v })} options={[["1", "1"], ["4", "4"], ["8", "8"], ["16", "16"]]} /></Row>
         <Row title="Downloads at the same time"><Segmented label="Downloads at the same time" value={String(s.maxParallelDownloads)} onChange={(v) => updateSettings({ maxParallelDownloads: +v })} options={[["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]]} /></Row>
         <Row title="Notify when a download ends"><Toggle label="Notify when a download ends" checked={s.notifyDownloads} onChange={(notifyDownloads) => updateSettings({ notifyDownloads })} /></Row>
       </Group>
@@ -106,7 +111,7 @@ function PerformanceTab({ s }: { s: S }) {
     <>
       <Notice>These apply the next time a model loads. Context and thread settings reach Ollama and llama.cpp; LM Studio and other servers manage their own.</Notice>
       <Group title="Processing">
-        <Row title="Use the graphics card" hint="Automatic lets the engine place as much of the model on the GPU as fits."><Select label="Use the graphics card" className="min-w-44" value={s.gpuOffload} options={[{ value: "auto", label: "Automatic" }, { value: "max", label: "Everything on the GPU" }, { value: "custom", label: "Set number of layers" }, { value: "off", label: "Processor only" }]} onChange={(v) => updateSettings({ gpuOffload: v as S["gpuOffload"] })} /></Row>
+        <Row title="Use the graphics card" hint="Automatic puts as much of the model on the GPU as fits."><Select label="Use the graphics card" className="min-w-44" value={s.gpuOffload} options={[{ value: "auto", label: "Automatic" }, { value: "max", label: "Everything on the GPU" }, { value: "custom", label: "Set number of layers" }, { value: "off", label: "Processor only" }]} onChange={(v) => updateSettings({ gpuOffload: v as S["gpuOffload"] })} /></Row>
         {s.gpuOffload === "custom" && <Row title="Layers on the GPU"><NumberField label="Layers on the GPU" value={s.gpuLayers} min={0} max={999} onSave={(gpuLayers) => updateSettings({ gpuLayers })} /></Row>}
         <Row title="Processor threads" hint={`0 lets the engine decide.${cores ? ` This processor has ${cores} physical cores.` : ""}`}><NumberField label="Processor threads" value={s.cpuThreads} min={0} max={256} onSave={(cpuThreads) => updateSettings({ cpuThreads })} /></Row>
       </Group>
@@ -117,8 +122,8 @@ function PerformanceTab({ s }: { s: S }) {
         <Row title="Keep free on the graphics card"><NumberField label="Graphics memory reserve" value={s.vramReserveGb} min={0} max={16} step={0.1} unit="GB" onSave={(vramReserveGb) => updateSettings({ vramReserveGb })} /></Row>
         <Row title="Unload an idle model after" hint="0 keeps it until you unload it."><NumberField label="Unload an idle model after" value={s.keepLoadedMinutes} min={0} max={1440} unit="minutes" onSave={(keepLoadedMinutes) => updateSettings({ keepLoadedMinutes })} /></Row>
       </Group>
-      <Group title="Engines">
-        <Row title="Install the engine by itself" hint="When no engine is found, Muse AI downloads the official llama.cpp build from GitHub and checks it. Models are never downloaded without asking."><Toggle label="Install the engine by itself" checked={s.autoSetup} onChange={(autoSetup) => updateSettings({ autoSetup })} /></Row>
+      <Group title="Programs that run models">
+        <Row title="Set up llama.cpp by itself" hint="It is the program that runs your models. When none is found, Muse AI downloads the official llama.cpp build from GitHub and checks it. Models are never downloaded without asking."><Toggle label="Set up llama.cpp by itself" checked={s.autoSetup} onChange={(autoSetup) => updateSettings({ autoSetup })} /></Row>
         <Row title="Ollama"><TextField label="Ollama address" value={s.ollamaUrl} onSave={(ollamaUrl) => updateSettings({ ollamaUrl })} /></Row>
         <Row title="LM Studio"><TextField label="LM Studio address" value={s.lmstudioUrl} onSave={(lmstudioUrl) => updateSettings({ lmstudioUrl })} /></Row>
         <Row title="llama-server program" hint={s.llamaServerPath ?? "Uses the one Muse AI installed, or one on your PATH."}>{s.llamaServerPath && <Button variant="ghost" onClick={() => updateSettings({ llamaServerPath: null })}>Use default</Button>}<Button onClick={async () => { const p = await attempt(api.pickLlamaServer()); if (p) void updateSettings({ llamaServerPath: p }); }}>Choose file</Button></Row>
@@ -130,18 +135,40 @@ function PerformanceTab({ s }: { s: S }) {
 }
 function Privacy({ s, info }: { s: S; info: AppInfo | null }) {
   const [wipe, setWipe] = useState(false);
+  const [old, setOld] = useState(0);
+  const [exit, setExit] = useState(false);
+  const [seen, setSeen] = useState<Contact[]>([]);
+  const look = () => void api.contacts().then(setSeen, () => {});
+  useEffect(() => { look(); const t = setInterval(look, 4000); return () => clearInterval(t); }, []);
   const out = async (f: "json" | "markdown") => { const p = await attempt(api.exportConversations(null, f)); if (p) toast(`Saved to ${p}`, "good"); };
   return (
     <>
-      <Group title="Privacy">
+      <p className="max-w-xl text-lg text-muted">Models here run on this computer. Their makers never see what you write, whoever they are: a model file cannot send anything by itself.</p>
+      <Group title="On the internet">
         <Row title="Local-only mode" hint="Blocks every internet request from Muse AI: catalogue, downloads and update checks. Extensions that can go online are off too. Installed models keep working."><Toggle label="Local-only mode" checked={s.localOnly} onChange={(localOnly) => updateSettings({ localOnly })} /></Row>
         <Row title="Telemetry" hint="Muse AI contains no telemetry, analytics or crash reporting, so there is nothing to switch off."><span className="text-sm text-muted">None</span></Row>
+        <Row title="Send traffic through a proxy" hint="For example Tor or a private proxy. Everything Muse AI downloads or looks up goes through it. If it is not running, requests fail instead of going around it. Extensions and Ollama use their own connection."><TextField label="Proxy" placeholder="socks5h://127.0.0.1:9050" value={s.proxy} onSave={(proxy) => updateSettings({ proxy })} /></Row>
+      </Group>
+      <Group title="On your screen">
+        <Row title="Hide from screenshots and screen sharing" hint="Others see an empty window in calls, recordings and screenshots. Windows 10 version 2004 or newer."><Toggle label="Hide from screenshots and screen sharing" checked={s.hideFromCapture} onChange={(hideFromCapture) => updateSettings({ hideFromCapture })} /></Row>
+        <Row title="Blur when you switch to another window"><Toggle label="Blur when you switch to another window" checked={s.blurUnfocused} onChange={(blurUnfocused) => updateSettings({ blurUnfocused })} /></Row>
+      </Group>
+      <Group title="On this computer">
+        <Row title="Delete old conversations" hint="Counted from the last message. Deleted ones cannot be brought back."><Select label="Delete old conversations" className="min-w-44" value={String(s.deleteAfterDays)} options={[["0", "Never"], ["1", "After a day"], ["7", "After a week"], ["30", "After 30 days"], ["90", "After 90 days"]].map(([value, label]) => ({ value: value!, label: label! }))} onChange={(v) => (+v ? setOld(+v) : void updateSettings({ deleteAfterDays: 0 }))} /></Row>
+        <Row title="Forget everything on exit" hint="All conversations and everything made in Create are deleted each time Muse AI closes."><Toggle label="Forget everything on exit" checked={s.clearOnExit} onChange={(on) => (on ? setExit(true) : void updateSettings({ clearOnExit: false }))} /></Row>
+        <Row title="Clean picture files" hint="Leaves your description and the settings out of the pictures and videos you make."><Toggle label="Clean picture files" checked={s.stripMetadata} onChange={(stripMetadata) => updateSettings({ stripMetadata })} /></Row>
         <Row title="Keep conversations" hint="When off, conversations you start from then on are deleted when Muse AI closes. Earlier ones stay."><Toggle label="Keep conversations" checked={s.saveHistory} onChange={(saveHistory) => updateSettings({ saveHistory })} /></Row>
         <Row title="Export conversations"><Button onClick={() => out("markdown")}>Markdown</Button><Button onClick={() => out("json")}>JSON</Button></Row>
         <Row title="Delete all conversations"><Button variant="danger" onClick={() => setWipe(true)}>Delete all</Button></Row>
         <Row title="Where your data is" hint={<>Conversations, settings and results: {info?.dataFolder}<br />Models: {s.modelsDir}</>}><Button onClick={() => attempt(api.openFolder("data"))}><FolderOpen size={14} />Open</Button></Row>
       </Group>
-      <Group title="What Muse AI connects to">{info?.hosts.map(([h, why]) => <div key={h} className="flex justify-between gap-6 py-3 text-sm"><span className="selectable font-medium">{h}</span><span className="text-right text-muted">{why}</span></div>)}</Group>
+      <Group title="Contacted since you opened Muse AI">
+        {seen.length ? seen.slice(0, 30).map((c, i) => <div key={i} className="flex justify-between gap-6 py-3 text-sm"><span><span className="selectable font-medium">{c.host}</span><span className="block text-muted">{c.why}</span></span><span className="tnum shrink-0 text-right text-muted">{time(c.at)}<span className="block text-faint">{c.times} {c.times === 1 ? "request" : "requests"}</span></span></div>) : <p className="py-4 text-muted">Nothing. Muse AI has not used the internet.</p>}
+        {seen.length > 0 && <div className="py-3"><Button onClick={async () => { await attempt(api.forgetContacts()); look(); }}>Clear this list</Button></div>}
+      </Group>
+      <Confirm open={!!old} title="Delete old conversations by itself?" action="Turn on" danger onClose={() => setOld(0)} onConfirm={() => { void updateSettings({ deleteAfterDays: old }); setOld(0); }}>Conversations without a new message for {old === 1 ? "a day" : `${old} days`} are deleted for good, starting now. Export any you want to keep first.</Confirm>
+      <Confirm open={exit} title="Forget everything on exit?" action="Turn on" danger onClose={() => setExit(false)} onConfirm={() => { void updateSettings({ clearOnExit: true }); setExit(false); }}>When you close Muse AI, all conversations, pictures and videos in it are deleted for good, including the ones you have now. Models and settings stay.</Confirm>
+      <Group title="What Muse AI may connect to">{info?.hosts.map(([h, why]) => <div key={h} className="flex justify-between gap-6 py-3 text-sm"><span className="selectable font-medium">{h}</span><span className="text-right text-muted">{why}</span></div>)}</Group>
       <Confirm open={wipe} title="Delete all conversations?" action="Delete all conversations" danger onClose={() => setWipe(false)} onConfirm={async () => { const n = await attempt(api.deleteAllConversations()); setWipe(false); if (n != null) { useStore.setState({ conversationId: null, lastReply: null }); toast(`Deleted ${n} ${n === 1 ? "conversation" : "conversations"}`, "good"); } }}>Every conversation is deleted from this computer. This cannot be undone. Export them first if you may need them.</Confirm>
     </>
   );

@@ -111,14 +111,14 @@ export function ModelDetail() {
             </div>
             {e.gated && <Notice tone="warn">The publisher asks you to accept their terms on Hugging Face first. Download the GGUF file from the model page, then import it under Installed.</Notice>}
             {e.cloud && <Notice tone="warn">This model runs on Ollama's servers, not on your computer. It has usage limits and your messages leave this device. Muse AI does not offer it for local use.</Notice>}
-            {!runnable && !e.cloud && <Notice>Muse AI has no engine for this kind of model ({e.task?.replaceAll("-", " ") ?? e.format}). It is listed for reference.</Notice>}
+            {!runnable && !e.cloud && <Notice>Muse AI cannot run this kind of model ({e.task?.replaceAll("-", " ") ?? e.format}). It is listed for reference.</Notice>}
             {e.customCode && <Notice tone="warn">This repository contains custom Python code that other tools may ask you to trust. Muse AI never downloads or runs it; only GGUF model files are used.</Notice>}
 
             {runnable && v?.compat && (
               <section aria-label="Compatibility">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                   <h3 className="text-lg font-semibold tracking-tight">How {v.label} fits this computer</h3>
-                  <Select label="Context" value={String(ctx)} onChange={(x) => setCtx(+x)} options={[...new Set([...CONTEXTS, ctx])].sort((a, b) => a - b).filter((c) => c <= Math.max(maxCtx, ctx)).map((c) => ({ value: String(c), label: `${tokens(c)} context` }))} />
+                  {!e.runtimes.includes("sdcpp") && <Select label="Context" value={String(ctx)} onChange={(x) => setCtx(+x)} options={[...new Set([...CONTEXTS, ctx])].sort((a, b) => a - b).filter((c) => c <= Math.max(maxCtx, ctx)).map((c) => ({ value: String(c), label: `${tokens(c)} context` }))} />}
                 </div>
                 <div className=""><CompatPanel compat={v.compat} /></div>
               </section>
@@ -147,6 +147,7 @@ export function ModelDetail() {
                 {d.projector && <p className="mt-2 text-sm text-faint">Includes a {bytes(d.projector.size)} file that lets the model see images.</p>}
               </section>
             )}
+            {d.parts && d.parts.length > 0 && <p className="-mt-6 text-sm text-faint">Also downloads what it needs: {d.parts.map((p) => `${p.role.toLowerCase()} (${bytes(p.size)}, ${p.repo})`).join(" and ")}. Shared with other models that use the same files.</p>}
             {d.variants.length === 0 && !e.cloud && <Notice>This repository has no GGUF files that Muse AI can download.</Notice>}
 
             <section>
@@ -157,7 +158,7 @@ export function ModelDetail() {
                 ["Context window", e.contextLength ? `${e.contextLength.toLocaleString("en")} tokens` : "Unknown"],
                 ["Layers", d.header?.blockCount ? String(d.header.blockCount) : "Unknown"],
                 ["Based on", e.baseModel ?? "Unknown"],
-                ["Runs with", e.runtimes.map((r) => RUNTIME[r]).join(", ") || "No engine"],
+                ["Runs with", e.runtimes.map((r) => RUNTIME[r]).join(", ") || "Nothing here yet"],
                 [e.source === "ollama" ? "Downloads" : "Downloads (30 days)", count(e.downloads)],
                 ["Updated", ago(e.updatedAt)],
               ]} />

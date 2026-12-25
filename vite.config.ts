@@ -7,5 +7,5 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**", "**/crates/**", "**/target/**"] } },
   build: { target: "es2022", chunkSizeWarningLimit: 1200 },
-  test: { environment: "jsdom", include: ["tests/ui/**/*.test.tsx"], setupFiles: ["tests/ui/setup.ts"], css: false },
+  test: { environment: "jsdom", include: ["tests/ui/**/*.test.{ts,tsx}"], setupFiles: ["tests/ui/setup.ts"], css: false },
 });

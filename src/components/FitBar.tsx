@@ -2,14 +2,9 @@ import { bytes } from "../lib/format";
 import type { Compat } from "../lib/types";
 import { cx } from "./ui";
 
-/**
- * This computer's memory drawn to scale: graphics memory first, then system memory, with
- * the model laid over it. The one picture that explains every compatibility rating.
- */
 export function FitBar({ compat: c, detailed, tall }: { compat: Compat; detailed?: boolean; tall?: boolean }) {
   const machine = c.vramUsable + c.ramUsable;
   if (!c.total || !machine) return <div className={cx("ticks bg-cell", tall ? "h-14" : detailed ? "h-10" : "h-3")} />;
-  // Processor-only models skip graphics memory, so they start in the system part.
   const start = c.mode === "cpu" ? c.vramUsable : 0;
   const over = start + c.total > machine;
   const scale = Math.max(machine, start + c.total);
@@ -30,7 +25,6 @@ export function FitBar({ compat: c, detailed, tall }: { compat: Compat; detailed
             <div key={p.name} className={p.cls} style={{ width: `${(p.n / c.total) * 100}%` }} />
           ))}
         </div>
-        {/* The seam between graphics and system memory stays visible through the model. */}
         {c.vramUsable > 0 && c.total > c.vramUsable && c.mode !== "cpu" && <div className="absolute inset-y-0 w-[6px] bg-bg" style={{ left: pct(c.vramUsable) }} />}
         {over && <div className="absolute inset-y-0 right-0 bg-bad" style={{ left: pct(machine) }} />}
       </div>

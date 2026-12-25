@@ -5,16 +5,14 @@ import { feel, PACE } from "./feelings";
 import { FRAME, language, lips, sentences, split, spoken } from "./speech";
 import { toast, useStore } from "./store";
 
-/** What the companion is saying: which message, and how he feels about the current sentence. */
 export const useSpeech = create<{ id: string | null; feeling: Feeling | null }>(() => ({ id: null, feeling: null }));
 
 interface Line { text: string; feeling: Feeling }
 interface Sound { from: number; to: number; mouth: Mouth[] }
 const RATE = 44100;
-/** Sentences prepared ahead of the one being heard. */
 const AHEAD = 2;
 
-let ctx: AudioContext | null = null, gain: GainNode | null = null;
+let ctx: AudioContext | null = null, gain: GainNode | null = null, input: AudioNode | null = null;
 let run = 0, raw = "", at = 0, ended = false, making = false, free = 0, lang = "en";
 let lines: Line[] = [], sounds: Sound[] = [], nodes: AudioBufferSourceNode[] = [], timers: number[] = [];
 
@@ -22,30 +20,31 @@ function audio() {
   if (!ctx) {
     ctx = new AudioContext();
     gain = ctx.createGain();
-    gain.connect(ctx.destination);
+    const even = new DynamicsCompressorNode(ctx, { threshold: -16, knee: 8, ratio: 5, attack: 0.004, release: 0.16 });
+    const lift = new GainNode(ctx, { gain: 1.7 });
+    const cap = new DynamicsCompressorNode(ctx, { threshold: -2, knee: 0, ratio: 20, attack: 0.001, release: 0.06 });
+    even.connect(lift).connect(cap).connect(gain).connect(ctx.destination);
+    input = even;
   }
   void ctx.resume();
   gain!.gain.value = useStore.getState().settings.voiceVolume;
   return ctx;
 }
-/** The clock as heard, which runs a little behind what has been handed to the speakers. */
 const heard = () => (ctx ? ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) : 0);
 
 export function stopSpeaking() {
   run++;
-  for (const n of nodes) { n.onended = null; try { n.stop(); } catch { /* had already ended */ } }
+  for (const n of nodes) { n.onended = null; try { n.stop(); } catch { } }
   timers.forEach(clearTimeout);
   [lines, sounds, nodes, timers] = [[], [], [], []];
   [raw, at, ended, making, free] = ["", 0, false, false, 0];
   if (useSpeech.getState().id) useSpeech.setState({ id: null, feeling: null });
 }
-/** Begin a message. Its text follows through `hear`. */
 export function beginSpeaking(id: string) {
   stopSpeaking();
   audio();
   useSpeech.setState({ id });
 }
-/** The text of the message so far. Whole sentences are spoken as soon as they are there; code is skipped. */
 export function hear(id: string, text: string, end: boolean) {
   if (useSpeech.getState().id !== id || ended) return;
   raw = text;
@@ -74,7 +73,6 @@ async function make() {
     const l = lines.shift()!, s = useStore.getState().settings;
     const lg = language(l.text);
     if (!lg) { toast("The voice cannot read this language.", "bad"); stopSpeaking(); return; }
-    // Short pieces such as "OK." say little about the language, so they keep the one before.
     lang = l.text.length > 24 || !/^\p{Script=Latin}/u.test(l.text) ? lg : /^(en|es|fr|de|it|pt|nl|pl|tr)$/.test(lang) ? lang : lg;
     try {
       const pcm = new Int16Array(await api.speak(l.text, s.voice, lang, s.voiceSpeed * (PACE[l.feeling] ?? 1)));
@@ -91,13 +89,19 @@ async function make() {
   making = false;
   finish();
 }
+export function level(f: Float32Array): number {
+  let sum = 0, n = 0;
+  for (const x of f) if (Math.abs(x) > 0.01) { sum += x * x; n++; }
+  return n ? Math.max(0.5, Math.min(6, 0.16 / Math.sqrt(sum / n))) : 1;
+}
 function play(pcm: Int16Array, feeling: Feeling, mine: number) {
   const c = audio(), f = new Float32Array(pcm.length);
   for (let i = 0; i < f.length; i++) f[i] = pcm[i]! / 32768;
-  const mouth = lips(f, RATE), b = c.createBuffer(1, Math.max(1, f.length), RATE), n = c.createBufferSource();
+  const mouth = lips(f, RATE), loud = level(f), b = c.createBuffer(1, Math.max(1, f.length), RATE), n = c.createBufferSource();
+  for (let i = 0; i < f.length; i++) f[i] = f[i]! * loud;
   b.copyToChannel(f, 0);
   n.buffer = b;
-  n.connect(gain!);
+  n.connect(input!);
   const from = Math.max(c.currentTime + 0.04, free);
   n.start(from);
   free = from + b.duration + 0.14;
@@ -112,7 +116,6 @@ function finish() {
 export function setVolume(v: number) { if (gain) gain.gain.value = v; }
 
 const SHUT: Mouth = { open: 0, wide: 0, round: 0, teeth: 0 };
-/** The mouth at this moment; null when nothing is being said. */
 export function mouthNow(): Mouth | null {
   if (!sounds.length) return null;
   const t = heard();

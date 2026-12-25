@@ -1,6 +1,5 @@
 import type { Mouth } from "./face";
 
-/** What is worth saying out loud: no code, tables, links or symbols. */
 export function spoken(md: string): string {
   return md
     .replace(/```[\s\S]*?(```|$)/g, " ")
@@ -18,7 +17,6 @@ export function spoken(md: string): string {
 }
 
 const SHORT = /(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|e\.g|i\.e|No|approx)|\b[A-Z])\.$/;
-/** Cuts finished sentences off the front of the raw text. `rest` waits for more, unless `end` says none will come. */
 export function sentences(text: string, end: boolean): { done: string[]; rest: string } {
   const done: string[] = [];
   let from = 0;
@@ -26,7 +24,6 @@ export function sentences(text: string, end: boolean): { done: string[]; rest: s
   for (let m = re.exec(text); m; m = re.exec(text)) {
     const s = text.slice(from, m.index + m[0].length).trim();
     if (m[0][0] === "." && SHORT.test(s)) continue;
-    // Very short pieces sound chopped alone, so they join the next one.
     if (s.length < 12 && m[0][0] !== "\n") continue;
     if (/[\p{L}\p{N}]/u.test(s)) done.push(s);
     from = m.index + m[0].length;
@@ -36,7 +33,6 @@ export function sentences(text: string, end: boolean): { done: string[]; rest: s
   if (/[\p{L}\p{N}]/u.test(rest)) done.push(rest.trim());
   return { done, rest: "" };
 }
-/** The voice reads up to about 280 characters well; longer sentences break at a comma or a space. */
 export function split(s: string): string[] {
   const out: string[] = [];
   while (s.length > 280) {
@@ -60,7 +56,6 @@ const COMMON: Record<string, RegExp> = {
   pl: /\b(nie|jest|się|to|na|że|do|jak|tak|dla|czy|w|z)\b/gi,
   tr: /\b(bir|ve|bu|için|çok|ne|ile|da|de|merhaba|değil)\b/gi,
 };
-/** The language to read in, from the script and the most common words. Null when the voice cannot read it. */
 export function language(text: string): string | null {
   const has = (re: RegExp) => (text.match(re)?.length ?? 0) > Math.max(1, text.replace(/\s/g, "").length * 0.2);
   if (has(/[\u3040-\u30ff]/g)) return "ja";
@@ -77,13 +72,8 @@ export function language(text: string): string | null {
 }
 
 export const FRAME = 1 / 60;
-/**
- * Mouth shapes from the sound itself, one per 1/60 s. Loudness opens the mouth; the balance of low,
- * middle and high frequencies tells "oo" from "ee" and shows teeth for "s".
- */
 export function lips(pcm: Float32Array, rate: number): Mouth[] {
   const hop = Math.round(rate * FRAME), n = Math.round(rate * 0.024), out: Mouth[] = [];
-  // Energy around these frequencies, by the Goertzel method: cheap, and enough for a cartoon mouth.
   const F = [300, 500, 750, 1000, 1400, 2000, 2600, 3300, 5500, 7500];
   let peak = 1e-4;
   const raw: { e: number; b: number[] }[] = [];
@@ -112,7 +102,6 @@ export function lips(pcm: Float32Array, rate: number): Mouth[] {
       round: voiced * Math.min(1, Math.max(0, low - 0.42) * 2.4) * (1 - Math.min(1, front * 3)),
       teeth: voiced * Math.min(1, s + front * 1.8),
     };
-    // Lips open faster than they close.
     const f = (k: keyof Mouth) => last[k] + (want[k] - last[k]) * (want[k] > last[k] ? 0.62 : 0.4);
     last = { open: f("open"), wide: f("wide"), round: f("round"), teeth: f("teeth") };
     out.push(last);

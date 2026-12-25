@@ -4,7 +4,6 @@ import { color, css, fit, loop, still } from "../lib/paint";
 import { Num, cx } from "./ui";
 
 export interface Point { at: string; v: number | null }
-/** Points arrive once a second. Showing them a moment late lets the bars glide instead of jump. */
 const LAG = 1100;
 
 export function LiveChart({ title, points, max, format, unavailable, note, wide, model, span = 60 }: { wide?: boolean; model?: boolean; title: string; points: Point[]; max?: number; format: (v: number) => string; unavailable: string; note?: string; span?: number }) {
@@ -36,7 +35,6 @@ export function LiveChart({ title, points, max, format, unavailable, note, wide,
       const Y = (v: number) => h - 1 - (Math.min(v, s.top) / s.top) * (h - 4);
       g.clearRect(0, 0, w, h);
       const [cell, paint] = [color("cell"), color(model ? "accent" : "used")];
-      // One short bar for every second there is room for, so an empty chart still shows its scale.
       g.fillStyle = css(cell);
       const end = ps[ps.length - 1]?.t ?? now;
       for (let i = 0; i <= s.span + 2; i++) g.fillRect(X(end - i * 1000), h - 4, wide, 4);
@@ -46,7 +44,6 @@ export function LiveChart({ title, points, max, format, unavailable, note, wide,
       ps.forEach((p, i) => {
         const x = X(p.t);
         if (p.v == null || x > w || x < -wide) return;
-        // A new bar stands up as it arrives.
         const up = calm ? 1 : Math.min(1, Math.max(0, (now - p.t) / 260 + 0.2));
         const y = Y(p.v), tall = Math.max(4, h - y) * (1 - (1 - up) ** 3);
         g.fillStyle = best < 0 || best === i ? solid : dim;

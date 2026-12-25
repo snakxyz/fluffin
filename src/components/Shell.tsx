@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Copy, CornerDownLeft, Download, MessageSquare, Minus, Plus, ScanLine, Search, Square, X } from "lucide-react";
+import { Copy, CornerDownLeft, Download, MessageSquare, Minus, Phone, Plus, ScanLine, Search, Square, Target, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
@@ -11,15 +11,15 @@ import { IconButton, LevelBadge, Roll, cx } from "./ui";
 
 export const NAV: { id: Page; label: string }[] = [
   { id: "home", label: "Home" },
-  { id: "explore", label: "Muse models" },
-  { id: "models", label: "Installed" },
+  { id: "explore", label: "Models" },
+  { id: "create", label: "Create" },
   { id: "chat", label: "Chat" },
+  { id: "models", label: "Installed" },
   { id: "performance", label: "Performance" },
   { id: "benchmarks", label: "Benchmarks" },
   { id: "settings", label: "Settings" },
 ];
 
-/** The page names. A white block slides under them, and a second copy in the opposite colour shows only inside it. */
 function Nav() {
   const page = useStore((s) => s.page);
   const list = useRef<HTMLUListElement>(null);
@@ -48,15 +48,14 @@ function Nav() {
   );
 }
 
-/** What the engine is doing, in words. The mark in the corner moves with it. */
 function useEngine() {
   const runtimes = useStore((s) => s.runtimes);
   const states = useStore((s) => s.modelStates);
   const busy = Object.values(states).find((s) => s.state === "generating" || s.state === "loading");
   const setup = useSetup();
-  if (setup.state === "running") return { busy: true, text: setup.pct ? `Installing the engine, ${Math.round(setup.pct)}%` : "Installing the engine", key: "setup" };
+  if (setup.state === "running") return { busy: true, text: setup.pct ? `Setting up, ${Math.round(setup.pct)}%` : "Setting up", key: "setup" };
   const ready = runtimes?.some((r) => r.running || (r.id === "llamacpp" && r.installed));
-  const text = busy ? (busy.state === "loading" ? "Loading a model" : "Writing a reply") : runtimes == null ? "Checking engines" : ready ? "Engine ready" : setup.state === "error" ? "Engine setup failed" : "No engine";
+  const text = busy ? (busy.state === "loading" ? "Loading a model" : "Writing a reply") : runtimes == null || ready ? "" : setup.state === "error" ? "Setup did not finish" : "Setup needed";
   return { busy: !!busy, text, key: text };
 }
 
@@ -87,12 +86,12 @@ export function TopBar({ bare }: { bare?: boolean }) {
   const pct = total ? Math.round((done / total) * 100) : 0;
   return (
     <header data-tauri-drag-region className="relative z-10 flex h-14 shrink-0 items-center">
-      <button type="button" aria-label={bare ? "Muse AI" : engine.text} data-tip={bare ? undefined : engine.text} onClick={() => !bare && go("models")} className="flex h-14 w-16 shrink-0 items-center justify-center"><Mark size={20} busy={engine.busy} /></button>
+      <button type="button" aria-label={bare ? "Muse AI" : "Home"} data-tip={bare ? undefined : "Home"} onClick={() => !bare && go("home")} className="flex h-14 w-16 shrink-0 items-center justify-center"><Mark size={20} busy={engine.busy} /></button>
       {!bare && (
         <>
           <Nav />
           <div data-tauri-drag-region className="h-full flex-1" />
-          <span className="rise tnum mr-2 hidden text-sm whitespace-nowrap text-faint lg:block" key={engine.key}>{engine.text}</span>
+          {engine.text && <button type="button" onClick={() => go("models")} className="rise tnum mr-2 hidden text-sm whitespace-nowrap text-faint transition-colors hover:text-text lg:block" key={engine.key}>{engine.text}</button>}
           <IconButton label="Search (Ctrl K)" onClick={() => useStore.setState({ palette: true })}><Search size={16} /></IconButton>
           <IconButton label={active.length ? `Downloads, ${pct}% done` : "Downloads"} active={downloadsOpen} className="mr-1 w-auto min-w-9 px-2.5" onClick={() => useStore.setState({ downloadsOpen: !downloadsOpen })}>
             <Download size={16} />
@@ -132,6 +131,8 @@ export function Palette() {
     const act: Item[] = [
       ...NAV.map((n) => ({ id: n.id, group: "Go to", label: n.label, run: () => go(n.id) })),
       { id: "new", group: "Actions", label: "New conversation", icon: <Plus size={15} className="mx-1 text-faint" />, run: () => void startChat(null) },
+      { id: "best", group: "Actions", label: "Find my best model", icon: <Target size={15} className="mx-1 text-faint" />, run: () => useStore.setState({ finder: "" }) },
+      { id: "call", group: "Actions", label: "Call the companion", icon: <Phone size={15} className="mx-1 text-faint" />, run: () => useStore.setState({ calling: true }) },
       { id: "scan", group: "Actions", label: "Rescan hardware", icon: <ScanLine size={15} className="mx-1 text-faint" />, run: () => { go("home"); void scan(); } },
     ].filter((i) => i.label.toLowerCase().includes(low));
     return [

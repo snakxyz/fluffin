@@ -1,6 +1,3 @@
-//! Tests against real engines and real registries. Ignored by default because they need
-//! programs or a network. Run with, for example:
-//!   MUSE_LLAMA_SERVER=/path/llama-server MUSE_GGUF=/path/model.gguf cargo test --test live -- --ignored llamacpp
 use muse_core::{app::*, catalog::*, chat::*, downloads::State, events::*, settings::*};
 use std::path::Path;
 use std::sync::Arc;
@@ -75,7 +72,6 @@ async fn finish(m: &Muse, id: &str) {
     }
 }
 
-/// Set OLLAMA_MODELS to an empty folder first, so nothing on this computer is touched.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs internet, and ollama on PATH that is not running"]
 async fn ollama_download_and_chat() {
@@ -84,7 +80,6 @@ async fn ollama_download_and_chat() {
     m.ollama.start().await.unwrap();
     m.scan(Duration::ZERO).await.unwrap();
     m.catalog.refresh(0).await.unwrap();
-    // The Muse models are too large for a test, so a tiny one is added the way a user could: outside the app.
     assert!(m.plan_download("ollama:smollm2", "135m", None).await.is_err(), "the app itself only offers Muse models");
     assert!(m.plan_download("ollama:muse-glimmer-1.5", "30b", None).await.unwrap().size.unwrap() > 10 << 30);
     assert!(std::process::Command::new("ollama").args(["pull", "smollm2:135m"]).status().unwrap().success());
@@ -109,7 +104,6 @@ async fn registries_real_catalogue() {
     let d = tempfile::tempdir().unwrap();
     let dir = std::env::var("MUSE_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| d.path().into());
     let m = open(&dir);
-    // A folder with a saved report shows the ratings another computer would get.
     if m.hardware().is_none() {
         m.scan(Duration::ZERO).await.unwrap();
     }
@@ -137,7 +131,6 @@ async fn registries_real_catalogue() {
         }
         assert!(!x.variants.is_empty() && x.variants.iter().any(|v| v.size_exact));
     }
-    // MUSE_DUMP=/file.json saves real answers for looking at the interface in a browser.
     if let Some(f) = std::env::var_os("MUSE_DUMP") {
         let mut details = serde_json::Map::new();
         for r in m.recommendations() {
@@ -150,12 +143,10 @@ async fn registries_real_catalogue() {
     }
 }
 
-/// The whole promise in one test: find, confirm, download, verify, load, chat, restart.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs internet and MUSE_LLAMA_SERVER"]
 async fn journey_download_and_chat() {
     let d = tempfile::tempdir().unwrap();
-    // MUSE_DIR keeps the 12 GB download for the next test.
     let dir = std::env::var("MUSE_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| d.path().into());
     let (key, var) = ("hf:unsloth/Muse-Glimmer-1.5-30B-GGUF", "Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf");
     let conv = {
@@ -166,7 +157,6 @@ async fn journey_download_and_chat() {
             let p = m.plan_download(key, var, None).await.unwrap();
             println!("{p:?}");
             let j = m.start_download(key, var, p.size.unwrap()).await.unwrap();
-            // Interrupt it part way, then continue from the same byte.
             while m.downloads.list()[0].downloaded < 4 << 20 {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
@@ -181,7 +171,6 @@ async fn journey_download_and_chat() {
         let r = m.local_models().await.models.into_iter().find(|x| x.runtime == "llamacpp").unwrap().reference;
         assert!(!m.has_update(&r).await.unwrap());
         let a = ask(&m, &r, "What is the capital of France? Answer in one word.", 60).await;
-        // The model thinks first, and a computer without a large graphics card may not get further.
         assert!(a.content.contains("Paris") || a.reasoning.as_ref().is_some_and(|r| r.contains("Paris")), "{a:?}");
         m.shutdown();
         a.conversation_id
@@ -191,7 +180,6 @@ async fn journey_download_and_chat() {
     assert!(kept.content.contains("Paris") || kept.reasoning.is_some_and(|r| r.contains("Paris")), "history survives a restart");
 }
 
-/// Pictures taken from a video, in order, reach a model that can see.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs MUSE_VISION (a GGUF next to its mmproj) and MUSE_FRAMES (a folder of base64 JPEG files)"]
 async fn llamacpp_sees_a_video() {
@@ -216,7 +204,6 @@ async fn llamacpp_sees_a_video() {
     m.shutdown();
 }
 
-/// The real Muse model with its picture file: a new engine reads both, an old one still chats.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a real Muse model (MUSE_REAL), MUSE_ENGINE and MUSE_PNG"]
 async fn a_real_muse_model_answers() {
@@ -249,7 +236,6 @@ async fn a_real_muse_model_answers() {
     m.shutdown();
 }
 
-/// What a new user gets: nothing installed, one click, a working engine.
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs internet"]
@@ -262,14 +248,12 @@ async fn setup_installs_a_working_engine() {
     assert!(bin.starts_with(d.path()), "{bin:?}");
     println!("installed {bin:?}");
     assert!(m.llama.managed_build().unwrap().0 >= muse_core::runtime::install::MIN_BUILD);
-    // An engine from an earlier version of the app is replaced, and only then removed.
     let dir = d.path().join("data").join("runtimes").join("llama.cpp");
     let now = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
     std::fs::rename(&now, dir.join("b13368-cpu")).unwrap();
     assert!(m.llama.outdated());
     m.setup_engine().await.unwrap();
     assert!(!m.llama.outdated() && !dir.join("b13368-cpu").exists());
-    // The runtime installer is fetched and its signature checked even where the runtime is present.
     let vc = muse_core::runtime::install::vc::fetch(&m.net, d.path()).await.unwrap();
     println!("runtime installer {} bytes, missing here: {}", std::fs::metadata(vc).unwrap().len(), muse_core::runtime::install::vc::missing());
     if let Ok(p) = std::env::var("MUSE_GGUF") {
@@ -281,8 +265,6 @@ async fn setup_installs_a_working_engine() {
     m.shutdown();
 }
 
-/// The companion's voice: on Windows it is installed the way a user gets it. Elsewhere MUSE_VOICE
-/// names a folder that already has the files. MUSE_WAV keeps what it said.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs internet, or MUSE_VOICE"]
 async fn voice_speaks() {
@@ -312,4 +294,64 @@ async fn voice_speaks() {
         w.extend(all);
         std::fs::write(p, w).unwrap();
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a recording with speech (MUSE_SPEECH), and whisper-server on PATH outside Windows"]
+async fn hearing_understands_speech() {
+    let d = tempfile::tempdir().unwrap();
+    let m = open(d.path());
+    let wav = std::fs::read(std::env::var("MUSE_SPEECH").unwrap()).unwrap();
+    assert!(m.hearing.hear(wav.clone()).await.is_err(), "nothing is downloaded without asking");
+    m.scan(Duration::ZERO).await.unwrap();
+    m.setup_hearing().await.unwrap();
+    assert!(m.hearing.status().ready);
+    m.hearing.start().await.unwrap();
+    for _ in 0..2 {
+        let t = Instant::now();
+        let h = m.hearing.hear(wav.clone()).await.unwrap();
+        println!("{h:?} in {:?}", t.elapsed());
+        let want = std::env::var("MUSE_HEARD").unwrap_or("happy you are here".into());
+        assert!(h.text.to_lowercase().contains(&want), "{h:?}");
+    }
+    m.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs internet"]
+async fn skills_come_from_github() {
+    let d = tempfile::tempdir().unwrap();
+    let m = open(d.path());
+    for a in ["https://github.com/JuliusBrussee/caveman", "kuba-guzik/caveman-micro", "Marktechpost/Token-Saver", "GLips/Figma-Context-MCP", "rtk-ai/rtk", "anthropics/skills"] {
+        match m.skills.look(a).await {
+            Ok(f) => println!("{a}: {} {:?} programs {:?}", f.license, f.skills.iter().map(|s| (&s.name, s.tokens)).collect::<Vec<_>>(), f.programs),
+            Err(e) => println!("{a}: {e}"),
+        }
+    }
+    let f = m.skills.look("https://github.com/JuliusBrussee/caveman").await.unwrap();
+    m.skills.add(&f.skills[0].id).unwrap();
+    assert!(m.skills.prompt().contains(&f.skills[0].name));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs sd-cli on PATH outside Windows and MUSE_IMAGE_MODEL"]
+async fn makes_a_picture() {
+    let d = tempfile::tempdir().unwrap();
+    let m = open(d.path());
+    m.scan(Duration::ZERO).await.unwrap();
+    m.setup_program(&muse_core::runtime::install::PICTURES).await.unwrap();
+    let p = std::env::var("MUSE_IMAGE_MODEL").unwrap();
+    let i = muse_core::installed::Installed { id: "sd".into(), name: "Stable Diffusion 1.5".into(), files: vec![p.clone()], path: p, recipe: Some("sd15".into()), ..Default::default() };
+    muse_core::installed::Store(m.db.clone()).add(&i).unwrap();
+    let t = Instant::now();
+    let c = m.make(muse_core::media::MakeRequest { model: "sd".into(), prompt: "a red apple on a table, photo".into(), width: Some(256), height: Some(256), steps: Some(4), seed: Some(7), ..Default::default() }).await.unwrap();
+    println!("{c:?} in {:?}", t.elapsed());
+    let b = std::fs::read(m.media.file(&c.id).unwrap()).unwrap();
+    assert!(b.starts_with(b"\x89PNG") && !b.windows(9).any(|w| w == b"red apple"), "no prompt is left in the file");
+    if let Ok(o) = std::env::var("MUSE_PNG_OUT") {
+        std::fs::write(o, b).unwrap();
+    }
+    m.media.delete(&c.id).unwrap();
+    assert!(m.media.list().unwrap().is_empty());
+    m.shutdown();
 }

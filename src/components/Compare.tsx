@@ -57,7 +57,7 @@ export function Compare() {
     ["Abilities", (d) => d.entry.capabilities.join(", ") || "None listed"],
     ["Access", (d) => access(d.entry)],
     ["Licence", (d) => <>{d.entry.license ?? "Unknown"}<span className="block text-faint">{LICENSE[d.entry.licenseClass].label}</span></>],
-    ["Runs with", (d) => d.entry.runtimes.map((r) => RUNTIME[r]).join(", ") || "No engine"],
+    ["Runs with", (d) => d.entry.runtimes.map((r) => RUNTIME[r]).join(", ") || "Nothing here yet"],
     ["Downloads", (d) => count(d.entry.downloads)],
     ["Updated", (d) => ago(d.entry.updatedAt)],
   ];

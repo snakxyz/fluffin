@@ -1,12 +1,9 @@
-//! The core never talks to a window directly. It hands events to a sink, which the
-//! desktop shell forwards to the interface and tests collect in memory.
 use serde::Serialize;
 use serde_json::Value;
 use std::sync::Arc;
 
 pub trait EventSink: Send + Sync + 'static {
     fn emit(&self, event: &str, payload: Value);
-    /// Desktop notification. The default does nothing.
     fn notify(&self, _title: &str, _body: &str) {}
 }
 

@@ -1,19 +1,16 @@
-//! The complete list of things the interface can ask for. Each command is a thin,
-//! typed wrapper: validation and all real work live in muse-core.
 use muse_core::{
-    app::*, bench::BenchResult, catalog::{recommend::Recommendation, *}, chat::*, diag, downloads::Job, error::*, extensions::{Custom, Extension}, hardware::HardwareReport, perf::Sample,
+    app::*, bench::BenchResult, catalog::{recommend::Recommendation, *}, chat::*, diag, downloads::Job, error::*, hearing::{Heard, HearingStatus}, media::{Creation, MakeProgress, MakeRequest, MediaModel}, net::Contact, skills::{Found, Skill}, extensions::{Custom, Extension}, hardware::HardwareReport, perf::Sample,
     runtime::{install, RuntimeStatus}, settings::Settings, voice::VoiceStatus,
 };
 use serde::Serialize;
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
 
 type M<'a> = State<'a, Arc<Muse>>;
 
-/// Defines the commands and the handler from one list, so neither can miss an entry.
 macro_rules! expose {
     ($($name:ident),* $(,)?) => {
         pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
@@ -28,6 +25,8 @@ expose![
     list_extensions, add_extension, read_custom_extension, add_custom_extension, cancel_add_extension, enable_extension, set_extension_folder, remove_extension, answer_tool,
     local_models, load_model, unload_model, remove_model, import_model, check_model_update, list_conversations, create_conversation, update_conversation, delete_conversation, delete_all_conversations,
     export_conversations, get_messages, send_message, regenerate, edit_message, stop_generation, active_chats, watch_performance, run_benchmark, cancel_benchmark, list_benchmarks, delete_benchmark,
+    best_for, catalog_more, search_online, media_models, make_media, cancel_media, media_progress, list_creations, creation_file, creation_preview, save_creation, delete_creation,
+    hearing_status, setup_hearing, start_hearing, stop_hearing, hear, list_skills, look_for_skills, add_skill, enable_skill, remove_skill, contacts, forget_contacts,
     check_update, logs, open_folder, export_diagnostics, open_link, pick_folder, pick_llama_server,
 ];
 
@@ -49,11 +48,14 @@ fn get_settings(m: M<'_>) -> Settings {
     m.settings.read().clone()
 }
 #[tauri::command]
-async fn set_settings(m: M<'_>, settings: Settings) -> Result<Settings> {
-    m.set_settings(settings)
+async fn set_settings(app: AppHandle, m: M<'_>, settings: Settings) -> Result<Settings> {
+    let s = m.set_settings(settings)?;
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_content_protected(s.hide_from_capture);
+    }
+    Ok(s)
 }
 
-// Hardware
 #[tauri::command]
 fn get_hardware(m: M<'_>) -> Option<HardwareReport> {
     m.hardware()
@@ -63,7 +65,6 @@ async fn scan_hardware(m: M<'_>, animate: bool) -> Result<HardwareReport> {
     m.scan(Duration::from_millis(if animate { 420 } else { 0 })).await
 }
 
-// Catalogue
 #[tauri::command]
 async fn catalog_query(m: M<'_>, query: Query, context: Option<u32>) -> Result<QueryResult> {
     Ok(m.search(&query, context))
@@ -89,11 +90,119 @@ async fn recommendations(m: M<'_>) -> Result<Vec<Recommendation>> {
     Ok(m.recommendations())
 }
 #[tauri::command]
+async fn best_for(m: M<'_>, purpose: String) -> Result<Vec<Recommendation>> {
+    Ok(m.best_for(&purpose))
+}
+#[tauri::command]
+async fn catalog_more(m: M<'_>) -> Result<Status> {
+    m.catalog.load_more().await
+}
+#[tauri::command]
+async fn search_online(m: M<'_>, text: String) -> Result<usize> {
+    m.catalog.search_online(&text).await
+}
+#[tauri::command]
+async fn media_models(m: M<'_>) -> Result<Vec<MediaModel>> {
+    m.media_models()
+}
+#[tauri::command]
+async fn make_media(m: M<'_>, request: MakeRequest) -> Result<Creation> {
+    m.make(request).await
+}
+#[tauri::command]
+fn cancel_media(m: M<'_>) {
+    m.cancel_install();
+    m.media.cancel();
+}
+#[tauri::command]
+fn media_progress(m: M<'_>) -> Option<MakeProgress> {
+    m.media.progress()
+}
+#[tauri::command]
+async fn list_creations(m: M<'_>) -> Result<Vec<Creation>> {
+    m.media.list()
+}
+#[tauri::command]
+async fn creation_file(m: M<'_>, id: String) -> Result<tauri::ipc::Response> {
+    Ok(tauri::ipc::Response::new(std::fs::read(m.media.file(&id)?)?))
+}
+#[tauri::command]
+async fn creation_preview(m: M<'_>) -> Result<tauri::ipc::Response> {
+    Ok(tauri::ipc::Response::new(m.media.preview()?))
+}
+#[tauri::command]
+async fn save_creation(app: AppHandle, m: M<'_>, id: String) -> Result<Option<String>> {
+    let from = m.media.file(&id)?;
+    let ext = from.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().set_title("Save a copy").set_file_name(format!("muse-{}.{ext}", &id[..8.min(id.len())])).add_filter(&ext, &[&ext]).save_file(move |f| {
+        let _ = tx.send(f);
+    });
+    let Some(p) = path_of(rx.await.ok().flatten()) else { return Ok(None) };
+    std::fs::copy(from, &p)?;
+    Ok(Some(p.to_string_lossy().into()))
+}
+#[tauri::command]
+async fn delete_creation(m: M<'_>, id: String) -> Result<()> {
+    m.media.delete(&id)
+}
+#[tauri::command]
+fn hearing_status(m: M<'_>) -> HearingStatus {
+    m.hearing.status()
+}
+#[tauri::command]
+async fn setup_hearing(m: M<'_>) -> Result<()> {
+    m.setup_hearing().await
+}
+#[tauri::command]
+async fn start_hearing(m: M<'_>) -> Result<()> {
+    m.hearing.start().await
+}
+#[tauri::command]
+async fn stop_hearing(m: M<'_>) -> Result<()> {
+    m.hearing.stop().await;
+    Ok(())
+}
+#[tauri::command]
+async fn hear(m: M<'_>, request: tauri::ipc::Request<'_>) -> Result<Heard> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(b) => m.hearing.hear(b.clone()).await,
+        _ => Err(Error::Invalid("That recording cannot be used.".into())),
+    }
+}
+#[tauri::command]
+async fn list_skills(m: M<'_>) -> Result<Vec<Skill>> {
+    Ok(m.skills.list())
+}
+#[tauri::command]
+async fn look_for_skills(m: M<'_>, address: String) -> Result<Found> {
+    m.skills.look(&address).await
+}
+#[tauri::command]
+async fn add_skill(m: M<'_>, id: String) -> Result<()> {
+    m.skills.add(&id)
+}
+#[tauri::command]
+async fn enable_skill(m: M<'_>, id: String, on: bool) -> Result<()> {
+    m.skills.set_enabled(&id, on)
+}
+#[tauri::command]
+async fn remove_skill(m: M<'_>, id: String) -> Result<()> {
+    m.skills.remove(&id)
+}
+#[tauri::command]
+fn contacts(m: M<'_>) -> Vec<Contact> {
+    m.net.contacts()
+}
+#[tauri::command]
+fn forget_contacts(m: M<'_>) {
+    m.net.forget_contacts()
+}
+#[tauri::command]
 async fn model_detail(m: M<'_>, key: String, context: Option<u32>, force: bool) -> Result<ModelDetail> {
     m.detail(&key, context, force).await
 }
 
-// Downloads
 #[tauri::command]
 async fn plan_download(m: M<'_>, key: String, variant: String, context: Option<u32>) -> Result<DownloadPlan> {
     m.plan_download(&key, &variant, context).await
@@ -123,7 +232,6 @@ async fn dismiss_download(m: M<'_>, id: String) -> Result<()> {
     m.downloads.dismiss(&id)
 }
 
-// Runtimes and local models
 #[tauri::command]
 async fn runtime_status(m: M<'_>) -> Result<Vec<RuntimeStatus>> {
     Ok(m.runtime_status().await)
@@ -204,7 +312,6 @@ fn cancel_voice_install(m: M<'_>) {
 async fn remove_voice(m: M<'_>) -> Result<()> {
     m.voice.remove()
 }
-/// Raw 16-bit samples, so a long sentence does not travel as text.
 #[tauri::command]
 async fn speak(m: M<'_>, text: String, voice: String, lang: String, speed: f32) -> Result<tauri::ipc::Response> {
     Ok(tauri::ipc::Response::new(m.voice.speak(&text, &voice, &lang, speed).await?))
@@ -229,7 +336,6 @@ async fn remove_model(m: M<'_>, reference: String) -> Result<u64> {
 async fn check_model_update(m: M<'_>, reference: String) -> Result<bool> {
     m.has_update(&reference).await
 }
-/// The path comes from the system file dialog, never from the interface.
 #[tauri::command]
 async fn import_model(app: AppHandle, m: M<'_>) -> Result<Option<String>> {
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -242,7 +348,6 @@ async fn import_model(app: AppHandle, m: M<'_>) -> Result<Option<String>> {
     }
 }
 
-// Chat
 #[tauri::command]
 async fn list_conversations(m: M<'_>, search: String) -> Result<Vec<Conversation>> {
     m.chats.list(&search)
@@ -294,7 +399,6 @@ async fn export_conversations(app: AppHandle, m: M<'_>, id: Option<String>, form
     save_text(&app, "Export conversations", &format!("muse-conversations.{ext}"), ext, text).await
 }
 
-// Performance
 #[tauri::command]
 fn watch_performance(m: M<'_>, on: bool) -> Vec<Sample> {
     m.watch_performance(on)
@@ -311,7 +415,6 @@ fn cancel_benchmark(m: M<'_>) {
 async fn list_benchmarks(m: M<'_>) -> Result<Vec<BenchResult>> {
     m.bench.list()
 }
-/// Deletes one result, or all of them when no id is given.
 #[tauri::command]
 async fn delete_benchmark(m: M<'_>, id: Option<String>) -> Result<()> {
     match id {
@@ -320,7 +423,6 @@ async fn delete_benchmark(m: M<'_>, id: Option<String>) -> Result<()> {
     }
 }
 
-// Application
 #[tauri::command]
 async fn check_update(m: M<'_>) -> Result<UpdateInfo> {
     m.check_update().await
@@ -334,7 +436,6 @@ async fn export_diagnostics(app: AppHandle, m: M<'_>) -> Result<Option<String>> 
     let text = m.diagnostics().await?;
     save_text(&app, "Save diagnostics", "muse-diagnostics.json", "json", text).await
 }
-/// Opens one of three known folders. The interface cannot name an arbitrary path.
 #[tauri::command]
 async fn open_folder(app: AppHandle, m: M<'_>, which: String) -> Result<()> {
     let p = match which.as_str() {
@@ -347,8 +448,6 @@ async fn open_folder(app: AppHandle, m: M<'_>, which: String) -> Result<()> {
     app.opener().open_path(p.to_string_lossy(), None::<&str>).map_err(|e| Error::Runtime(format!("The folder could not be opened: {e}")))
 }
 
-/// Links in model cards and chat replies are untrusted: only plain web links are opened,
-/// and always in the user's browser.
 #[tauri::command]
 async fn open_link(app: AppHandle, url: String) -> Result<()> {
     let u = url::Url::parse(&url).ok().filter(|u| matches!(u.scheme(), "https" | "http") && u.host_str().is_some() && u.username().is_empty() && u.password().is_none());

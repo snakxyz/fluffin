@@ -1,25 +1,39 @@
-//! Every Muse model, ordered by how well it suits this computer. Only facts the app has are
-//! used: how the model fits, its size, when it came out and how many people download it. A
-//! model that does not fit is still listed and says so.
-use super::{pick, popularity, Card, Catalog, ModelEntry, Pick};
+use super::{pick, popularity, quant, Card, Catalog, ModelEntry, Pick, LOW_BITS};
 use crate::compat::{Level, Machine};
+use crate::media::recipe_for_repo;
 use crate::util::human_bytes;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Recommendation {
-    pub slot: String,
+    pub slot: &'static str,
     pub title: &'static str,
     pub card: Card,
     pub why: Vec<String>,
 }
 
+const SLOTS: &[(&str, &str)] = &[
+    ("chat", "Chatting"),
+    ("fast", "Quick answers"),
+    ("coding", "Coding"),
+    ("reasoning", "Hard questions"),
+    ("vision", "Reading pictures"),
+    ("image", "Making pictures"),
+    ("video", "Making videos"),
+    ("writing", "Writing and translation"),
+];
+
+fn age_days(iso: Option<&str>) -> Option<i64> {
+    let t = chrono::DateTime::parse_from_rfc3339(iso?).ok()?;
+    Some((chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_days().max(0))
+}
+
 fn short(n: u64) -> String {
     match n {
         1_000_000.. => format!("{:.1}M", n as f64 / 1e6),
-        1_000.. => format!("{:.0}K", n as f64 / 1e3),
+        10_000.. => format!("{}K", n / 1000),
         _ => n.to_string(),
     }
 }
@@ -28,51 +42,135 @@ pub fn params_label(p: u64) -> String {
     if p >= 1_000_000_000 { format!("{:.1}B", p as f64 / 1e9).replace(".0B", "B") } else { format!("{}M", p / 1_000_000) }
 }
 
-pub fn recommend(c: &Catalog, m: &Machine, ctx: u32) -> Vec<Recommendation> {
-    // Several people package each model. Keep the build that fits best, then the most used one.
-    let mut best = BTreeMap::<String, (ModelEntry, Pick)>::new();
-    for e in c.cache.read().values().filter(|e| !e.gated && !e.cloud) {
-        let Some(p) = pick(e, m, ctx, None).filter(|p| p.params.is_some()) else { continue };
-        let rank = |e: &ModelEntry, p: &Pick| (p.compat.level, (popularity(e) * 1000.0) as u64, e.key.clone());
-        if best.get(&e.family).is_none_or(|(be, bp)| rank(e, &p) > rank(be, bp)) {
-            best.insert(e.family.clone(), ((**e).clone(), p));
-        }
+fn suitable(e: &ModelEntry) -> bool {
+    let n = e.id.to_lowercase();
+    let skip = ["abliterated", "uncensored", "nsfw", "erotic", "heretic", "-base", "draft", "dflash", "lora", "-test", "roleplay", "-rp-", "mtp", "assistant-"];
+    !e.gated && !e.cloud && !e.custom_code && !e.runtimes.is_empty() && !skip.iter().any(|s| n.contains(s))
+}
+
+fn score(e: &ModelEntry, p: &Pick, slot: &str) -> f64 {
+    let fit = match p.compat.level {
+        Level::Excellent => 1.0,
+        Level::Good => 0.72,
+        Level::Limited => 0.3,
+        _ => return f64::MIN,
+    };
+    if let Some(r) = recipe_for_repo(&e.id) {
+        return 3.0 * fit + 0.35 * r.rank as f64 + 0.02 * popularity(e);
     }
-    let mut all: Vec<_> = best.into_iter().collect();
-    let born = |e: &ModelEntry| e.created_at.clone().or(e.updated_at.clone()).unwrap_or_default();
-    let room = m.vram_usable + m.ram_usable;
-    let server = |p: &Pick| p.compat.total > room.saturating_mul(3);
-    all.sort_by(|(_, (ae, ap)), (_, (be, bp))| bp.compat.level.cmp(&ap.compat.level).then(server(ap).cmp(&server(bp))).then_with(|| born(be).cmp(&born(ae))));
-    all.into_iter()
-        .enumerate()
-        .map(|(i, (slot, (e, p)))| {
-            let title = match (i, p.compat.level) {
-                _ if server(&p) => "Made for servers",
-                (0, Level::Excellent | Level::Good) => "Best for this computer",
-                (_, Level::Limited) => "Runs here, slowly",
-                (_, Level::Excellent | Level::Good) => "Also runs here",
-                _ => "Needs more memory",
-            };
-            let mut why = vec![p.compat.headline.clone(), format!("Takes about {} while it runs. This computer has {} for models.", human_bytes(p.compat.total), human_bytes(room))];
-            if let Some(d) = e.downloads {
-                why.push(format!("{} downloads on {}.", short(d), if e.source == "ollama" { "Ollama" } else { "Hugging Face in the last month" }));
+    let size = (p.params.unwrap_or(0) as f64 / 1e9 + 1.0).log2() / 5.0;
+    let fresh = age_days(e.created_at.as_deref().or(e.updated_at.as_deref())).map_or(0.15, |d| (-(d as f64) / 400.0).exp());
+    if slot == "fast" {
+        return popularity(e) + 1.5 * fresh - (p.compat.total as f64 / (1u64 << 30) as f64) * 0.15;
+    }
+    3.0 * fit + 1.6 * size + 0.35 * popularity(e) + 1.2 * fresh
+}
+
+fn belongs(e: &ModelEntry, p: &Pick, slot: &str) -> bool {
+    let is = |c: &str| e.categories.iter().any(|x| x == c);
+    let known = popularity(e) >= 3.0;
+    match slot {
+        "image" | "video" => is(slot),
+        "fast" => known && is("chat") && p.compat.level == Level::Excellent && p.params.unwrap_or(0) <= 4_500_000_000,
+        "writing" => known && (is("specialised") || is("chat") && !is("reasoning")),
+        s => known && is(s),
+    }
+}
+
+fn pool(c: &Catalog, m: &Machine, ctx: u32) -> Vec<(ModelEntry, Pick)> {
+    c.cache
+        .read()
+        .values()
+        .filter(|e| suitable(e))
+        .filter_map(|e| {
+            let p = pick(e, m, ctx, None)?;
+            p.params?;
+            if quant::bits(&p.label).is_some_and(|b| b < LOW_BITS) || !p.compat.disk_ok || p.compat.level <= Level::NotRecommended {
+                return None;
             }
-            Recommendation { slot, title, card: Card { entry: e, pick: Some(p), duplicates: 0 }, why }
+            Some(((**e).clone(), p))
         })
         .collect()
 }
 
+fn explain(e: &ModelEntry, p: &Pick) -> Vec<String> {
+    let mut why = vec![p.compat.headline.clone()];
+    if recipe_for_repo(&e.id).is_some() {
+        why.push(format!("The download is about {}, with everything it needs.", human_bytes(p.size.unwrap_or(p.compat.weights))));
+    } else {
+        why.push(format!("{} parameters, and about {} of memory while it runs.", params_label(p.params.unwrap_or(0)), human_bytes(p.compat.total)));
+    }
+    if let Some(d) = e.downloads {
+        why.push(format!("{} downloads on {}.", short(d), if e.source == "ollama" { "Ollama" } else { "Hugging Face in the last month" }));
+    }
+    why
+}
+
+fn ranked<'a>(pool: &'a [(ModelEntry, Pick)], slot: &str) -> Vec<&'a (ModelEntry, Pick)> {
+    let mut v: Vec<_> = pool.iter().filter(|(e, p)| belongs(e, p, slot)).collect();
+    v.sort_by(|a, b| score(&b.0, &b.1, slot).total_cmp(&score(&a.0, &a.1, slot)).then_with(|| a.0.key.cmp(&b.0.key)));
+    let mut seen = HashSet::new();
+    v.retain(|(e, _)| seen.insert(recipe_for_repo(&e.id).map_or(e.family.clone(), |r| r.id.into())));
+    v
+}
+
+fn build(slot: &(&'static str, &'static str), x: &(ModelEntry, Pick)) -> Recommendation {
+    Recommendation { slot: slot.0, title: slot.1, why: explain(&x.0, &x.1), card: Card { entry: x.0.clone(), pick: Some(x.1.clone()), duplicates: 0 } }
+}
+
+pub fn recommend(c: &Catalog, m: &Machine, ctx: u32) -> Vec<Recommendation> {
+    let pool = pool(c, m, ctx);
+    let mut used = HashSet::new();
+    SLOTS
+        .iter()
+        .filter_map(|s| {
+            let v = ranked(&pool, s.0);
+            let x = v.iter().find(|x| !used.contains(&x.0.family)).or(v.first())?;
+            used.insert(x.0.family.clone());
+            Some(build(s, x))
+        })
+        .collect()
+}
+
+pub fn best_for(c: &Catalog, m: &Machine, ctx: u32, purpose: &str) -> Vec<Recommendation> {
+    let Some(s) = SLOTS.iter().find(|s| s.0 == purpose) else { return vec![] };
+    ranked(&pool(c, m, ctx), s.0).into_iter().take(3).map(|x| build(s, x)).collect()
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{entry, machine};
     use super::*;
 
+    fn cat() -> Catalog {
+        let c = super::super::tests::cat();
+        c.clear().unwrap();
+        let mut klein = entry("leejet/FLUX.2-klein-4B-GGUF", 3.9, 300_000, "image");
+        klein.runtimes = vec!["sdcpp".into()];
+        let mut wan = entry("QuantStack/Wan2.2-TI2V-5B-GGUF", 5.0, 900_000, "video");
+        wan.runtimes = vec!["sdcpp".into()];
+        c.upsert(vec![
+            entry("a/Chat-8B-GGUF", 8.0, 900_000, "chat"), entry("a/Tiny-2B-GGUF", 2.0, 900_000, "chat"), entry("a/Code-9B-GGUF", 9.0, 50_000, "coding"), entry("a/Chat-9B-Uncensored-GGUF", 9.0, 9_000_000, "chat"),
+            entry("a/Unknown-8B-GGUF", 8.0, 5, "chat"), entry("a/Huge-400B-GGUF", 400.0, 9_000_000, "chat"), klein, wan,
+        ]).unwrap();
+        c
+    }
     #[test]
-    fn lists_each_model_once_best_first() {
-        let c = super::super::tests::muse();
-        let r = recommend(&c, &super::super::tests::machine(), 4096);
-        let names: Vec<_> = r.iter().map(|x| x.slot.as_str()).collect();
-        assert_eq!(names, ["muse-glimmer-1-5", "muse-glimmer", "muse-spark-open"]);
-        assert_eq!(r[2].title, "Made for servers");
-        assert_eq!(r[2].card.pick.as_ref().unwrap().compat.level, Level::NotRecommended);
+    fn answers_each_purpose() {
+        let c = cat();
+        let top = |p: &str| best_for(&c, &machine(), 4096, p).into_iter().map(|r| r.card.entry.id).collect::<Vec<_>>();
+        assert_eq!(top("chat"), ["a/Chat-8B-GGUF", "a/Tiny-2B-GGUF"]);
+        assert_eq!(top("fast"), ["a/Tiny-2B-GGUF"]);
+        assert_eq!(top("coding"), ["a/Code-9B-GGUF"]);
+        assert_eq!(top("image"), ["leejet/FLUX.2-klein-4B-GGUF"]);
+        assert_eq!(top("video"), ["QuantStack/Wan2.2-TI2V-5B-GGUF"]);
+        assert!(top("nonsense").is_empty());
+    }
+    #[test]
+    fn no_video_without_a_graphics_card() {
+        let m = Machine { vram_total: 0, vram_usable: 0, gpu_name: None, gpu_count: 0, ..machine() };
+        assert!(best_for(&cat(), &m, 4096, "video").is_empty());
+        let slots: Vec<_> = recommend(&cat(), &m, 4096).iter().map(|r| r.slot).collect();
+        assert!(slots.contains(&"chat") && slots.contains(&"image") && !slots.contains(&"video"));
     }
 }

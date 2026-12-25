@@ -1,12 +1,12 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { Card, Compat, Hardware, LocalModel, Extension, Message, Settings } from "../../src/lib/types";
 
-/** Isolated stand-in for the Rust side. Used by component tests only, never by the app. */
 const GB = 1024 ** 3;
 export const settings: Settings = {
   theme: "dark", animation: "off", uiScale: 1, modelsDir: "C:\\Users\\t\\Muse AI\\Models", defaultModel: null, defaultRuntime: "auto", autoRefreshHours: 0, maxParallelDownloads: 2, notifyDownloads: true,
   gpuOffload: "auto", gpuLayers: 20, cpuThreads: 0, defaultContext: 4096, maxContext: 32768, ramReserveGb: 3, vramReserveGb: 0.8, keepLoadedMinutes: 10, ollamaUrl: "http://127.0.0.1:11434", llamaServerPath: null,
   lmstudioUrl: "http://127.0.0.1:1234", customServers: [], localOnly: false, saveHistory: true, autoSetup: false, companion: true, voiceOn: false, voice: "F2", voiceSpeed: 1.05, voiceVolume: 0.9, updateRepo: "", onboarded: true,
+  hideFromCapture: false, blurUnfocused: false, deleteAfterDays: 0, clearOnExit: false, stripMetadata: true, proxy: "", thinking: "quick", connections: 8, welcome: true,
 };
 export const hardware: Hardware = {
   scannedAt: "2026-01-01T00:00:00Z", durationMs: 10, cudaVersion: null, notes: [],
@@ -31,11 +31,11 @@ export function backend(over: Record<string, Handler> = {}) {
   let saved = { ...settings };
   const base: Record<string, Handler> = {
     get_settings: () => saved, set_settings: (a) => (saved = a.settings), get_hardware: () => hardware, scan_hardware: () => hardware, list_downloads: () => [], recommendations: () => [],
-    catalog_status: () => ({ refreshing: false, done: 0, steps: 0, models: 2, refreshedAt: null, sources: [] }),
+    catalog_status: () => ({ refreshing: false, done: 0, steps: 0, models: 2, canLoadMore: false, refreshedAt: null, sources: [] }),
     catalog_query: () => ({ items: [card(1), card(2)], total: 2, page: 0, pages: 1, licenses: [], quants: [] }),
     runtime_status: () => [{ id: "llamacpp", name: "llama.cpp", installed: true, running: false, version: "b1", detail: "", path: null, managed: true, canStart: false, optional: false }],
     local_models: () => ({ models: [model], loaded: [], errors: [] }), list_conversations: () => [], get_messages: () => [], active_chats: () => [], watch_performance: () => [], list_benchmarks: () => [],
-    list_extensions: () => [extension()],
+    list_extensions: () => [extension()], list_skills: () => [], best_for: () => [], media_models: () => [], list_creations: () => [], media_progress: () => null, contacts: () => [], hearing_status: () => ({ ready: false, download: 64e6 }), stop_hearing: () => null,
     voice_status: () => ({ installed: false, supported: true, size: 480e6, folder: "C:\\data\\voice", license: "https://huggingface.co/x" }),
     app_info: () => ({ version: "1.0.0", dataFolder: "C:\\data", webview: "1", hosts: [["huggingface.co", "Catalogue"]] }),
   };

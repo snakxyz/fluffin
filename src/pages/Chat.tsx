@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { ArrowUp, ChevronRight, Download, ImagePlus, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, Volume2, X } from "lucide-react";
+import { ArrowUp, ChevronRight, Download, ImagePlus, Pencil, Phone, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, Volume2, X } from "lucide-react";
 import { Fragment, memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Pulse } from "../components/brand";
 import { Companion } from "../components/Companion";
@@ -15,15 +15,16 @@ import { ago, ms, plain, time, tokens } from "../lib/format";
 import { clipNote, readVideo, type Clip } from "../lib/video";
 import { beginSpeaking, hear, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
 import { attempt, go, modelName, startChat, toast, usableModels, useStore } from "../lib/store";
-import type { ChatParams, Conversation, Message, ModelStateName, Step } from "../lib/types";
+import type { ChatParams, Conversation, Message, ModelStateName, Step, Thinking } from "../lib/types";
 import { engineName } from "./Models";
+
+export const THINK: Record<Thinking, string> = { quick: "Hardly any, fastest", short: "Some", full: "As much as it wants" };
 
 const STATE: Record<ModelStateName, [string, string]> = { loading: ["Loading", "bg-accent"], ready: ["Ready", "bg-great"], generating: ["Generating", "bg-accent"], unloading: ["Unloading", "bg-limited"], offline: ["Offline", "bg-faint"], error: ["Error", "bg-bad"] };
 
 function StateDot({ model }: { model: string | null }) {
   const s = useStore((x) => (model ? x.modelStates[model] : undefined));
   const loaded = useStore((x) => x.local?.loaded.some((l) => l.reference === model) ?? false);
-  // A remembered "ready" goes stale when the engine unloads by itself, so trust what is loaded.
   const name: ModelStateName = s && s.state !== "ready" && s.state !== "offline" ? s.state : loaded ? "ready" : "offline";
   const [label, dot] = STATE[name];
   return <span data-tip={s?.detail ?? (name === "offline" ? "Not in memory. It loads with your next message." : undefined)} className="flex items-center gap-1.5 text-sm whitespace-nowrap text-muted">{name === "generating" || name === "loading" ? <Pulse size={12} className="text-accent" /> : <span className={cx("size-2 rounded-full transition-colors", dot)} />}<span className="tnum">{(name === "generating" && s?.detail) || label}</span></span>;
@@ -97,6 +98,7 @@ function Params({ c, onSave, onClose }: { c: Conversation; onSave: (p: ChatParam
     <aside aria-label="Conversation settings" className="page w-76 shrink-0 space-y-5 overflow-y-auto px-6 py-3" style={{ "--dir": 1 } as CSSProperties}>
       <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Conversation settings</h2><IconButton label="Close settings" onClick={onClose}><X size={15} /></IconButton></div>
       <label className="block"><span className="text-sm">System prompt</span><textarea className="field mt-1 h-32 w-full resize-y" placeholder="How the model should behave" value={sys} onChange={(e) => setSys(e.target.value)} onBlur={() => sys !== c.params.systemPrompt && set({ systemPrompt: sys })} /></label>
+      <div><span className="text-sm">Thinking before it answers</span><Select label="Thinking" className="mt-1 w-full" value={c.params.thinking ?? ""} options={[{ value: "", label: `Default (${THINK[s.thinking].toLowerCase()})` }, ...Object.entries(THINK).map(([value, label]) => ({ value, label }))]} onChange={(v) => set({ thinking: (v || null) as Thinking | null })} /><span className="mt-1 block text-xs text-faint">Less thinking answers sooner. More helps with hard questions.</span></div>
       <Num label="Temperature" hint="Lower is more predictable, higher more varied." placeholder="Model default" min={0} max={2} step={0.1} value={c.params.temperature} onChange={(temperature) => set({ temperature })} />
       <Num label="Top-p" hint="Limits choices to the most likely words." placeholder="Model default" min={0} max={1} step={0.05} value={c.params.topP} onChange={(topP) => set({ topP })} />
       <Num label="Maximum reply length" hint="In tokens. Empty means no limit." placeholder="No limit" min={1} max={131072} step={128} value={c.params.maxTokens} onChange={(maxTokens) => set({ maxTokens })} />
@@ -120,7 +122,6 @@ function ReadAloud({ m }: { m: Message }) {
 const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Message; live: boolean; last: boolean; onEdit: (id: string, text: string) => void; onRetry: () => void }) {
   const [edit, setEdit] = useState<string | null>(null);
   const [think, setThink] = useState(false);
-  // Keep the paced version until it has caught up, so the end of a reply does not jump in.
   const [wrote, setWrote] = useState(live);
   useEffect(() => { if (live) return setWrote(true); const t = setTimeout(() => setWrote(false), 700); return () => clearTimeout(t); }, [live]);
   const err = m.status.startsWith("error: ") ? m.status.slice(7) : null;
@@ -158,7 +159,6 @@ const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Mes
 
 const toBase64 = (f: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.onerror = () => no(r.error); r.readAsDataURL(f); });
 
-/** Models that do not fit but that the person chose to run anyway, until the app closes. */
 const accepted = new Set<string>();
 
 export function Chat() {
@@ -177,24 +177,19 @@ export function Chat() {
   const [error, setError] = useState<string | null>(null);
   const cur = useRef(id);
   cur.current = id;
-  /** The reply that is being read as it arrives, so stopping the voice does not start it again. */
   const spoke = useRef<string | null>(null);
   useEffect(() => stopSpeaking, [id]);
-  /** Rises with every piece of text that arrives; the bars above the message box follow it. */
   const beat = useRef(0);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  /** When the reader last scrolled. Only that lets go of the end: growing text also moves it away. */
   const hand = useRef(-Infinity);
   const touched = () => { hand.current = performance.now(); };
   const file = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
-  // Text can arrive before the call that started the reply returns, so it is also kept here by message.
   const early = useRef(new Map<string, Message | { content: string; reasoning: string | null; steps?: Step[] }>());
   const caught = (m: Message): Message => ({ ...m, ...early.current.get(m.id) });
   const changed = useCallback(() => setRev((r) => r + 1), []);
 
-  // Open the newest conversation when none is chosen.
   useEffect(() => { if (!id) void api.conversations("").then((r) => r[0] && !useStore.getState().conversationId && useStore.setState({ conversationId: r[0].id }), () => {}); }, [id, rev]);
   useEffect(() => {
     setMsgs([]); setConv(null); setLive(false); setError(null); setImgs([]); setClip(null);
@@ -226,7 +221,6 @@ export function Chat() {
     ];
     return () => offs.forEach((o) => void o.then((f) => f()));
   }, []);
-  // Follow the reply as it grows, unless the reader has scrolled up.
   const has = msgs.length > 0;
   useEffect(() => {
     const e = scroller.current, inner = e?.firstElementChild;
@@ -236,7 +230,6 @@ export function Chat() {
     return () => ro.disconnect();
   }, [has, id]);
 
-  // Settle on what is saved when a call fails, so the screen never shows a message that is not stored.
   const resync = async () => { if (id) { const m = await api.messages(id).catch(() => null); if (m && cur.current === id) setMsgs(m); setLive((await api.activeChats().catch((): string[] => [])).includes(id)); } };
   const place = (...add: Message[]) => setMsgs((ms) => { const o = [...ms]; for (const m of add) { const i = o.findIndex((x) => x.id === m.id); if (i < 0) o.push(caught(m)); } return o; });
   const model = local?.models.find((m) => m.reference === conv?.model);
@@ -255,7 +248,6 @@ export function Chat() {
       if (cur.current === to) place(u, a); else useStore.setState({ conversationId: to });
     } catch (e) {
       setError(errorText(e)); await resync();
-      // Give the words back unless the message was already stored.
       const kept = to ? await api.messages(to).catch(() => []) : [];
       if (kept.at(-1)?.role !== "user") { setText(t); setImgs(i); setClip(v); }
     }
@@ -275,7 +267,7 @@ export function Chat() {
   }, [id]);
   const patch = async (p: Parameters<typeof api.updateConversation>[1]) => { if (!conv) return; const c = await attempt(api.updateConversation(conv.id, p)); if (c) setConv(c); };
   const attach = async (list: Iterable<File>) => {
-    const fs = [...list]; // the picker empties its list as soon as it is reset
+    const fs = [...list];
     const film = fs.find((f) => f.type.startsWith("video/"));
     if (film) {
       const at = cur.current;
@@ -283,7 +275,6 @@ export function Chat() {
       const c = await attempt(readVideo(film));
       if (cur.current !== at) return;
       setClip(c ?? null);
-      // Eight pictures need more room than a short conversation has.
       const { defaultContext, maxContext } = useStore.getState().settings;
       if (c && conv && (conv.params.context ?? defaultContext) < 8192 && maxContext >= 8192) { await patch({ params: { ...conv.params, context: 8192 } }); toast("This conversation now has 8,192 tokens of room, so the video fits."); }
       if (!fs.some((f) => f.type.startsWith("image/"))) return;
@@ -309,6 +300,7 @@ export function Chat() {
             <StateDot model={conv.model} />
             <span className="flex-1" />
             {!saveHistory && <span className="text-sm text-limited">New conversations are not kept</span>}
+            {companion && <IconButton label="Call the companion" disabled={live} onClick={() => useStore.setState({ calling: true })}><Phone size={15} /></IconButton>}
             <IconButton label="Export conversation" disabled={!msgs.length} onClick={() => attempt(api.exportConversations(conv.id, "markdown")).then((p) => p && toast(`Saved to ${p}`, "good"))}><Download size={15} /></IconButton>
             <IconButton label="Conversation settings" active={open} onClick={() => setOpen(!open)}><SlidersHorizontal size={15} /></IconButton>
           </div>

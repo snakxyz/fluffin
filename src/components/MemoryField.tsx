@@ -5,7 +5,6 @@ import type { Compat, Hardware, Sample } from "../lib/types";
 
 export interface Region { id: "gpu" | "ram"; name: string; total: number; used: number | null }
 
-/** Memory a model could use: graphics cards worth using, then system memory. */
 export function regions(h: Hardware, live: Sample | null = null): Region[] {
   const out: Region[] = [];
   const cards = h.gpus.filter((g) => g.kind !== "integrated" && (g.vramTotal ?? 0) >= 2 * 1024 ** 3);
@@ -20,11 +19,6 @@ export function regions(h: Hardware, live: Sample | null = null): Region[] {
 const PITCH = 7, WIDTH = 4, ROW = 34, SPACE = 7, GAP = 28;
 interface Cell { x: number; y: number; c: RGB; to: RGB; len: number; goal: number; v: number; wait: number; what: string }
 
-/**
- * This computer's memory, drawn as bars to scale. Short bars are free, grey ones are in use
- * right now, and the coloured ones are what a model would take. It is the picture behind
- * every compatibility rating. Point at it to see what a part is.
- */
 export function MemoryField({ regions, model, rows = 4, className, inset = 0, busy }: { regions: Region[]; model?: Compat | null; rows?: number; className?: string; inset?: number; busy?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const names = useRef<HTMLDivElement>(null);
@@ -47,7 +41,6 @@ export function MemoryField({ regions, model, rows = 4, className, inset = 0, bu
       const fresh = key !== k0, first = !cells.length;
       const old = cells, next: Cell[] = [];
       const [cell, used, accent, bad, bg] = [color("cell"), color("used"), color("accent"), color("bad"), color("bg")];
-      // Weights, context and working memory fill the graphics part first, as the engine does.
       const parts = m ? [[m.weights, accent, "Model"], [m.kvCache, mix(accent, bg, 0.32), "Conversation"], [m.overhead, mix(accent, bg, 0.55), "Working memory"]] as [number, RGB, string][] : [];
       let x0 = 0, n = 0, left = cols, part = 0;
       rs.forEach((r, i) => {
@@ -68,7 +61,6 @@ export function MemoryField({ regions, model, rows = 4, className, inset = 0, bu
             if (p) p[0] -= per;
             room -= per;
           }
-          // What does not fit is shown at the very end of memory.
           if (over > per && k >= count - Math.min(rows * 6, count)) [to, goal, what] = [bad, 1, "Does not fit"];
           const col = (k / rows) | 0, x = x0 + col * PITCH;
           const prev = old[n++];
@@ -77,7 +69,6 @@ export function MemoryField({ regions, model, rows = 4, className, inset = 0, bu
           next.push({ x, y: (rows - 1 - (k % rows)) * ROW, c: still0 ? to : prev?.c ?? cell, to, len: still0 ? goal : prev?.len ?? 0, goal, v: prev?.v ?? 0, what: `${what}, ${r.name.toLowerCase()}`,
             wait: still0 ? 0 : first ? x * 0.55 : same && !fresh ? prev.wait : Math.max(0, k - taken) * (260 / count) });
         }
-        // Names sit under the part they belong to.
         const name = names.current?.children[i] as HTMLElement | undefined;
         if (name) name.style.width = `${rc * PITCH}px`;
         x0 += rc * PITCH + GAP;
