@@ -97,7 +97,7 @@ if (online) {
     const names = await a.js(`return [...document.querySelectorAll('main li h2')].map(h=>h.innerText)`);
     assert.ok(names.every((n) => n.startsWith("Muse ")), names.join());
     await a.shot("21-explore-live");
-    await a.js(`document.querySelector('main li h2').click()`);
+    await a.js(`document.querySelector('main li h2 button').click()`);
     await a.until("its versions", () => a.js(`const b=document.querySelector('[role=radio]');b?.click();return !!b`), 30000);
     await sleep(700);
     await a.shot("22-detail-live");

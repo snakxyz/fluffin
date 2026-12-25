@@ -82,8 +82,36 @@ pub fn plan_from_release(v: &Value, h: &HardwareReport, dir: &Path) -> Result<Pl
 }
 
 pub async fn plan(net: &Net, h: &HardwareReport, dir: &Path) -> Result<Plan> {
-    let r = net.get_retry(&format!("https://api.github.com/repos/{REPO}/releases/latest")).await?;
-    plan_from_release(&serde_json::from_slice(&read_capped(r, 8 << 20).await?)?, h, dir)
+    plan_at(net, &format!("https://api.github.com/repos/{REPO}/releases"), h, dir).await
+}
+
+/// A numbered release (v1.2.0) holds no programs, only a note naming the build (b1234) that does.
+/// Follow the note; without one, take the newest release that has a Windows build.
+async fn plan_at(net: &Net, api: &str, h: &HardwareReport, dir: &Path) -> Result<Plan> {
+    let json = |url: String| async move { Ok::<Value, Error>(serde_json::from_slice(&read_capped(net.get_retry(&url).await?, 32 << 20).await?)?) };
+    let latest = json(format!("{api}/latest")).await?;
+    let none = match plan_from_release(&latest, h, dir) {
+        Err(e @ Error::NotFound(_)) => e,
+        r => return r,
+    };
+    let note = latest["assets"].as_array().into_iter().flatten().find(|a| a["name"] == "nightly-tag.txt").and_then(|a| a["browser_download_url"].as_str());
+    if let Some(url) = note {
+        let tag = async {
+            let text = String::from_utf8_lossy(&read_capped(net.get_retry(url).await?, 1024).await?).trim().to_string();
+            let ok = text.strip_prefix('b').is_some_and(|n| !n.is_empty() && n.len() < 10 && n.bytes().all(|c| c.is_ascii_digit()));
+            if ok { Ok(text) } else { Err(Error::Invalid("The llama.cpp build note could not be read.".into())) }
+        };
+        let found = match tag.await {
+            Ok(t) => json(format!("{api}/tags/{t}")).await.and_then(|v| plan_from_release(&v, h, dir)),
+            Err(e) => Err(e),
+        };
+        match found {
+            Ok(p) => return Ok(p),
+            Err(e) => tracing::warn!("the build named by the latest llama.cpp release cannot be used: {e}"),
+        }
+    }
+    let list = json(format!("{api}?per_page=30")).await?;
+    list.as_array().into_iter().flatten().filter(|r| r["draft"] != true).find_map(|r| plan_from_release(r, h, dir).ok()).ok_or(none)
 }
 
 #[derive(Serialize)]
@@ -275,6 +303,38 @@ mod tests {
     }
     fn hw(v: &str) -> HardwareReport {
         HardwareReport { cpu: Cpu { arch: "x86_64".into(), ..Default::default() }, cuda_version: (v == "NVIDIA").then(|| "12.8".into()), gpus: if v.is_empty() { vec![] } else { vec![Gpu { vendor: v.into(), kind: "discrete".into(), vram_total: Some(8 << 30), ..Default::default() }] }, ..Default::default() }
+    }
+    /// A tiny web server: path to answer, anything else is 404.
+    async fn serve(pages: Vec<(&'static str, String)>) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let pages: Vec<_> = pages.into_iter().map(|(p, b)| (p, b.replace("BASE", &base))).collect();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                let mut b = [0u8; 4096];
+                let n = s.read(&mut b).await.unwrap_or(0);
+                let path = String::from_utf8_lossy(&b[..n]).split(' ').nth(1).unwrap_or("").to_string();
+                let (code, body) = pages.iter().find(|(p, _)| *p == path).map_or(("404 Not Found", "{}"), |(_, b)| ("200 OK", b.as_str()));
+                let _ = s.write_all(format!("HTTP/1.1 {code}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+            }
+        });
+        base
+    }
+    #[tokio::test]
+    async fn a_numbered_release_leads_to_the_build_it_names() {
+        let net = Net::new(true).unwrap();
+        let stable = json!({"tag_name": "v1.2.0", "assets": [{"name": "nightly-tag.txt", "size": 6, "browser_download_url": "BASE/note"}]}).to_string();
+        let go = |pages| async { plan_at(&net, &serve(pages).await, &hw("AMD"), Path::new("/x")).await };
+        let p = go(vec![("/latest", stable.clone()), ("/note", "b1\n".into()), ("/tags/b1", release().to_string())]).await.unwrap();
+        assert_eq!((p.version.as_str(), p.builds[0].id.as_str()), ("b1", "vulkan"));
+        // A note that is missing or is not a build name is ignored, and the list is searched instead.
+        let list = json!([{"tag_name": "v1.2.0", "assets": []}, release()]).to_string();
+        for note in ["../../evil", ""] {
+            let p = go(vec![("/latest", stable.clone()), ("/note", note.into()), ("/?per_page=30", list.clone())]).await.unwrap();
+            assert_eq!(p.version, "b1");
+        }
+        assert!(matches!(go(vec![("/latest", stable), ("/?per_page=30", "[]".into())]).await, Err(Error::NotFound(_))));
     }
     #[test]
     fn chooses_builds_for_hardware() {
