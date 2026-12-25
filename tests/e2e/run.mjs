@@ -256,6 +256,10 @@ await step("data survives a restart and nothing is left running", async () => {
   assert.equal(await a.js(`return document.querySelector('[aria-label="Processor threads"]').value`), "3");
   if (gguf) {
     await a.go("Chat");
+    if (process.env.MUSE_E2E_TOOL_GGUF) {
+      await a.see("Notes: Write File, not allowed"); // the newest conversation, with what its tools did
+      await a.click("Name three primary colours.");
+    }
     await a.see("Write a long story about the sea.");
     await a.go("Benchmarks");
     await a.see("Comparison");
