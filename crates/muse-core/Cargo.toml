@@ -1,0 +1,45 @@
+[package]
+name = "muse-core"
+version = "1.0.0"
+edition = "2021"
+description = "Hardware detection, compatibility, catalogue, downloads and local inference for Muse AI"
+
+[dependencies]
+async-trait = "0.1"
+chrono = { version = "0.4", features = ["serde"] }
+futures-util = "0.3"
+hex = "0.4"
+libloading = "0.8"
+nvml-wrapper = "0.13"
+parking_lot = "0.12"
+regex = "1"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "json", "stream", "query"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sysinfo = "0.40"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "process", "net"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_System_Performance",
+  "Win32_System_Power",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+  "Win32_System_LibraryLoader",
+] }
+
+[dev-dependencies]
+tempfile = "3"

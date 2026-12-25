@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-conversations"
+description = "Enables the export_conversations command without any pre-configured scope."
+commands.allow = ["export_conversations"]
+
+[[permission]]
+identifier = "deny-export-conversations"
+description = "Denies the export_conversations command without any pre-configured scope."
+commands.deny = ["export_conversations"]

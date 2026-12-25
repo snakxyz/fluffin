@@ -1,0 +1,151 @@
+import { FolderOpen, Plus, Trash2 } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { HardwareReport, ScanProgress } from "../components/Hardware";
+import { Facts } from "../components/ModelCard";
+import { Select } from "../components/Select";
+import { Button, Confirm, Empty, IconButton, Notice, Panel, Segmented, Toggle, cx } from "../components/ui";
+import { api } from "../lib/api";
+import { UNKNOWN, ago } from "../lib/format";
+import { attempt, refreshRecommendations, scan, toast, updateSettings, usableModels, useStore } from "../lib/store";
+import type { AppInfo, Settings as S, UpdateInfo } from "../lib/types";
+import { engineName } from "./Models";
+
+const TABS = [["appearance", "Appearance"], ["models", "Models"], ["performance", "Performance"], ["privacy", "Privacy"], ["application", "Application"], ["hardware", "Hardware"]] as const;
+
+const Row = ({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) => (
+  <div className="flex min-h-14 items-center justify-between gap-8 px-4 py-3"><div className="min-w-0"><p className="font-medium">{title}</p>{hint && <p className="selectable max-w-xl text-sm break-words text-muted">{hint}</p>}</div><div className="flex shrink-0 items-center gap-2">{children}</div></div>
+);
+const Group = ({ title, children }: { title: string; children: ReactNode }) => <Panel title={title}><div className="divide-y divide-line">{children}</div></Panel>;
+
+function NumberField({ label, value, min, max, step = 1, unit, onSave }: { label: string; value: number; min: number; max: number; step?: number; unit?: string; onSave: (v: number) => void }) {
+  const [t, setT] = useState(String(value));
+  useEffect(() => setT(String(value)), [value]);
+  const save = () => { const n = Number(t); if (t.trim() === "" || !Number.isFinite(n)) return setT(String(value)); const v = Math.min(max, Math.max(min, n)); setT(String(v)); if (v !== value) onSave(v); };
+  return <><input aria-label={label} type="number" className="field w-28 text-right" value={t} min={min} max={max} step={step} onChange={(e) => setT(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()} />{unit && <span className="w-14 text-sm text-muted">{unit}</span>}</>;
+}
+function TextField({ label, value, placeholder, onSave }: { label: string; value: string; placeholder?: string; onSave: (v: string) => void }) {
+  const [t, setT] = useState(value);
+  useEffect(() => setT(value), [value]);
+  const save = () => t !== value && onSave(t.trim());
+  return <input aria-label={label} className="field w-72" value={t} placeholder={placeholder} spellCheck={false} onChange={(e) => setT(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()} />;
+}
+
+function Appearance({ s }: { s: S }) {
+  return (
+    <Group title="Appearance">
+      <Row title="Theme"><Segmented label="Theme" value={s.theme} onChange={(theme) => updateSettings({ theme })} options={[["dark", "Dark"], ["light", "Light"], ["system", "System"]]} /></Row>
+      <Row title="Animation" hint="Windows' own reduced-motion setting always wins."><Segmented label="Animation" value={s.animation} onChange={(animation) => updateSettings({ animation })} options={[["full", "Full"], ["reduced", "Reduced"], ["off", "Off"]]} /></Row>
+      <Row title="Interface size" hint="Also Ctrl and plus or minus."><Select label="Interface size" className="min-w-44" value={String(s.uiScale)} options={[...[0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5].map((v) => ({ value: String(v), label: `${Math.round(v * 100)}%` }))]} onChange={(v) => updateSettings({ uiScale: +v })} /></Row>
+    </Group>
+  );
+}
+function ModelsTab({ s }: { s: S }) {
+  const models = usableModels(useStore((x) => x.local));
+  const cat = useStore((x) => x.catalog);
+  const pick = async () => { const p = await attempt(api.pickFolder()); if (p && (await updateSettings({ modelsDir: p }))) toast("New downloads go to the new folder. Existing models stay where they are.", "good"); };
+  return (
+    <>
+      <Group title="Models">
+        <Row title="Storage folder" hint={s.modelsDir}><Button variant="ghost" onClick={() => attempt(api.openFolder("models"))}><FolderOpen size={14} />Open</Button><Button onClick={pick}>Change</Button></Row>
+        <Row title="Default model" hint="Used for new conversations."><Select label="Default model" className="w-72" value={s.defaultModel ?? ""} options={[{ value: "", label: "Choose automatically" }, ...models.map((m) => ({ value: m.reference, label: m.name, hint: engineName(m.runtime) }))]} onChange={(v) => updateSettings({ defaultModel: v || null })} /></Row>
+        <Row title="Preferred engine" hint="Breaks the tie when no default model is set."><Select label="Preferred engine" className="min-w-44" value={s.defaultRuntime} options={[{ value: "auto", label: "Automatic" }, { value: "ollama", label: "Ollama" }, { value: "llamacpp", label: "llama.cpp" }]} onChange={(v) => updateSettings({ defaultRuntime: v as S["defaultRuntime"] })} /></Row>
+      </Group>
+      <Group title="Catalogue and downloads">
+        <Row title="Refresh the catalogue" hint={`${cat?.models ?? 0} models saved, last updated ${cat?.refreshedAt ? ago(cat.refreshedAt) : "never"}.`}><Select label="Refresh the catalogue" className="min-w-44" value={String(s.autoRefreshHours)} options={[...([[0, "Only when I ask"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Every day"], [168, "Every week"]] as const).map(([v, l]) => ({ value: String(v), label: l }))]} onChange={(v) => updateSettings({ autoRefreshHours: +v })} /></Row>
+        <Row title="Saved catalogue" hint="Clears the saved list. Installed models are not touched."><Button onClick={async () => { await attempt(api.catalogClear(), "Saved catalogue cleared"); useStore.setState({ catalog: await api.catalogStatus() }); void refreshRecommendations(true); }}>Clear</Button></Row>
+        <Row title="Downloads at the same time"><Segmented label="Downloads at the same time" value={String(s.maxParallelDownloads)} onChange={(v) => updateSettings({ maxParallelDownloads: +v })} options={[["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]]} /></Row>
+        <Row title="Notify when a download ends"><Toggle label="Notify when a download ends" checked={s.notifyDownloads} onChange={(notifyDownloads) => updateSettings({ notifyDownloads })} /></Row>
+      </Group>
+    </>
+  );
+}
+function PerformanceTab({ s }: { s: S }) {
+  const cores = useStore((x) => x.hardware?.cpu.physicalCores);
+  const setServer = (i: number, p: Partial<S["customServers"][number]>) => updateSettings({ customServers: s.customServers.map((c, n) => (n === i ? { ...c, ...p } : c)) });
+  return (
+    <>
+      <Notice>These apply the next time a model loads. Context and thread settings reach Ollama and llama.cpp; LM Studio and other servers manage their own.</Notice>
+      <Group title="Processing">
+        <Row title="Use the graphics card" hint="Automatic lets the engine place as much of the model on the GPU as fits."><Select label="Use the graphics card" className="min-w-44" value={s.gpuOffload} options={[{ value: "auto", label: "Automatic" }, { value: "max", label: "Everything on the GPU" }, { value: "custom", label: "Set number of layers" }, { value: "off", label: "Processor only" }]} onChange={(v) => updateSettings({ gpuOffload: v as S["gpuOffload"] })} /></Row>
+        {s.gpuOffload === "custom" && <Row title="Layers on the GPU"><NumberField label="Layers on the GPU" value={s.gpuLayers} min={0} max={999} onSave={(gpuLayers) => updateSettings({ gpuLayers })} /></Row>}
+        <Row title="Processor threads" hint={`0 lets the engine decide.${cores ? ` This processor has ${cores} physical cores.` : ""}`}><NumberField label="Processor threads" value={s.cpuThreads} min={0} max={256} onSave={(cpuThreads) => updateSettings({ cpuThreads })} /></Row>
+      </Group>
+      <Group title="Context and memory">
+        <Row title="Default context" hint="How much of a conversation a model can see. More uses more memory."><NumberField label="Default context" value={s.defaultContext} min={512} max={s.maxContext} step={1024} unit="tokens" onSave={(defaultContext) => updateSettings({ defaultContext })} /></Row>
+        <Row title="Largest context allowed"><NumberField label="Largest context allowed" value={s.maxContext} min={2048} max={1048576} step={1024} unit="tokens" onSave={(maxContext) => updateSettings({ maxContext })} /></Row>
+        <Row title="Keep free for Windows and apps" hint="System memory left out of compatibility ratings."><NumberField label="System memory reserve" value={s.ramReserveGb} min={1} max={64} step={0.5} unit="GB" onSave={(ramReserveGb) => updateSettings({ ramReserveGb })} /></Row>
+        <Row title="Keep free on the graphics card"><NumberField label="Graphics memory reserve" value={s.vramReserveGb} min={0} max={16} step={0.1} unit="GB" onSave={(vramReserveGb) => updateSettings({ vramReserveGb })} /></Row>
+        <Row title="Unload an idle model after" hint="0 keeps it until you unload it."><NumberField label="Unload an idle model after" value={s.keepLoadedMinutes} min={0} max={1440} unit="minutes" onSave={(keepLoadedMinutes) => updateSettings({ keepLoadedMinutes })} /></Row>
+      </Group>
+      <Group title="Engine addresses">
+        <Row title="Ollama"><TextField label="Ollama address" value={s.ollamaUrl} onSave={(ollamaUrl) => updateSettings({ ollamaUrl })} /></Row>
+        <Row title="LM Studio"><TextField label="LM Studio address" value={s.lmstudioUrl} onSave={(lmstudioUrl) => updateSettings({ lmstudioUrl })} /></Row>
+        <Row title="llama-server program" hint={s.llamaServerPath ?? "Uses the one Muse AI installed, or one on your PATH."}>{s.llamaServerPath && <Button variant="ghost" onClick={() => updateSettings({ llamaServerPath: null })}>Use default</Button>}<Button onClick={async () => { const p = await attempt(api.pickLlamaServer()); if (p) void updateSettings({ llamaServerPath: p }); }}>Choose file</Button></Row>
+        {s.customServers.map((c, i) => <Row key={c.id} title="OpenAI-compatible server" hint={/\/\/(localhost|127\.|\[::1\])/.test(c.url) ? undefined : "Not on this computer. Messages to its models are sent to that address."}><TextField label="Server name" value={c.name} onSave={(name) => setServer(i, { name })} /><TextField label="Server address" value={c.url} onSave={(url) => setServer(i, { url })} /><IconButton label={`Remove ${c.name}`} onClick={() => updateSettings({ customServers: s.customServers.filter((_, n) => n !== i) })}><Trash2 size={15} /></IconButton></Row>)}
+        <Row title="Another local server" hint="Any program that offers the OpenAI chat interface."><Button onClick={() => updateSettings({ customServers: [...s.customServers, { id: "", name: "My server", url: "http://127.0.0.1:8080" }] })}><Plus size={14} />Add server</Button></Row>
+      </Group>
+    </>
+  );
+}
+function Privacy({ s, info }: { s: S; info: AppInfo | null }) {
+  const [wipe, setWipe] = useState(false);
+  const out = async (f: "json" | "markdown") => { const p = await attempt(api.exportConversations(null, f)); if (p) toast(`Saved to ${p}`, "good"); };
+  return (
+    <>
+      <Group title="Privacy">
+        <Row title="Local-only mode" hint="Blocks every internet request from Muse AI: catalogue, downloads and update checks. Installed models keep working."><Toggle label="Local-only mode" checked={s.localOnly} onChange={(localOnly) => updateSettings({ localOnly })} /></Row>
+        <Row title="Telemetry" hint="Muse AI contains no telemetry, analytics or crash reporting, so there is nothing to switch off."><span className="text-sm text-muted">None</span></Row>
+        <Row title="Keep conversations" hint="When off, conversations you start from then on are deleted when Muse AI closes. Earlier ones stay."><Toggle label="Keep conversations" checked={s.saveHistory} onChange={(saveHistory) => updateSettings({ saveHistory })} /></Row>
+        <Row title="Export conversations"><Button onClick={() => out("markdown")}>Markdown</Button><Button onClick={() => out("json")}>JSON</Button></Row>
+        <Row title="Delete all conversations"><Button variant="danger" onClick={() => setWipe(true)}>Delete all</Button></Row>
+        <Row title="Where your data is" hint={<>Conversations, settings and results: {info?.dataFolder}<br />Models: {s.modelsDir}</>}><Button onClick={() => attempt(api.openFolder("data"))}><FolderOpen size={14} />Open</Button></Row>
+      </Group>
+      <Group title="What Muse AI connects to">{info?.hosts.map(([h, why]) => <div key={h} className="flex justify-between gap-6 px-4 py-2.5 text-sm"><span className="selectable font-medium">{h}</span><span className="text-right text-muted">{why}</span></div>)}</Group>
+      <Confirm open={wipe} title="Delete all conversations?" action="Delete all conversations" danger onClose={() => setWipe(false)} onConfirm={async () => { const n = await attempt(api.deleteAllConversations()); setWipe(false); if (n != null) { useStore.setState({ conversationId: null, lastReply: null }); toast(`Deleted ${n} ${n === 1 ? "conversation" : "conversations"}`, "good"); } }}>Every conversation is deleted from this computer. This cannot be undone. Export them first if you may need them.</Confirm>
+    </>
+  );
+}
+function Application({ s, info }: { s: S; info: AppInfo | null }) {
+  const [up, setUp] = useState<UpdateInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [logs, setLogs] = useState<string[] | null>(null);
+  const check = async () => { setBusy(true); const r = await attempt(api.checkUpdate()); setBusy(false); if (r) setUp(r); };
+  return (
+    <>
+      <Group title="About">
+        <Row title={`Muse AI ${info?.version ?? ""}`} hint={up ? (!up.configured ? "No update source is set, so there is nothing to check. Enter a GitHub repository below." : up.newer ? `Version ${up.latest} is available.` : "This is the latest version.") : "Updates are never installed by themselves."}>{up?.newer && up.url && <Button variant="primary" onClick={() => attempt(api.openLink(up.url!))}>Open release page</Button>}<Button busy={busy} onClick={check}>Check for updates</Button></Row>
+        <Row title="Update source" hint="The GitHub repository whose releases are checked, as owner/name."><TextField label="Update source" placeholder="owner/name" value={s.updateRepo} onSave={(updateRepo) => updateSettings({ updateRepo })} /></Row>
+      </Group>
+      <Group title="Support">
+        <Row title="Diagnostics" hint="Saves versions, hardware, settings and recent logs to a file you choose. Conversations are never included."><Button onClick={async () => { const p = await attempt(api.exportDiagnostics()); if (p) toast(`Saved to ${p}`, "good"); }}>Save report</Button></Row>
+        <Row title="Logs"><Button variant="ghost" onClick={() => attempt(api.openFolder("logs"))}>Open folder</Button><Button onClick={async () => setLogs(logs ? null : ((await attempt(api.logs())) ?? null))}>{logs ? "Hide" : "Show recent"}</Button></Row>
+        {logs && <pre className="selectable max-h-72 overflow-auto bg-(--code) p-4 font-mono text-xs leading-relaxed text-muted">{logs.length ? logs.join("\n") : "The log is empty."}</pre>}
+      </Group>
+      <Panel title="Components"><div className="p-4"><Facts rows={[["WebView", info?.webview ?? UNKNOWN], ["Data folder", info?.dataFolder ?? UNKNOWN]]} /></div></Panel>
+    </>
+  );
+}
+
+export function SettingsPage() {
+  const tab = useStore((s) => s.settingsTab);
+  const s = useStore((x) => x.settings);
+  const { hardware: h, scanning } = useStore();
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  useEffect(() => void api.appInfo().then(setInfo, () => {}), []);
+  return (
+    <div className="flex h-full">
+      <div role="tablist" aria-label="Settings sections" aria-orientation="vertical" className="relative w-48 shrink-0 border-r border-line p-2">
+        <span aria-hidden className="absolute inset-x-2 top-2 h-9 rounded-md bg-raised transition-transform duration-260 ease-(--ease)" style={{ transform: `translate3d(0, ${TABS.findIndex(([id]) => id === tab) * 36}px, 0)` }} />
+        {TABS.map(([id, l]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => useStore.setState({ settingsTab: id })} className={cx("relative block h-9 w-full rounded-md px-3 text-left transition-colors", tab === id ? "font-medium" : "text-muted hover:text-text")}>{l}</button>)}
+      </div>
+      <div role="tabpanel" className="min-w-0 flex-1 overflow-y-auto px-8 pt-6 pb-16"><div key={tab} className={cx("appear space-y-6", tab === "hardware" ? "max-w-5xl" : "max-w-3xl")}>
+        {tab === "appearance" && <Appearance s={s} />}
+        {tab === "models" && <ModelsTab s={s} />}
+        {tab === "performance" && <PerformanceTab s={s} />}
+        {tab === "privacy" && <Privacy s={s} info={info} />}
+        {tab === "application" && <Application s={s} info={info} />}
+        {tab === "hardware" && (scanning ? <Panel><div className="p-5"><ScanProgress /></div></Panel> : h ? <HardwareReport h={h} /> : <Panel><Empty title="Hardware has not been scanned" action={<Button variant="primary" onClick={() => scan()}>Scan this computer</Button>} /></Panel>)}
+      </div></div>
+    </div>
+  );
+}

@@ -1,0 +1,277 @@
+import { listen } from "@tauri-apps/api/event";
+import { ArrowUp, ChevronRight, Download, ImagePlus, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, X } from "lucide-react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { Glyph, Pulse } from "../components/brand";
+import { CopyButton, LiveMarkdown, Markdown } from "../components/Markdown";
+import { Select } from "../components/Select";
+import { Button, Confirm, IconButton, Notice, cx } from "../components/ui";
+import { api, errorText } from "../lib/api";
+import { ago, ms, time, tokens } from "../lib/format";
+import { attempt, go, modelName, startChat, toast, usableModels, useStore } from "../lib/store";
+import type { ChatParams, Conversation, Message, ModelStateName } from "../lib/types";
+import { engineName } from "./Models";
+
+const STATE: Record<ModelStateName, [string, string]> = { loading: ["Loading", "bg-accent"], ready: ["Ready", "bg-great"], generating: ["Generating", "bg-accent"], unloading: ["Unloading", "bg-limited"], offline: ["Offline", "bg-faint"], error: ["Error", "bg-bad"] };
+
+function StateDot({ model }: { model: string | null }) {
+  const s = useStore((x) => (model ? x.modelStates[model] : undefined));
+  const loaded = useStore((x) => x.local?.loaded.some((l) => l.reference === model) ?? false);
+  // A remembered "ready" goes stale when the engine unloads by itself, so trust what is loaded.
+  const name: ModelStateName = s && s.state !== "ready" && s.state !== "offline" ? s.state : loaded ? "ready" : "offline";
+  const [label, dot] = STATE[name];
+  return <span data-tip={s?.detail ?? (name === "offline" ? "Not in memory. It loads with your next message." : undefined)} className="flex items-center gap-1.5 text-sm whitespace-nowrap text-muted">{name === "generating" || name === "loading" ? <Pulse size={12} className="text-accent" /> : <span className={cx("size-2 rounded-full transition-colors", dot)} />}{label}</span>;
+}
+
+function List({ current, rev, onChanged }: { current: string | null; rev: number; onChanged: () => void }) {
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<Conversation[]>([]);
+  const [edit, setEdit] = useState<{ id: string; title: string } | null>(null);
+  const [gone, setGone] = useState<Conversation | null>(null);
+  useEffect(() => {
+    let on = true;
+    const t = setTimeout(() => api.conversations(q).then((r) => on && setRows(r), () => {}), q ? 120 : 0);
+    return () => { on = false; clearTimeout(t); };
+  }, [q, rev, current]);
+  const rename = async () => {
+    if (!edit) return;
+    const e = edit;
+    setEdit(null);
+    if (e.title.trim()) { await attempt(api.updateConversation(e.id, { title: e.title.trim() })); onChanged(); }
+  };
+  const remove = async () => {
+    if (!gone) return;
+    if ((await attempt(api.deleteConversation(gone.id).then(() => true))) && current === gone.id) useStore.setState({ conversationId: null });
+    setGone(null);
+    onChanged();
+  };
+  return (
+    <aside className="flex w-60 shrink-0 flex-col border-r border-line">
+      <div className="flex gap-1.5 p-2 pb-2.5">
+        <div className="relative min-w-0 flex-1"><Search size={14} className="absolute top-2.25 left-2.5 text-faint" /><input aria-label="Search conversations" placeholder="Search" className="field w-full pl-8" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <IconButton label="New conversation (Ctrl+N)" className="border border-line" onClick={() => startChat(null)}><Plus size={16} /></IconButton>
+      </div>
+      <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
+        {rows.map((c) => (
+          <li key={c.id} className={cx("group relative rounded-md transition-colors", c.id === current ? "bg-raised" : "hover:bg-raised/60")}>
+            {edit?.id === c.id ? <input autoFocus aria-label="Conversation name" className="field w-full" value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} onBlur={rename} onKeyDown={(e) => { if (e.key === "Enter") void rename(); if (e.key === "Escape") setEdit(null); }} /> : (
+              <>
+                <button type="button" aria-current={c.id === current || undefined} onClick={() => useStore.setState({ conversationId: c.id })} onDoubleClick={() => setEdit({ id: c.id, title: c.title })} className="block w-full px-2.5 py-1.5 text-left"><span className="block truncate">{c.title}</span><span className="block truncate text-xs text-faint">{c.snippet ?? ago(c.updatedAt)}</span></button>
+                <span className="absolute top-1.5 right-1 flex rounded-md bg-raised opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"><IconButton label="Rename" className="size-7" onClick={() => setEdit({ id: c.id, title: c.title })}><Pencil size={13} /></IconButton><IconButton label="Delete" className="size-7" onClick={() => setGone(c)}><Trash2 size={13} /></IconButton></span>
+              </>
+            )}
+          </li>
+        ))}
+        {!rows.length && <li className="px-2.5 py-4 text-sm text-faint">{q ? "Nothing matches." : "Conversations appear here."}</li>}
+      </ul>
+      <Confirm open={!!gone} title="Delete this conversation?" action="Delete conversation" danger onConfirm={remove} onClose={() => setGone(null)}>“{gone?.title}” is deleted from this computer. This cannot be undone.</Confirm>
+    </aside>
+  );
+}
+
+function Num({ label, hint, value, placeholder, step, min, max, onChange }: { label: string; hint: string; value: number | null; placeholder: string; step: number; min: number; max: number; onChange: (v: number | null) => void }) {
+  const [t, setT] = useState(value?.toString() ?? "");
+  useEffect(() => setT(value?.toString() ?? ""), [value]);
+  const save = () => {
+    const n = t.trim() === "" ? null : Number(t);
+    if (n != null && !Number.isFinite(n)) return setT(value?.toString() ?? "");
+    const v = n == null ? null : Math.min(max, Math.max(min, n));
+    setT(v?.toString() ?? "");
+    if (v !== value) onChange(v);
+  };
+  return <label className="block"><span className="text-sm">{label}</span><input type="number" inputMode="decimal" className="field mt-1 w-full" placeholder={placeholder} step={step} min={min} max={max} value={t} onChange={(e) => setT(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()} /><span className="mt-1 block text-xs text-faint">{hint}</span></label>;
+}
+
+function Params({ c, onSave, onClose }: { c: Conversation; onSave: (p: ChatParams) => void; onClose: () => void }) {
+  const s = useStore((x) => x.settings);
+  const [sys, setSys] = useState(c.params.systemPrompt);
+  useEffect(() => setSys(c.params.systemPrompt), [c.id]);
+  const set = (p: Partial<ChatParams>) => onSave({ ...c.params, systemPrompt: sys, ...p });
+  return (
+    <aside aria-label="Conversation settings" className="appear w-72 shrink-0 space-y-4 overflow-y-auto border-l border-line p-4">
+      <div className="flex items-center justify-between"><h2 className="font-semibold">Conversation settings</h2><IconButton label="Close settings" onClick={onClose}><X size={15} /></IconButton></div>
+      <label className="block"><span className="text-sm">System prompt</span><textarea className="field mt-1 h-32 w-full resize-y" placeholder="How the model should behave" value={sys} onChange={(e) => setSys(e.target.value)} onBlur={() => sys !== c.params.systemPrompt && set({ systemPrompt: sys })} /></label>
+      <Num label="Temperature" hint="Lower is more predictable, higher more varied." placeholder="Model default" min={0} max={2} step={0.1} value={c.params.temperature} onChange={(temperature) => set({ temperature })} />
+      <Num label="Top-p" hint="Limits choices to the most likely words." placeholder="Model default" min={0} max={1} step={0.05} value={c.params.topP} onChange={(topP) => set({ topP })} />
+      <Num label="Maximum reply length" hint="In tokens. Empty means no limit." placeholder="No limit" min={1} max={131072} step={128} value={c.params.maxTokens} onChange={(maxTokens) => set({ maxTokens })} />
+      <Num label="Context length" hint={`How much the model remembers. More uses more memory. Changing it reloads the model. Limit ${tokens(s.maxContext)}.`} placeholder={`Default (${s.defaultContext})`} min={512} max={s.maxContext} step={1024} value={c.params.context} onChange={(context) => set({ context })} />
+    </aside>
+  );
+}
+
+const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Message; live: boolean; last: boolean; onEdit: (id: string, text: string) => void; onRetry: () => void }) {
+  const [edit, setEdit] = useState<string | null>(null);
+  const [think, setThink] = useState(false);
+  // Keep the paced version until it has caught up, so the end of a reply does not jump in.
+  const [wrote, setWrote] = useState(live);
+  useEffect(() => { if (live) return setWrote(true); const t = setTimeout(() => setWrote(false), 700); return () => clearTimeout(t); }, [live]);
+  const err = m.status.startsWith("error: ") ? m.status.slice(7) : null;
+  const st = m.stats;
+  if (m.role === "user")
+    return (
+      <article aria-label="You" className="rise group flex flex-col items-end">
+        {m.images.length > 0 && <div className="mb-1.5 flex flex-wrap justify-end gap-2">{m.images.map((i, n) => <img key={n} alt={`Attached image ${n + 1}`} src={`data:image/${i.startsWith("iVBOR") ? "png" : i.startsWith("UklG") ? "webp" : "jpeg"};base64,${i}`} className="max-h-48 rounded-lg border border-line" />)}</div>}
+        {edit != null ? (
+          <div className="w-full max-w-[85%]"><textarea autoFocus aria-label="Edit message" className="field w-full resize-y text-base" rows={Math.min(12, edit.split("\n").length + 1)} value={edit} onChange={(e) => setEdit(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setEdit(null)} /><div className="mt-2 flex items-center justify-end gap-2"><span className="flex-1 text-sm text-faint">Later messages are replaced.</span><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" disabled={!edit.trim()} onClick={() => { onEdit(m.id, edit); setEdit(null); }}>Save and resend</Button></div></div>
+        ) : m.content && <div className="selectable max-w-[85%] rounded-lg bg-raised px-4 py-2.5 break-words whitespace-pre-wrap">{m.content}</div>}
+        {edit == null && <div className="mt-0.5 flex items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"><span className="mr-1 text-xs text-faint">{time(m.createdAt)}</span><CopyButton text={() => m.content} /><button type="button" onClick={() => setEdit(m.content)} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted hover:bg-raised hover:text-text"><Pencil size={13} />Edit</button></div>}
+      </article>
+    );
+  return (
+    <article aria-label="Reply" className="rise group">
+      {m.reasoning && <div className="mb-2"><button type="button" aria-expanded={think} onClick={() => setThink(!think)} className="flex items-center gap-1 text-sm text-muted hover:text-text"><ChevronRight size={14} className={cx("transition-transform", think && "rotate-90")} />{live && !m.content ? "Thinking" : "Thoughts"}</button>{think && <div className="mt-1.5 border-l-2 border-line pl-3 text-sm text-muted"><Markdown text={m.reasoning} /></div>}</div>}
+      {m.content ? (wrote ? <LiveMarkdown text={m.content} live={live} /> : <Markdown text={m.content} />) : live && !m.reasoning && <Pulse size={18} className="text-accent" />}
+      {err && <div className="mt-2"><Notice tone="bad" action={last ? <Button onClick={onRetry}>Try again</Button> : undefined}>{err}</Notice></div>}
+      {!live && (
+        <footer className="appear tnum mt-2 flex flex-wrap items-center gap-x-1 text-xs text-faint">
+          <span className="mr-1">{[time(m.createdAt), modelName(m.model), st?.tokensPerSecond != null && `${st.tokensPerSecond.toFixed(1)} tokens/s`, st?.ttftMs != null && `first token ${ms(st.ttftMs)}`, m.status === "stopped" && "stopped", m.status === "interrupted" && "interrupted when the app closed", st?.finish === "length" && "cut at the length limit", !!st?.trimmed && `${st.trimmed} oldest messages left out to fit the context`].filter(Boolean).join(", ")}</span>
+          <span className={cx("flex transition-opacity", !last && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100")}>{m.content && <CopyButton text={() => m.content} />}{last && !err && <button type="button" onClick={onRetry} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-muted hover:bg-raised hover:text-text"><RefreshCw size={13} />Regenerate</button>}</span>
+        </footer>
+      )}
+    </article>
+  );
+});
+
+const toBase64 = (f: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.onerror = () => no(r.error); r.readAsDataURL(f); });
+
+export function Chat() {
+  const id = useStore((s) => s.conversationId);
+  const local = useStore((s) => s.local);
+  const saveHistory = useStore((s) => s.settings.saveHistory);
+  const models = usableModels(local);
+  const [conv, setConv] = useState<Conversation | null>(null);
+  const [msgs, setMsgs] = useState<Message[]>([]);
+  const [live, setLive] = useState(false);
+  const [text, setText] = useState("");
+  const [imgs, setImgs] = useState<string[]>([]);
+  const [open, setOpen] = useState(false);
+  const [rev, setRev] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const cur = useRef(id);
+  cur.current = id;
+  const scroller = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const file = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  // Text can arrive before the call that started the reply returns, so it is also kept here by message.
+  const early = useRef(new Map<string, Message | { content: string; reasoning: string | null }>());
+  const caught = (m: Message): Message => ({ ...m, ...early.current.get(m.id) });
+  const changed = useCallback(() => setRev((r) => r + 1), []);
+
+  // Open the newest conversation when none is chosen.
+  useEffect(() => { if (!id) void api.conversations("").then((r) => r[0] && !useStore.getState().conversationId && useStore.setState({ conversationId: r[0].id }), () => {}); }, [id, rev]);
+  useEffect(() => {
+    setMsgs([]); setConv(null); setLive(false); setError(null); setImgs([]);
+    stick.current = true;
+    if (!id) return;
+    let on = true;
+    Promise.all([api.conversations(""), api.messages(id), api.activeChats()]).then(([cs, ms, act]) => { if (on) { setConv(cs.find((c) => c.id === id) ?? null); setMsgs(ms); setLive(act.includes(id)); box.current?.focus(); } }, (e) => on && setError(errorText(e)));
+    return () => { on = false; };
+  }, [id]);
+  useEffect(() => { if (id) void api.conversations("").then((cs) => setConv(cs.find((c) => c.id === id) ?? null), () => {}); }, [rev]);
+  useEffect(() => {
+    const offs = [
+      listen<{ conversationId: string; messageId: string; text: string; reasoning: string }>("chat:delta", ({ payload: p }) => {
+        const add = <M extends { content: string; reasoning: string | null }>(m: M): M => ({ ...m, content: m.content + p.text, reasoning: p.reasoning ? (m.reasoning ?? "") + p.reasoning : m.reasoning });
+        early.current.set(p.messageId, add(early.current.get(p.messageId) ?? { content: "", reasoning: null }));
+        if (p.conversationId === cur.current) setMsgs((ms) => ms.map((m) => (m.id === p.messageId ? add(m) : m)));
+      }),
+      listen<Message>("chat:done", ({ payload: p }) => { early.current.clear(); early.current.set(p.id, p); if (p.conversationId === cur.current) { setMsgs((ms) => ms.map((m) => (m.id === p.id ? p : m))); setLive(false); } changed(); }),
+    ];
+    return () => offs.forEach((o) => void o.then((f) => f()));
+  }, []);
+  // Follow the reply as it grows, unless the reader has scrolled up.
+  const has = msgs.length > 0;
+  useEffect(() => {
+    const e = scroller.current, inner = e?.firstElementChild;
+    if (!e || !inner) return;
+    const ro = new ResizeObserver(() => { if (stick.current) e.scrollTop = e.scrollHeight; });
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, [has, id]);
+
+  // Settle on what is saved when a call fails, so the screen never shows a message that is not stored.
+  const resync = async () => { if (id) { const m = await api.messages(id).catch(() => null); if (m && cur.current === id) setMsgs(m); setLive((await api.activeChats().catch((): string[] => [])).includes(id)); } };
+  const place = (...add: Message[]) => setMsgs((ms) => { const o = [...ms]; for (const m of add) { const i = o.findIndex((x) => x.id === m.id); if (i < 0) o.push(caught(m)); } return o; });
+  const send = async () => {
+    if ((!text.trim() && !imgs.length) || live) return;
+    let to = id;
+    if (!to) { const c = await attempt(api.createConversation(models[0]?.reference ?? null, { systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null })); if (!c) return; to = c.id; }
+    const [t, i] = [text, imgs];
+    setText(""); setImgs([]); setLive(true); setError(null);
+    stick.current = true;
+    try {
+      const [u, a] = await api.send(to, t, i);
+      if (cur.current === to) place(u, a); else useStore.setState({ conversationId: to });
+    } catch (e) {
+      setError(errorText(e)); await resync();
+      // Give the words back unless the message was already stored.
+      const kept = to ? await api.messages(to).catch(() => []) : [];
+      if (kept.at(-1)?.role !== "user") { setText(t); setImgs(i); }
+    }
+    changed();
+  };
+  const again = useCallback(async () => {
+    const c = cur.current;
+    if (!c) return;
+    setLive(true); setError(null);
+    try { const a = await api.regenerate(c); setMsgs((ms) => { const n = ms.findLastIndex((m) => m.role === "user"); return [...ms.slice(0, n + 1), caught(a)]; }); } catch (e) { setError(errorText(e)); await resync(); }
+  }, [id]);
+  const editMsg = useCallback(async (mid: string, t: string) => {
+    setLive(true); setError(null);
+    try { const a = await api.editMessage(mid, t); setMsgs((ms) => { const n = ms.findIndex((m) => m.id === mid); return [...ms.slice(0, n), { ...ms[n]!, content: t }, caught(a)]; }); } catch (e) { setError(errorText(e)); await resync(); }
+  }, [id]);
+  const patch = async (p: Parameters<typeof api.updateConversation>[1]) => { if (!conv) return; const c = await attempt(api.updateConversation(conv.id, p)); if (c) setConv(c); };
+  const attach = async (fs: Iterable<File>) => {
+    const ok = [...fs].filter((f) => /^image\/(png|jpeg|webp)$/.test(f.type));
+    if (!ok.length) return void toast("Attach PNG, JPEG or WebP images.", "bad");
+    if (ok.some((f) => f.size > 12 * 1024 ** 2)) return void toast("Images can be at most 12 MB each.", "bad");
+    const b: string[] | undefined = await attempt(Promise.all(ok.map(toBase64)));
+    if (b) setImgs((x) => [...x, ...b].slice(0, 6));
+  };
+  const model = local?.models.find((m) => m.reference === conv?.model);
+  const usable = !!conv?.model && models.some((m) => m.reference === conv.model);
+  return (
+    <div className="flex h-full">
+      <List current={id} rev={rev} onChanged={changed} />
+      <section className="flex min-w-0 flex-1 flex-col">
+        {conv && (
+          <div className="flex h-12 shrink-0 items-center gap-3 border-b border-line pr-3 pl-2.5">
+            <Select label="Model" className="max-w-96 min-w-0 border-transparent bg-transparent text-base font-medium hover:bg-raised" disabled={live} value={conv.model ?? ""} onChange={(m) => patch({ model: m })}
+              options={[...(usable ? [] : [{ value: conv.model ?? "", label: conv.model ? `${modelName(conv.model)} (not available)` : "Choose a model" }]), ...models.map((m) => ({ value: m.reference, label: m.name, hint: [m.quant, engineName(m.runtime)].filter(Boolean).join(", ") }))]} />
+            <StateDot model={conv.model} />
+            <span className="flex-1" />
+            {!saveHistory && <span className="text-sm text-limited">New conversations are not kept</span>}
+            <IconButton label="Export conversation" disabled={!msgs.length} onClick={() => attempt(api.exportConversations(conv.id, "markdown")).then((p) => p && toast(`Saved to ${p}`, "good"))}><Download size={15} /></IconButton>
+            <IconButton label="Conversation settings" active={open} onClick={() => setOpen(!open)}><SlidersHorizontal size={15} /></IconButton>
+          </div>
+        )}
+        <div ref={scroller} onScroll={(e) => { const t = e.currentTarget; stick.current = t.scrollHeight - t.scrollTop - t.clientHeight < 60; }} className="min-h-0 flex-1 overflow-y-auto">
+          {msgs.length ? <div className="mx-auto max-w-3xl space-y-6 px-6 py-6">{msgs.map((m, i) => <Bubble key={m.id} m={m} live={live && i === msgs.length - 1} last={i === msgs.length - 1} onEdit={editMsg} onRetry={again} />)}</div> : (
+            <div className="appear mx-auto flex h-full max-w-3xl flex-col justify-end px-6 pb-7">
+              {model && usable && <Glyph seed={model.architecture ?? model.name} size={48} />}
+              <h2 className="mt-5 text-2xl font-semibold tracking-tight">{local && !models.length ? "No model to chat with" : model && usable ? model.name : conv ? "Choose a model above" : "Start a conversation"}</h2>
+              <p className="mt-1 max-w-lg text-muted">{local && !models.length ? "Download a model that fits this computer, or import one you already have." : "It runs on this computer. Nothing you write here leaves it."}</p>
+              {local && !models.length && <div className="mt-5"><Button variant="primary" onClick={() => go("explore")}>Explore models</Button></div>}
+            </div>
+          )}
+        </div>
+        <div className="mx-auto w-full max-w-3xl px-6 pb-5">
+          {error && <div className="mb-2"><Notice tone="bad" action={msgs.at(-1)?.role === "user" ? <Button onClick={again}>Try again</Button> : undefined}>{error}</Notice></div>}
+          <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files.length) void attach(e.dataTransfer.files); }} className="rounded-xl border border-line bg-panel shadow-[inset_0_1px_0_var(--edge)] transition-colors focus-within:border-faint/70">
+            {imgs.length > 0 && <div className="flex flex-wrap gap-2 px-3 pt-3">{imgs.map((i, n) => <button key={n} type="button" aria-label={`Remove image ${n + 1}`} title="Remove" onClick={() => setImgs(imgs.filter((_, k) => k !== n))} className="group relative size-14 overflow-hidden rounded-md border border-line"><img alt="" src={`data:image/png;base64,${i}`} className="size-full object-cover" /><span className="absolute inset-0 flex items-center justify-center bg-[#0009] text-[#fff] opacity-0 group-hover:opacity-100"><X size={16} /></span></button>)}</div>}
+            <textarea ref={box} aria-label="Message" rows={1} value={text} disabled={!models.length} placeholder={models.length ? "Write a message" : "Install a model to start chatting"} className="block max-h-56 w-full resize-none bg-transparent px-4 pt-3 pb-1 outline-none! [field-sizing:content] placeholder:text-faint" onChange={(e) => { setText(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }}
+              onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length && model?.vision) { e.preventDefault(); void attach(f); } }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
+            <div className="flex items-center gap-1 px-2 pb-2">
+              <input ref={file} type="file" hidden multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => { if (e.target.files) void attach(e.target.files); e.target.value = ""; }} />
+              <IconButton label={model?.vision ? "Attach images" : "This model cannot see images"} disabled={!model?.vision} onClick={() => file.current?.click()}><ImagePlus size={16} /></IconButton>
+              <span className="flex-1 pr-2 text-right text-xs text-faint">Shift+Enter for a new line</span>
+              {live ? <button type="button" aria-label="Stop" data-tip="Stop" onClick={() => id && attempt(api.stop(id))} className="flex size-8 items-center justify-center rounded-md bg-text text-bg transition-transform active:scale-[0.92]"><Square size={12} fill="currentColor" /></button> : <button type="button" aria-label="Send" data-tip="Send" disabled={(!text.trim() && !imgs.length) || (!!conv && !usable)} onClick={send} className="flex size-8 items-center justify-center rounded-md bg-accent text-on-accent transition-[background-color,color,transform] active:scale-[0.92] disabled:bg-raised disabled:text-faint"><ArrowUp size={17} /></button>}
+            </div>
+          </div>
+        </div>
+      </section>
+      {open && conv && <Params c={conv} onSave={(params) => patch({ params })} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}

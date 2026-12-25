@@ -1,0 +1,114 @@
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { MotionConfig } from "motion/react";
+import { useEffect, type ComponentType } from "react";
+import { Compare, CompareBar } from "./components/Compare";
+import { DownloadDialog, DownloadsPanel } from "./components/Downloads";
+import { FirstRun } from "./components/Hardware";
+import { ModelDetail } from "./components/ModelDetail";
+import { NAV, Palette, Sidebar, TopBar } from "./components/Shell";
+import { Pulse } from "./components/brand";
+import { Tooltips } from "./components/Tooltip";
+import { Notice, Toasts } from "./components/ui";
+import { go, startChat, updateSettings, useStore, type Page } from "./lib/store";
+import type { Settings } from "./lib/types";
+import { Benchmarks } from "./pages/Benchmarks";
+import { Chat } from "./pages/Chat";
+import { Explore } from "./pages/Explore";
+import { Home } from "./pages/Home";
+import { Models } from "./pages/Models";
+import { Performance } from "./pages/Performance";
+import { SettingsPage } from "./pages/Settings";
+
+const PAGES: Record<Page, ComponentType> = { home: Home, explore: Explore, models: Models, chat: Chat, performance: Performance, benchmarks: Benchmarks, settings: SettingsPage };
+
+function useAppearance(s: Settings | null) {
+  useEffect(() => {
+    if (!s) return;
+    const root = document.documentElement;
+    const light = matchMedia("(prefers-color-scheme: light)");
+    const calm = matchMedia("(prefers-reduced-motion: reduce)");
+    const apply = () => {
+      const theme = s.theme === "system" ? (light.matches ? "light" : "dark") : s.theme;
+      root.dataset.animation = calm.matches ? "off" : s.animation;
+      if (root.dataset.theme && theme !== root.dataset.theme && root.dataset.animation === "full") {
+        root.dataset.fading = "";
+        setTimeout(() => delete root.dataset.fading, 240);
+      }
+      root.dataset.theme = theme;
+    };
+    apply();
+    light.addEventListener("change", apply);
+    calm.addEventListener("change", apply);
+    return () => {
+      light.removeEventListener("change", apply);
+      calm.removeEventListener("change", apply);
+    };
+  }, [s?.theme, s?.animation]);
+  useEffect(() => {
+    if (s) getCurrentWebview().setZoom(s.uiScale).catch(() => {});
+  }, [s?.uiScale]);
+}
+
+function useShortcuts() {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const s = useStore.getState();
+      if (!s.settings?.onboarded) return;
+      const k = e.key.toLowerCase();
+      const scale = (v: number) => void updateSettings({ uiScale: Math.round(Math.min(1.5, Math.max(0.8, v)) * 10) / 10 });
+      if (k === "k") useStore.setState({ palette: !s.palette });
+      else if (k === "n") void startChat(null);
+      else if (k === ",") go("settings");
+      else if (k === "j") useStore.setState({ downloadsOpen: !s.downloadsOpen });
+      else if (k === "=" || k === "+") scale(s.settings.uiScale + 0.1);
+      else if (k === "-") scale(s.settings.uiScale - 0.1);
+      else if (k === "0") scale(1);
+      else if (/^[1-7]$/.test(k)) go(NAV[+k - 1]!.id);
+      else return;
+      e.preventDefault();
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, []);
+}
+
+export function App() {
+  const { ready, fatal, settings, page } = useStore();
+  useAppearance(settings);
+  useShortcuts();
+  const View = PAGES[page];
+  if (!ready)
+    return (
+      <div className="flex h-full flex-col">
+        <TopBar bare />
+        <div className="flex flex-1 items-center justify-center p-10">{fatal ? <Notice tone="bad">Muse AI could not start: {fatal}</Notice> : <Pulse size={28} className="text-muted" />}</div>
+      </div>
+    );
+  return (
+    <MotionConfig reducedMotion={settings.animation === "full" ? "user" : "always"} transition={settings.animation === "off" ? { duration: 0 } : undefined}>
+      <div className="flex h-full flex-col">
+        <TopBar bare={!settings.onboarded} />
+        {settings.onboarded ? (
+          <div className="flex min-h-0 flex-1">
+            <Sidebar />
+            <main className="relative min-w-0 flex-1 overflow-hidden rounded-tl-xl border-t border-l border-line bg-bg">
+              {/* The key restarts a CSS entrance, which runs on the compositor and cannot get stuck. */}
+              <div key={page} className="rise h-full"><View /></div>
+              {page !== "chat" && <CompareBar />}
+            </main>
+          </div>
+        ) : (
+          <div className="min-h-0 flex-1"><FirstRun /></div>
+        )}
+      </div>
+      <DownloadsPanel />
+      <ModelDetail />
+      <Compare />
+      <DownloadDialog />
+      <Palette />
+      <Toasts />
+      <Tooltips />
+    </MotionConfig>
+  );
+}

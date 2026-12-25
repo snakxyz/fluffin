@@ -1,0 +1,8 @@
+node_modules/
+dist/
+target/
+src-tauri/gen/
+*.log
+tests/e2e/out/
+tests/e2e/shots/
+release/

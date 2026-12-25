@@ -1,0 +1,335 @@
+@import "tailwindcss";
+@import "@fontsource-variable/hanken-grotesk";
+@import "@fontsource-variable/jetbrains-mono";
+
+@theme inline {
+  --color-*: initial;
+  --color-frame: var(--frame);
+  --color-bg: var(--bg);
+  --color-cell: var(--cell);
+  --color-used: var(--used);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-great: var(--great);
+  --color-good: var(--good);
+  --color-limited: var(--limited);
+  --color-bad: var(--bad);
+  --color-transparent: transparent;
+  --font-sans: "Hanken Grotesk Variable", "Segoe UI Variable", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", Consolas, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.1875rem;
+  --text-2xl: 1.625rem;
+  --ease-out: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --default-transition-duration: 140ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+
+:root {
+  color-scheme: dark;
+  --frame: #111215;
+  --bg: #17181c;
+  --panel: #1d1f24;
+  --raised: #282b32;
+  --line: #2a2d34;
+  --edge: #ffffff0d;
+  --pill: #282b32;
+  --text: #f3f4f6;
+  --muted: #a6abb7;
+  --faint: #7f8594;
+  --accent: #7886ff;
+  --accent-soft: #7886ff1f;
+  --on-accent: #0c0d1c;
+  --cell: #262930;
+  --used: #565c69;
+  --great: #41c08f;
+  --good: #6db7e0;
+  --limited: #e2a945;
+  --bad: #ea736b;
+  --code: #131418;
+  --shadow: 0 1px 1px #0003, 0 8px 24px -6px #0007, 0 24px 60px -20px #0009;
+  --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --frame: #e6e8ed;
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --raised: #e9ebf0;
+  --line: #dcdfe5;
+  --edge: transparent;
+  --pill: #ffffff;
+  --text: #17191e;
+  --muted: #535967;
+  --faint: #6a707e;
+  --accent: #4857dc;
+  --accent-soft: #4857dc17;
+  --on-accent: #ffffff;
+  --cell: #e3e6ec;
+  --used: #a3a9b7;
+  --great: #137a55;
+  --good: #1f6f9f;
+  --limited: #8d5b00;
+  --bad: #bb3a33;
+  --code: #f1f3f6;
+  --shadow: 0 1px 2px #1018280f, 0 10px 28px -8px #10182826, 0 24px 60px -20px #10182830;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  @apply bg-frame font-sans text-base text-text antialiased;
+  line-height: 1.5;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+button,
+select,
+[role="tab"] {
+  cursor: default;
+}
+.selectable,
+input,
+textarea {
+  user-select: text;
+}
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+::selection {
+  background: var(--accent-soft);
+}
+/* Motion. Only opacity and transform move, so it runs on the compositor at the display's own rate. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes voice {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  45% {
+    transform: scaleY(1);
+  }
+}
+@keyframes sheen {
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+@utility rise {
+  animation: rise 320ms var(--ease) backwards;
+  animation-delay: calc(min(var(--i, 0), 12) * 24ms);
+}
+@utility appear {
+  animation: appear 180ms ease-out backwards;
+}
+@utility grow-x {
+  transform-origin: left;
+  animation: grow-x 520ms var(--ease) backwards;
+}
+/* Memory is always drawn as cells, here as fine ticks. */
+@utility ticks {
+  mask-image: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 5px);
+}
+/* One line of the catalogue. Shared by its header so columns stay aligned. */
+@utility model-row {
+  display: grid;
+  align-items: center;
+  column-gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr) 7.5rem 6rem 5.5rem 10rem 4rem;
+  content-visibility: auto;
+}
+@utility lift {
+  box-shadow: var(--shadow);
+}
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--panel);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translate3d(-100%, 0, 0);
+  background: linear-gradient(90deg, transparent, var(--raised), transparent);
+  opacity: 0.6;
+  animation: sheen 1.5s ease-in-out infinite;
+}
+.writing > .md:last-child > :last-child::after {
+  content: "";
+  display: inline-block;
+  width: 3px;
+  height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.15em;
+  border-radius: 1px;
+  background: var(--accent);
+  animation: blink 1s steps(2) infinite;
+}
+/* Colours fade when the theme changes. A view transition would swallow clicks meanwhile. */
+[data-fading] * {
+  transition:
+    background-color 200ms ease-out,
+    border-color 200ms ease-out,
+    color 200ms ease-out,
+    fill 200ms ease-out !important;
+}
+
+[data-animation="reduced"] .rise,
+[data-animation="reduced"] .grow-x {
+  animation-name: appear;
+  animation-delay: 0ms;
+}
+[data-animation="off"] *,
+[data-animation="off"] *::before,
+[data-animation="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@layer components {
+  .field {
+    @apply h-8 rounded-md border border-line bg-panel px-2.5 text-sm text-text outline-none transition-[border-color,box-shadow] placeholder:text-faint hover:border-faint/60 focus:border-accent disabled:opacity-50;
+    &:focus {
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    &[type="number"] {
+      appearance: textfield;
+    }
+  }
+  textarea.field {
+    @apply h-auto py-2;
+  }
+}
+
+/* Markdown in chat */
+.md {
+  @apply leading-relaxed;
+  overflow-wrap: anywhere;
+}
+.md > * + * {
+  margin-top: 0.75em;
+}
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  @apply font-semibold;
+  font-size: 1.08em;
+  margin-top: 1.2em;
+}
+.md ul,
+.md ol {
+  padding-left: 1.4em;
+}
+.md ul {
+  list-style: disc;
+}
+.md ol {
+  list-style: decimal;
+}
+.md li + li {
+  margin-top: 0.25em;
+}
+.md a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.md blockquote {
+  border-left: 2px solid var(--line);
+  padding-left: 0.9em;
+  color: var(--muted);
+}
+.md table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.md th,
+.md td {
+  border: 1px solid var(--line);
+  padding: 0.35em 0.7em;
+  text-align: left;
+}
+.md :not(pre) > code {
+  @apply rounded bg-raised px-1 py-0.5 font-mono;
+  font-size: 0.9em;
+}
+.md hr {
+  border-color: var(--line);
+}
+.hljs-comment,
+.hljs-quote {
+  color: var(--faint);
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-section {
+  color: var(--accent);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute {
+  color: var(--great);
+}
+.hljs-number,
+.hljs-built_in,
+.hljs-type,
+.hljs-symbol {
+  color: var(--limited);
+}
+.hljs-title,
+.hljs-name,
+.hljs-attr,
+.hljs-variable {
+  color: var(--good);
+}
+.hljs-deletion {
+  color: var(--bad);
+}

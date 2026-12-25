@@ -1,0 +1,143 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, expect, test, vi } from "vitest";
+import { backend, card, compat, emit, message, model, settings } from "./fake";
+
+const GB = 1024 ** 3;
+/** Fresh modules per test, because the store lives for the life of the window. */
+async function start(over: Parameters<typeof backend>[0] = {}) {
+  const b = backend(over);
+  const { App } = await import("../../src/App");
+  const { boot } = await import("../../src/lib/store");
+  render(<App />);
+  await act(() => boot());
+  return { ...b, user: userEvent.setup() };
+}
+beforeEach(() => vi.resetModules());
+const nav = (n: string) => within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: n });
+
+test("first run asks before scanning and shows what was found", async () => {
+  const { user, of } = await start({ get_settings: () => ({ ...settings, onboarded: false }), get_hardware: () => null });
+  expect(of("scan_hardware")).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: "Scan this computer" }));
+  expect(await screen.findByText("Test CPU 9")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Open Muse AI" }));
+  expect(await screen.findByText("Welcome to Muse AI.")).toBeTruthy();
+  expect(of("set_settings").at(-1).settings.onboarded).toBe(true);
+});
+
+test("filters reach the catalogue query", async () => {
+  const { user, of } = await start();
+  await user.click(nav("Explore models"));
+  expect(await screen.findByText("Model 1")).toBeTruthy();
+  await user.click(screen.getByRole("combobox", { name: "Purpose" }));
+  await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Coding" }));
+  screen.getByRole("combobox", { name: "Source" }).focus();
+  await user.keyboard("{ArrowDown}oll{Enter}");
+  await user.type(screen.getByLabelText("Search the catalogue"), "qwen");
+  await waitFor(() => expect(of("catalog_query").at(-1).query).toMatchObject({ category: "coding", source: "ollama", text: "qwen", page: 0 }));
+});
+
+test("a download starts only after the confirmation dialog", async () => {
+  const plan = { key: "hf:maker/model-1", variant: "q4.gguf", name: "Model 1", license: "mit", url: "", folder: "C:\\m", files: 1, size: 4 * GB, free: 200 * GB, projectorSize: null, verifiable: true, compat: compat(), installed: false, downloading: false, blocked: null };
+  const { user, of } = await start({
+    model_detail: () => ({ entry: card(1), variants: [{ id: "q4.gguf", label: "Q4_K_M", quant: "Q4_K_M", bits: 4.8, size: 4 * GB, sizeExact: true, files: [], params: 7e9, compat: compat() }], projector: null, header: null, summary: null, recommended: "q4.gguf", fetchedAt: "2026-01-01T00:00:00Z" }),
+    plan_download: () => plan,
+    start_download: () => ({ id: "j", key: plan.key, variant: plan.variant, name: "Model 1", creator: "", source: "", dir: "", ollama: null, total: 4 * GB, downloaded: 0, speed: 0, etaSeconds: null, state: "queued", error: null, verified: false, createdAt: "", finishedAt: null }),
+  });
+  await user.click(nav("Explore models"));
+  await user.click(await screen.findByRole("button", { name: "Model 1" }));
+  await user.click(await screen.findByRole("button", { name: "Download Q4_K_M" }));
+  const d = await screen.findByRole("dialog", { name: "Download this model?" });
+  for (const t of ["Required storage", "Available storage", "Estimated memory use", "4.0 GB", "200 GB"]) expect((await within(d).findAllByText(t)).length).toBeGreaterThan(0);
+  expect(of("start_download")).toHaveLength(0);
+  await user.click(within(d).getByRole("button", { name: "Download model" }));
+  await waitFor(() => expect(of("start_download")).toEqual([{ key: plan.key, variant: plan.variant, confirmedBytes: 4 * GB }]));
+});
+
+test("a blocked download cannot be confirmed", async () => {
+  const { user } = await start({ plan_download: () => ({ key: "k", variant: "v", name: "Big", license: null, url: "", folder: "", files: 1, size: 900 * GB, free: 10 * GB, projectorSize: null, verifiable: true, compat: null, installed: false, downloading: false, blocked: "Not enough free space." }) });
+  const { useStore } = await import("../../src/lib/store");
+  act(() => useStore.setState({ confirm: { key: "k", variant: "v" } }));
+  expect(await screen.findByText("Not enough free space.")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Download model" }) as HTMLButtonElement).disabled).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+});
+
+const conv = { id: "c1", title: "First", model: model.reference, params: { systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null }, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", snippet: null };
+const u = message({ id: "u", content: "Hi" });
+const a = message({ id: "a", seq: 2, role: "assistant", status: "streaming" });
+
+test("text that streams before the send call returns is not lost", async () => {
+  const { user } = await start({ list_conversations: () => [conv], send_message: () => { emit("chat:delta", { conversationId: "c1", messageId: "a", text: "Hel", reasoning: "" }); return [u, a]; } });
+  await user.click(nav("Chat"));
+  const box = await screen.findByLabelText("Message");
+  await waitFor(() => expect(screen.getByLabelText("Model")).toBeTruthy());
+  await user.type(box, "Hi{Enter}");
+  expect(await screen.findByText("Hel")).toBeTruthy();
+  act(() => emit("chat:delta", { conversationId: "c1", messageId: "a", text: "lo", reasoning: "" }));
+  expect(await screen.findByText("Hello")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+  act(() => emit("chat:done", { ...a, content: "Hello", status: "done" }));
+  expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy();
+  expect(screen.getByText("Regenerate")).toBeTruthy();
+});
+
+test("a failed send shows the reason and gives the text back", async () => {
+  const { user } = await start({ list_conversations: () => [conv], send_message: () => { throw { kind: "engine", message: "The engine is not running." }; } });
+  await user.click(nav("Chat"));
+  await waitFor(() => expect(screen.getByLabelText("Model")).toBeTruthy());
+  await user.type(screen.getByLabelText("Message"), "Hi{Enter}");
+  expect(await screen.findByText("The engine is not running.")).toBeTruthy();
+  await waitFor(() => expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("Hi"));
+});
+
+test("model output cannot inject HTML, load images or navigate", async () => {
+  const evil = "<img src=x onerror=alert(1)><script>alert(1)</script> ![p](https://evil.test/x.png) [link](https://example.com) \n\n```js\nlet a = 1;\n```";
+  const { user, of } = await start({ list_conversations: () => [conv], get_messages: () => [u, { ...a, content: evil, status: "done" }], open_link: () => null });
+  await user.click(nav("Chat"));
+  const reply = await screen.findByRole("article", { name: "Reply" });
+  expect(reply.querySelector("img,script")).toBeNull();
+  expect(within(reply).getByText("Copy code")).toBeTruthy();
+  await user.click(within(reply).getByText("link"));
+  expect(of("open_link")).toEqual([{ url: "https://example.com" }]);
+});
+
+test("settings save, and roll back when refused", async () => {
+  let refuse = false;
+  const { user, of } = await start({ set_settings: (x) => { if (refuse) throw { kind: "invalid", message: "Refused." }; return x.settings; } });
+  await user.click(nav("Settings"));
+  await user.click(await screen.findByRole("radio", { name: "Light" }));
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+  expect(of("set_settings").at(-1).settings.theme).toBe("light");
+  refuse = true;
+  await user.click(screen.getByRole("radio", { name: "Dark" }));
+  expect(await screen.findByText("Refused.")).toBeTruthy();
+  expect(document.documentElement.dataset.theme).toBe("light");
+});
+
+test("destructive actions ask first", async () => {
+  const { user, of } = await start({ remove_model: () => 4 * GB });
+  await user.click(nav("My models"));
+  await user.click(await screen.findByRole("button", { name: "Remove Test 7B" }));
+  expect(of("remove_model")).toHaveLength(0);
+  await user.click(await screen.findByRole("button", { name: "Delete model" }));
+  await waitFor(() => expect(of("remove_model")).toEqual([{ reference: model.reference }]));
+});
+
+test("unavailable graphics measurements are stated, not invented", async () => {
+  const { user } = await start({ watch_performance: () => [1, 2].map((i) => ({ at: `2026-01-01T00:00:0${i}Z`, cpu: 20 + i, ramUsed: 6 * GB, ramTotal: 16 * GB, gpus: [{ name: "Test GPU", utilization: null, vramUsed: null, vramTotal: 8 * GB, temperature: null, source: "none" }], speed: null })) });
+  await user.click(nav("Performance"));
+  expect((await screen.findAllByText("Not reported by driver")).length).toBe(3);
+  expect(screen.getByText("22%")).toBeTruthy();
+  expect(screen.getByText("Idle")).toBeTruthy();
+});
+
+test("keyboard: Ctrl+K opens search and Enter runs the choice", async () => {
+  const { user } = await start();
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(await screen.findByRole("combobox", { name: "Search" }), "bench");
+  await waitFor(() => expect(screen.getAllByRole("option").some((o) => o.textContent === "Benchmarks")).toBe(true));
+  await user.click(screen.getByRole("option", { name: "Benchmarks" }));
+  expect(await screen.findByText("Run a benchmark")).toBeTruthy();
+});

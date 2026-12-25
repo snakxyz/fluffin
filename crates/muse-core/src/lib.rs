@@ -1,0 +1,19 @@
+//! Everything Muse AI does, independent of its window. See docs/ARCHITECTURE.md.
+pub mod app;
+pub mod bench;
+pub mod catalog;
+pub mod chat;
+pub mod compat;
+pub mod db;
+pub mod diag;
+pub mod downloads;
+pub mod error;
+pub mod events;
+pub mod gguf;
+pub mod hardware;
+pub mod installed;
+pub mod net;
+pub mod perf;
+pub mod runtime;
+pub mod settings;
+pub mod util;

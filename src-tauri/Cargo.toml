@@ -1,0 +1,26 @@
+[package]
+name = "muse-ai"
+version = "1.0.0"
+edition = "2021"
+description = "Discover, download and run AI models on your own computer"
+
+[[bin]]
+name = "muse-ai"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+muse-core = { path = "../crates/muse-core" }
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2.9"
+tauri-plugin-notification = "2.8"
+tauri-plugin-opener = "2.7"
+tauri-plugin-single-instance = "2.5"
+tokio = { version = "1", features = ["sync"] }
+tracing = "0.1"
+url = "2"

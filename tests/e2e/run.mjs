@@ -1,0 +1,180 @@
+// Drives the real app with a real engine. No mocks.
+//   MUSE_E2E_GGUF  a small GGUF chat model to import
+//   MUSE_E2E_ONLINE=1 downloads a 100 MB model from Hugging Face
+//   MUSE_E2E_BIN   a folder holding llama-server (and ollama, optionally)
+//   xvfb-run -a -s "-screen 0 1400x900x24" npm run test:e2e
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { launch, sleep } from "./driver.mjs";
+
+const { MUSE_E2E_GGUF: gguf, MUSE_E2E_BIN: bin } = process.env;
+const online = !!process.env.MUSE_E2E_ONLINE;
+let a = await launch({ bin: bin && resolve(bin) });
+let failed = 0;
+async function step(name, fn) {
+  if (failed && !process.env.MUSE_E2E_KEEP_GOING) return console.log(`skip  ${name}`);
+  const t = Date.now();
+  try { await fn(); console.log(`ok    ${name} (${Date.now() - t} ms)`); } catch (e) {
+    failed++;
+    console.log(`FAIL  ${name}: ${e.message}`);
+    await a.shot(`fail-${failed}`).catch(() => {});
+    await a.js(`dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))`).catch(() => {});
+  }
+}
+
+await step("first run scans real hardware", async () => {
+  await a.see("Let's see what this computer can run");
+  await a.click("Scan this computer");
+  await a.see("Detecting processor");
+  await a.shot("01-scan");
+  await a.see("This computer is ready", 30000);
+  const cpu = /model name\s*:\s*(.+)/.exec(execFileSync("cat", ["/proc/cpuinfo"], { encoding: "utf8" }))?.[1].trim();
+  if (cpu) await a.see(cpu.replace(/\s+/g, " "));
+  await a.shot("02-ready");
+  await a.click("Open Muse AI");
+  await a.see("Welcome to Muse AI.");
+  await sleep(1500);
+  await a.shot("03-home");
+});
+await step("hardware report opens", async () => {
+  await a.click("Full report");
+  await a.see("Physical cores");
+  await a.shot("04-report");
+  await a.click("Close", "[role=dialog]");
+});
+await step("every page opens", async () => {
+  for (const [p, t, n] of [["Explore models", "Runs in Muse AI", "05-explore"], ["My models", "Engines", "06-models"], ["Performance", "Writing speed", "07-performance"], ["Benchmarks", "Run a benchmark", "08-benchmarks"], ["Settings", "Theme", "09-settings"]]) {
+    await a.go(p);
+    await a.see(t);
+    await a.shot(n);
+  }
+});
+await step("settings change the app", async () => {
+  await a.click("Light");
+  await a.until("light theme", () => a.js(`return document.documentElement.dataset.theme==='light'`));
+  await a.shot("10-light");
+  await a.click("Performance", "[role=tablist]");
+  await a.type("Processor threads", "3\n");
+  await a.see("Default context");
+  await a.shot("11-settings-performance");
+  await a.click("Privacy", "[role=tablist]");
+  await a.see("What Muse AI connects to");
+  await a.shot("12-privacy");
+  await a.click("Application", "[role=tablist]");
+  await a.click("Show recent");
+  await a.see("started");
+  await a.click("Appearance", "[role=tablist]");
+  await a.click("Dark");
+});
+
+if (gguf) {
+  await step("imports a GGUF file through the system dialog", async () => {
+    await a.go("My models");
+    await a.click("Import a GGUF file");
+    const win = await a.until("the file dialog", () => execFileSync("xdotool", ["search", "--name", "Import a model"], { encoding: "utf8" }).trim().split("\n")[0]);
+    await sleep(700);
+    execFileSync("xdotool", ["windowfocus", win]);
+    execFileSync("xdotool", ["key", "ctrl+l"]);
+    execFileSync("xdotool", ["type", "--delay", "8", resolve(gguf)]);
+    await sleep(500);
+    execFileSync("import", ["-window", "root", "tests/e2e/shots/13-dialog.png"]);
+    execFileSync("xdotool", ["key", "Return"]);
+    await a.see("1 model,", 10000);
+    await a.shot("13-imported");
+  });
+}
+if (online) {
+  await step("finds, checks and downloads a real model from the live catalogue", async () => {
+    await a.go("Home");
+    await a.until("recommendations", () => a.js(`return document.querySelectorAll('[aria-label="Recommended models"] [role=tab]').length>=6`), 60000);
+    await sleep(900);
+    await a.shot("20-home-live");
+    await a.go("Explore models");
+    await a.type("Search the catalogue", "bartowski SmolLM2-135M-Instruct");
+    await a.click("Search online");
+    await a.until("the model", () => a.js(`const b=document.querySelector('button[title="bartowski/SmolLM2-135M-Instruct-GGUF"]');b?.click();return !!b`), 30000);
+    await a.until("its versions", () => a.js(`const b=[...document.querySelectorAll('[role=radio]')].find(x=>x.innerText.startsWith('Q4_K_M'));b?.click();return !!b`), 30000);
+    await sleep(500);
+    await a.shot("21-detail-live");
+    await a.click("Download Q4_K_M");
+    await a.see("Estimated memory use");
+    await sleep(500);
+    await a.shot("22-confirm-live");
+    await a.click("Download model");
+    await a.see("checksum verified", 90000);
+    await a.shot("23-downloaded");
+    await a.js(`document.querySelector('.fixed.inset-0.z-30')?.click()`);
+    await a.go("My models");
+    await a.see("SmolLM2-135M-Instruct");
+  });
+}
+if (gguf || online) {
+  await step("chats with real inference and streams", async () => {
+    await a.click("Chat", "main");
+    await a.find("Message");
+    await a.type("Message", "Name three primary colours.");
+    await a.click("Send");
+    await a.see(/Generating|Loading/, 20000);
+    await a.see(/tokens\/s/, 60000);
+    await a.shot("14-chat");
+    await a.see("Ready");
+  });
+  await step("stops, edits and regenerates", async () => {
+    await a.type("Message", "Write a very long story about the sea.");
+    await a.click("Send");
+    await a.until("some text", async () => (await a.js(`return [...document.querySelectorAll('article[aria-label=Reply]')].at(-1)?.querySelector('.md')?.innerText.length||0`)) > 5, 30000);
+    await a.click("Stop");
+    await a.see("stopped");
+    await a.click("Regenerate");
+    await a.click("Stop", undefined, 1500).catch(() => {}); // a fast model may already be done
+    await a.until("idle", () => a.js(`return !document.querySelector('[aria-label="Stop"]')`));
+    await a.click("Conversation settings");
+    await a.type("Maximum reply length", "5\n");
+    await a.click("Close settings");
+    await a.click("Edit", "article[aria-label=You]");
+    await a.type("Edit message", "Say hello.");
+    await a.click("Save and resend");
+    await a.until("the edit", async () => (await a.js(`return [...document.querySelectorAll('article[aria-label=You]')].map(e=>e.innerText).join()`)).includes("Say hello."));
+    await a.until("the reply", () => a.js(`return !document.querySelector('[aria-label="Stop"]') && document.querySelectorAll('article').length===4`), 60000);
+    await a.see("cut at the length limit");
+  });
+  await step("performance shows the measured reply", async () => {
+    await a.go("Performance");
+    await a.see("Time to first token");
+    await a.see(/Average speed\s*[\d.]+ tokens\/s/);
+    await sleep(3000);
+    await a.shot("15-performance");
+  });
+  await step("benchmark asks, runs and is kept", async () => {
+    await a.go("Benchmarks");
+    await a.until("a model to pick", () => a.js(`const b=document.querySelector('[aria-label="Models to test"] button');b?.click();return !!b`));
+    await a.click("Run benchmark");
+    await a.click("Run benchmark", "[role=dialog]");
+    await a.see("Comparison", 90000);
+    await a.shot("16-benchmark");
+  });
+}
+await step("data survives a restart and nothing is left running", async () => {
+  const home = a.home;
+  await a.quit();
+  let left = "";
+  try { left = execFileSync("pgrep", ["-af", "llama-server"], { encoding: "utf8" }); } catch {}
+  assert.equal(left, "", "an engine process was left behind");
+  assert.ok(existsSync(home));
+  a = await launch({ home, bin: bin && resolve(bin) });
+  await a.see("Welcome to Muse AI.");
+  await a.go("Settings");
+  await a.click("Performance", "[role=tablist]");
+  assert.equal(await a.js(`return document.querySelector('[aria-label="Processor threads"]').value`), "3");
+  if (gguf || online) {
+    await a.go("Chat");
+    await a.see("Say hello.");
+    await a.go("Benchmarks");
+    await a.see("Comparison");
+  }
+});
+await a.quit().catch(() => a.kill());
+console.log(failed ? `${failed} step(s) failed` : "All steps passed");
+process.exit(failed ? 1 : 0);

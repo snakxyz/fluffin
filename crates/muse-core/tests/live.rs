@@ -1,0 +1,178 @@
+//! Tests against real engines and real registries. Ignored by default because they need
+//! programs or a network. Run with, for example:
+//!   MUSE_LLAMA_SERVER=/path/llama-server MUSE_GGUF=/path/model.gguf cargo test --test live -- --ignored llamacpp
+use muse_core::{app::*, catalog::*, chat::*, downloads::State, events::*, settings::*};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+fn open(dir: &Path) -> Arc<Muse> {
+    Muse::new(Paths { data: dir.join("data"), default_models: dir.join("models") }, Arc::new(NullSink), Endpoints::default(), false).unwrap()
+}
+
+async fn ask(m: &Arc<Muse>, model: &str, q: &str, max: u32) -> Message {
+    let c = m.chats.create(Some(model.into()), ChatParams { temperature: Some(0.0), max_tokens: Some(max), ..Default::default() }).unwrap();
+    m.send(SendRequest { conversation_id: c.id.clone(), content: q.into(), images: vec![] }).unwrap();
+    while m.chats.is_active(&c.id) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let r = m.chats.messages(&c.id).unwrap().pop().unwrap();
+    println!("{model}: [{}] {:?}\n{:?}", r.status, r.content, r.stats);
+    r
+}
+
+fn with_llama(m: &Arc<Muse>) {
+    if let Ok(p) = std::env::var("MUSE_LLAMA_SERVER") {
+        let s = Settings { llama_server_path: Some(p), ..m.settings.read().clone() };
+        m.set_settings(s).unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MUSE_LLAMA_SERVER and MUSE_GGUF"]
+async fn llamacpp_real_inference() {
+    let d = tempfile::tempdir().unwrap();
+    let m = open(d.path());
+    with_llama(&m);
+    let i = m.import_model(Path::new(&std::env::var("MUSE_GGUF").unwrap())).unwrap();
+    let r = format!("llamacpp:{}", i.id);
+    let a = ask(&m, &r, "What is the capital of France? Answer with one word.", 24).await;
+    assert_eq!(a.status, "done");
+    let s = a.stats.unwrap();
+    assert!(s.engine_timed && s.tokens_per_second.unwrap() > 0.0 && s.load_ms.unwrap() > 0.0 && s.ttft_ms.unwrap() > 0.0);
+    let loaded = m.local_models().await.loaded;
+    assert!(loaded[0].memory.unwrap() > 1 << 20, "{loaded:?}");
+    let b = m.run_benchmark(vec![r.clone()], "quick").await.unwrap();
+    println!("{:?}", b[0]);
+    assert!(b[0].tokens_per_second.unwrap() > 0.0 && b[0].load_ms.unwrap() > 0.0);
+    assert!(m.local_models().await.loaded.is_empty(), "benchmark cleans up");
+    m.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a program file"]
+async fn llamacpp_damaged_model_explains_itself() {
+    let d = tempfile::tempdir().unwrap();
+    let m = open(d.path());
+    with_llama(&m);
+    let src = std::fs::read(std::env::var("MUSE_GGUF").unwrap()).unwrap();
+    let f = d.path().join("cut-Q4_K_M.gguf");
+    std::fs::write(&f, &src[..src.len() * 9 / 10]).unwrap();
+    let i = m.import_model(&f).unwrap();
+    let a = ask(&m, &format!("llamacpp:{}", i.id), "hi", 8).await;
+    assert!(a.status.starts_with("error: "), "{}", a.status);
+}
+
+async fn finish(m: &Muse, id: &str) {
+    loop {
+        let s = m.downloads.list().into_iter().find(|x| x.id == id).unwrap();
+        assert_ne!(s.state, State::Failed, "{:?}", s.error);
+        if s.state == State::Completed {
+            assert!(s.verified);
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Set OLLAMA_MODELS to an empty folder first, so nothing on this computer is touched.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs internet, and ollama on PATH that is not running"]
+async fn ollama_download_and_chat() {
+    let d = tempfile::tempdir().unwrap();
+    let m = open(d.path());
+    m.ollama.start().await.unwrap();
+    m.scan(Duration::ZERO).await.unwrap();
+    m.catalog.refresh(0).await.unwrap();
+    let p = m.plan_download("ollama:smollm2", "135m", None).await.unwrap();
+    assert!(p.blocked.is_none(), "{p:?}");
+    let j = m.start_download("ollama:smollm2", "135m", p.size.unwrap()).await.unwrap();
+    finish(&m, &j.id).await;
+    let r = "ollama:smollm2:135m";
+    assert!(!m.has_update(r).await.unwrap());
+    let a = ask(&m, r, "What is the capital of France?", 32).await;
+    assert_eq!(a.status, "done");
+    assert!(a.content.contains("Paris"));
+    assert!(m.local_models().await.loaded.iter().any(|l| l.reference == r && l.memory.unwrap() > 0));
+    let b = m.run_benchmark(vec![r.into()], "quick").await.unwrap();
+    println!("{:?}", b[0]);
+    m.unload_model(r).await.unwrap();
+    assert!(m.local_models().await.loaded.is_empty());
+    m.remove_model(r).await.unwrap();
+    assert!(m.local_models().await.models.is_empty());
+    m.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs internet"]
+async fn registries_real_catalogue() {
+    let d = tempfile::tempdir().unwrap();
+    let m = open(d.path());
+    m.scan(Duration::ZERO).await.unwrap();
+    let s = m.catalog.refresh(0).await.unwrap();
+    println!("{s:?}");
+    assert!(s.sources.iter().all(|x| x.ok == Some(true) && x.error.is_none()), "{:?}", s.sources);
+    assert!(s.models > 500);
+    let q = m.search(&Query { page_size: 8, runnable_only: true, ..Default::default() }, None);
+    for c in &q.items {
+        println!("{} | {:?} {:?} ctx {:?} {:?} dl {:?} | {:?}", c.entry.id, c.entry.params, c.entry.architecture, c.entry.context_length, c.entry.license, c.entry.downloads, c.pick.as_ref().map(|p| (&p.label, p.size, p.compat.level)));
+    }
+    for r in m.recommendations() {
+        println!("{}: {} {:?} {:?}", r.title, r.card.entry.id, r.card.pick.as_ref().map(|p| (&p.label, p.compat.level)), r.why);
+    }
+    for key in ["hf:bartowski/Llama-3.2-1B-Instruct-GGUF", "ollama:llama3.2"] {
+        let x = m.detail(key, None, false).await.unwrap();
+        println!("{key}: {} versions, header {:?}, summary {:?}", x.variants.len(), x.header, x.summary);
+        for v in x.variants.iter().take(4) {
+            println!("   {} {:?} exact {} {:?}", v.label, v.size, v.size_exact, v.compat.as_ref().map(|c| c.level));
+        }
+        assert!(!x.variants.is_empty() && x.variants.iter().any(|v| v.size_exact));
+    }
+    assert!(m.catalog.search_online("smollm2").await.is_ok());
+    // MUSE_DUMP=/file.json saves real answers for looking at the interface in a browser.
+    if let Some(f) = std::env::var_os("MUSE_DUMP") {
+        let mut details = serde_json::Map::new();
+        for r in m.recommendations() {
+            let k = r.card.entry.key.clone();
+            details.insert(k.clone(), serde_json::to_value(m.detail(&k, None, false).await.unwrap()).unwrap());
+        }
+        let page = m.search(&Query { page_size: 24, runnable_only: true, free_only: true, ..Default::default() }, None);
+        let v = serde_json::json!({"hardware": m.hardware(), "catalog": m.catalog.status().unwrap(), "query": page, "recommendations": m.recommendations(), "details": details});
+        std::fs::write(f, v.to_string()).unwrap();
+    }
+}
+
+/// The whole promise in one test: find, confirm, download, verify, load, chat, restart.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs internet and MUSE_LLAMA_SERVER"]
+async fn journey_download_and_chat() {
+    let d = tempfile::tempdir().unwrap();
+    let (key, var) = ("hf:bartowski/SmolLM2-135M-Instruct-GGUF", "SmolLM2-135M-Instruct-Q4_K_M.gguf");
+    let conv = {
+        let m = open(d.path());
+        with_llama(&m);
+        m.scan(Duration::ZERO).await.unwrap();
+        let p = m.plan_download(key, var, None).await.unwrap();
+        println!("{p:?}");
+        let j = m.start_download(key, var, p.size.unwrap()).await.unwrap();
+        // Interrupt it part way, then continue from the same byte.
+        while m.downloads.list()[0].downloaded < 4 << 20 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        m.downloads.pause(&j.id).unwrap();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let half = m.downloads.list()[0].clone();
+        println!("paused at {} of {}", half.downloaded, half.total);
+        assert!(half.state == State::Paused && half.downloaded > 0 && half.downloaded < half.total);
+        m.downloads.resume(&j.id).unwrap();
+        finish(&m, &j.id).await;
+        let r = m.local_models().await.models.into_iter().find(|x| x.runtime == "llamacpp").unwrap().reference;
+        assert!(!m.has_update(&r).await.unwrap());
+        let a = ask(&m, &r, "What is the capital of France?", 48).await;
+        assert!(a.content.contains("Paris"), "{}", a.content);
+        m.shutdown();
+        a.conversation_id
+    };
+    let m = open(d.path());
+    assert!(m.chats.messages(&conv).unwrap()[1].content.contains("Paris"), "history survives a restart");
+}

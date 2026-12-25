@@ -1,0 +1,170 @@
+import { Columns2, Download, ExternalLink, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api, errorText } from "../lib/api";
+import { CATEGORY, LICENSE, RUNTIME, access, ago, bytes, count, params, tokens } from "../lib/format";
+import { attempt, openModel, toggleCompare, useStore } from "../lib/store";
+import type { Compat, ModelDetail as Detail, Reason } from "../lib/types";
+import { Glyph } from "./brand";
+import { FitBar } from "./FitBar";
+import { Facts, SOURCE } from "./ModelCard";
+import { Select } from "./Select";
+import { Button, LevelBadge, Modal, Notice, Skeleton, Tag, cx } from "./ui";
+
+const CONTEXTS = [2048, 4096, 8192, 16384, 32768, 65536, 131072];
+const TONE: Record<Reason["tone"], string> = { good: "bg-great", warn: "bg-limited", bad: "bg-bad", info: "bg-faint" };
+
+export function CompatPanel({ compat: c }: { compat: Compat }) {
+  return (
+    <div>
+      <div className="mb-3 flex items-start justify-between gap-4">
+        <p className="font-medium">{c.headline}</p>
+        <LevelBadge level={c.level} />
+      </div>
+      <FitBar compat={c} detailed />
+      <ul className="mt-3 space-y-1 text-sm text-muted">
+        {c.reasons.map((r) => (
+          <li key={r.text} className="flex gap-2">
+            <span className={cx("mt-1.5 size-1.5 shrink-0 rounded-full", TONE[r.tone])} />
+            {r.text}
+          </li>
+        ))}
+        {!c.kvExact && c.total > 0 && (
+          <li className="flex gap-2">
+            <span className={cx("mt-1.5 size-1.5 shrink-0 rounded-full", TONE.info)} />
+            Context memory is a typical value for this size.
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+export function ModelDetail() {
+  const key = useStore((s) => s.detailKey);
+  const settings = useStore((s) => s.settings);
+  const jobs = useStore((s) => s.downloads);
+  const local = useStore((s) => s.local);
+  const compare = useStore((s) => s.compare);
+  const [ctx, setCtx] = useState(settings.defaultContext);
+  const [d, setD] = useState<Detail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = async (force: boolean) => {
+    if (!key) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.detail(key, ctx, force);
+      if (useStore.getState().detailKey !== key) return;
+      setD(r);
+      setSel((s) => (s && r.variants.some((v) => v.id === s) ? s : (r.recommended ?? r.variants[0]?.id ?? null)));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    setD(null);
+    setSel(null);
+  }, [key]);
+  useEffect(() => void load(false), [key, ctx]);
+
+  const e = d?.entry;
+  const v = d?.variants.find((x) => x.id === sel);
+  const maxCtx = e?.contextLength ?? 131072;
+  const owned = (id: string) => (e?.source === "ollama" ? local?.models.some((m) => m.reference === `ollama:${e.id}:${id}`) : local?.models.some((m) => m.key === key && m.path?.replaceAll("\\", "/").endsWith(id)));
+  const active = (id: string) => jobs.some((j) => j.key === key && j.variant === id && ["queued", "downloading", "verifying", "paused"].includes(j.state));
+  const runnable = !!e?.runtimes.length;
+
+  return (
+    <Modal open={!!key} onClose={() => openModel(null)} side width="max-w-2xl" title={e ? <span className="flex items-center gap-3"><Glyph seed={e.creator} size={40} /><span className="min-w-0"><span className="block break-words">{e.name}</span><span className="block text-sm font-normal tracking-normal text-faint">{e.creator}, {SOURCE[e.source]}</span></span></span> : (key?.replace(/^\w+:/, "") ?? "")}
+      footer={e && (
+        <>
+          <Button variant="ghost" onClick={() => attempt(api.openLink(e.url))}><ExternalLink size={14} />Model page</Button>
+          <Button variant="ghost" onClick={() => toggleCompare(e.key)}><Columns2 size={14} />{compare.includes(e.key) ? "Remove from comparison" : "Compare"}</Button>
+          <span className="flex-1" />
+          {v && runnable && !e.cloud && !e.gated && (
+            <Button variant="primary" disabled={owned(v.id) || active(v.id)} onClick={() => useStore.setState({ confirm: { key: e.key, variant: v.id, context: ctx } })}>
+              <Download size={14} />
+              {owned(v.id) ? "Installed" : active(v.id) ? "In downloads" : `Download ${v.label}`}
+            </Button>
+          )}
+        </>
+      )}>
+      <div className="space-y-6 px-5 py-5">
+        {error && <Notice tone="bad" action={<Button onClick={() => load(true)}>Try again</Button>}>{error}</Notice>}
+        {!d && !error && <><Skeleton className="h-16" /><Skeleton className="h-40" /><Skeleton className="h-56" /></>}
+        {e && d && (
+          <>
+            <div>
+              <p className="selectable text-muted">{d.summary ?? e.description}</p>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                <Tag>{access(e)}</Tag>
+                <Tag title={LICENSE[e.licenseClass].hint}>{e.license ? `${LICENSE[e.licenseClass].label}: ${e.license}` : "Unknown licence"}</Tag>
+                {e.categories.map((c) => <Tag key={c}>{CATEGORY[c] ?? c}</Tag>)}
+                {e.capabilities.filter((c) => !e.categories.includes(c)).map((c) => <Tag key={c}>{c}</Tag>)}
+              </div>
+            </div>
+            {e.gated && <Notice tone="warn">The publisher asks you to accept their terms on Hugging Face first. Download the GGUF file from the model page, then import it under My models.</Notice>}
+            {e.cloud && <Notice tone="warn">This model runs on Ollama's servers, not on your computer. It has usage limits and your messages leave this device. Muse AI does not offer it for local use.</Notice>}
+            {!runnable && !e.cloud && <Notice>Muse AI has no engine for this kind of model ({e.task?.replaceAll("-", " ") ?? e.format}). It is listed for reference.</Notice>}
+            {e.customCode && <Notice tone="warn">This repository contains custom Python code that other tools may ask you to trust. Muse AI never downloads or runs it; only GGUF model files are used.</Notice>}
+
+            {runnable && v?.compat && (
+              <section aria-label="Compatibility">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                  <h3 className="font-semibold">How {v.label} fits this computer</h3>
+                  <Select label="Context" value={String(ctx)} onChange={(x) => setCtx(+x)} options={[...new Set([...CONTEXTS, ctx])].sort((a, b) => a - b).filter((c) => c <= Math.max(maxCtx, ctx)).map((c) => ({ value: String(c), label: `${tokens(c)} context` }))} />
+                </div>
+                <div className="rounded-lg border border-line bg-panel p-5"><CompatPanel compat={v.compat} /></div>
+              </section>
+            )}
+
+            {d.variants.length > 0 && (
+              <section>
+                <div className="mb-2 flex items-center justify-between">
+                  <h3 className="font-semibold">Versions</h3>
+                  <span className="flex items-center gap-1 text-sm text-faint">
+                    Checked {ago(d.fetchedAt)}
+                    <Button variant="ghost" busy={busy} onClick={() => load(true)} aria-label="Check again">{!busy && <RefreshCw size={14} />}</Button>
+                  </span>
+                </div>
+                <p className="mb-3 text-sm text-muted">{e.source === "ollama" ? "Larger sizes answer better and need more memory." : "The same model, stored with more or fewer bits per number. Fewer bits means smaller and faster, but less accurate."}</p>
+                <div role="radiogroup" aria-label="Version" className="max-h-80 overflow-y-auto rounded-lg border border-line bg-panel">
+                  {d.variants.map((x) => (
+                    <button key={x.id} type="button" role="radio" aria-checked={x.id === sel} onClick={() => setSel(x.id)} className={cx("flex w-full items-center gap-3 border-b border-line px-3.5 py-2 text-left text-sm transition-colors last:border-0", x.id === sel ? "bg-accent-soft" : "hover:bg-raised")}>
+                      <span className={cx("size-3.5 shrink-0 rounded-full border transition-[border-width] duration-150", x.id === sel ? "border-4 border-accent" : "border-faint")} />
+                      <span className="min-w-0 flex-1 truncate font-medium">{x.label}{x.id === d.recommended && <span className="ml-2 font-normal text-accent">Suggested</span>}{owned(x.id) && <span className="ml-2 font-normal text-faint">Installed</span>}</span>
+                      <span className="tnum text-muted">{x.size ? `${x.sizeExact ? "" : "~"}${bytes(x.size)}` : "Unknown size"}</span>
+                      <span className="w-32 text-right">{x.compat && runnable && <LevelBadge level={x.compat.level} />}</span>
+                    </button>
+                  ))}
+                </div>
+                {d.projector && <p className="mt-2 text-sm text-faint">Includes a {bytes(d.projector.size)} file that lets the model see images.</p>}
+              </section>
+            )}
+            {d.variants.length === 0 && !e.cloud && <Notice>This repository has no GGUF files that Muse AI can download.</Notice>}
+
+            <section>
+              <h3 className="mb-2 font-semibold">Details</h3>
+              <Facts className="grid-cols-2 gap-x-8" rows={[
+                ["Parameters", e.params ? `${params(e.params)}${e.paramsPublished ? "" : " (from name)"}` : "Unknown"],
+                ["Architecture", e.architecture ?? "Unknown"],
+                ["Context window", e.contextLength ? `${e.contextLength.toLocaleString("en")} tokens` : "Unknown"],
+                ["Layers", d.header?.blockCount ? String(d.header.blockCount) : "Unknown"],
+                ["Based on", e.baseModel ?? "Unknown"],
+                ["Runs with", e.runtimes.map((r) => RUNTIME[r]).join(", ") || "No engine"],
+                [e.source === "ollama" ? "Downloads" : "Downloads (30 days)", count(e.downloads)],
+                ["Updated", ago(e.updatedAt)],
+              ]} />
+              <p className="mt-3 text-sm text-faint">{LICENSE[e.licenseClass].hint}</p>
+            </section>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
