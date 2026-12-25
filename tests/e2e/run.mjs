@@ -77,7 +77,9 @@ if (process.env.MUSE_E2E_VOICE) {
     await a.js(`location.reload()`);
     await a.go("Settings");
     await a.click("Companion", "[role=tablist]");
-    await a.click("Listen", undefined, 10000);
+    await a.find("Listen", undefined, 10000);
+    await a.until("the page to settle", () => a.js(`return document.getAnimations().every(x=>x.playState!=='running'||x.effect.getComputedTiming().endTime===Infinity)`));
+    await a.click("Listen");
     await a.until("the voice to start", () => a.js(`return [...document.querySelectorAll('button')].some(b=>b.innerText==='Stop')`), 5000);
     const t = Date.now();
     await a.until("the end of the sentence", () => a.js(`return [...document.querySelectorAll('button')].some(b=>b.innerText==='Listen')`), 40000);
