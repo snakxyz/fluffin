@@ -2,10 +2,11 @@
 //   MUSE_E2E_GGUF  a small GGUF chat model to import
 //   MUSE_E2E_ONLINE=1 also reads the live catalogue and starts a real download
 //   MUSE_E2E_BIN   a folder holding llama-server (and ollama, optionally)
+//   MUSE_E2E_VOICE a folder with the voice files, to hear the companion speak
 //   xvfb-run -a -s "-screen 0 1400x900x24" npm run test:e2e
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, symlinkSync } from "node:fs";
 import { resolve } from "node:path";
 import { launch, sleep } from "./driver.mjs";
 
@@ -69,6 +70,22 @@ await step("settings change the app", async () => {
   await a.click("Dark");
 });
 
+if (process.env.MUSE_E2E_VOICE) {
+  await step("the companion speaks with the real voice", async () => {
+    const db = execFileSync("find", [a.home, "-name", "muse.db"], { encoding: "utf8" }).trim();
+    symlinkSync(resolve(process.env.MUSE_E2E_VOICE), db.replace(/muse\.db$/, "voice"));
+    await a.js(`location.reload()`);
+    await a.go("Settings");
+    await a.click("Companion", "[role=tablist]");
+    await a.click("Listen", undefined, 10000);
+    await a.until("the voice to start", () => a.js(`return [...document.querySelectorAll('button')].some(b=>b.innerText==='Stop')`), 5000);
+    const t = Date.now();
+    await a.until("the end of the sentence", () => a.js(`return [...document.querySelectorAll('button')].some(b=>b.innerText==='Listen')`), 40000);
+    assert.ok(Date.now() - t > 3500, "it was heard, not skipped");
+    assert.equal(await a.js(`return document.querySelectorAll('[role=alert]').length`), 0);
+    await a.shot("13-companion");
+  });
+}
 if (gguf) {
   await step("imports a GGUF file through the system dialog", async () => {
     await a.go("Installed");

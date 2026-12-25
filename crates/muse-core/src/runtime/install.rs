@@ -260,7 +260,7 @@ pub fn unzip(zip: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-fn find_file(dir: &Path, name: &str, depth: u8) -> Option<PathBuf> {
+pub fn find_file(dir: &Path, name: &str, depth: u8) -> Option<PathBuf> {
     let p = dir.join(name);
     if p.is_file() {
         return Some(p);

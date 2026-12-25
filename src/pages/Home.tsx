@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { Download, MessageSquare } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { Fluff } from "../components/Fluff";
+import { Companion } from "../components/Companion";
 import { Glide } from "../components/Glide";
 import { HardwareReport, ScanProgress } from "../components/Hardware";
 import { MemoryField, regions } from "../components/MemoryField";
@@ -95,7 +95,7 @@ export function Home() {
             <p className="mt-3 text-lg text-muted">Your local AI workspace.</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            {settings.companion && <Fluff size={132} mood={busy ? "write" : runtimes && !installed.length ? "sleep" : "idle"} className="pop mr-4 -mb-3" />}
+            {settings.companion && <Companion size={168} live={busy} asleep={!!runtimes && !installed.length} className="pop mr-3 -mb-3 -mt-10" />}
             <Button onClick={() => go("explore")}>Explore models</Button>
             <Button variant="primary" onClick={() => (models.length ? startChat(null) : go("chat"))}><MessageSquare size={15} />Open chat</Button>
           </div>

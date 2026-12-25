@@ -1,16 +1,18 @@
 import { FolderOpen, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { Companion } from "../components/Companion";
 import { HardwareReport, ScanProgress } from "../components/Hardware";
 import { Facts } from "../components/ModelCard";
 import { Select } from "../components/Select";
-import { Button, Confirm, Empty, IconButton, Notice, Panel, Segmented, Toggle, cx } from "../components/ui";
+import { Bar, Button, Confirm, Empty, IconButton, Notice, Panel, Segmented, Toggle, cx } from "../components/ui";
 import { api } from "../lib/api";
-import { UNKNOWN, ago } from "../lib/format";
-import { attempt, refreshRecommendations, scan, toast, updateSettings, usableModels, useStore } from "../lib/store";
+import { UNKNOWN, ago, bytes, percent } from "../lib/format";
+import { setVolume, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
+import { attempt, refreshRecommendations, refreshVoice, scan, toast, updateSettings, usableModels, useStore } from "../lib/store";
 import type { AppInfo, Settings as S, UpdateInfo } from "../lib/types";
 import { engineName } from "./Models";
 
-const TABS = [["appearance", "Appearance"], ["models", "Models"], ["performance", "Performance"], ["privacy", "Privacy"], ["application", "Application"], ["hardware", "Hardware"]] as const;
+const TABS = [["appearance", "Appearance"], ["companion", "Companion"], ["models", "Models"], ["performance", "Performance"], ["privacy", "Privacy"], ["application", "Application"], ["hardware", "Hardware"]] as const;
 
 const Row = ({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) => (
   <div className="flex min-h-14 items-center justify-between gap-8 py-3.5"><div className="min-w-0"><p className="font-medium">{title}</p>{hint && <p className="selectable max-w-xl text-sm break-words text-muted">{hint}</p>}</div><div className="flex shrink-0 items-center gap-2">{children}</div></div>
@@ -35,9 +37,45 @@ function Appearance({ s }: { s: S }) {
     <Group title="Appearance">
       <Row title="Theme"><Segmented label="Theme" value={s.theme} onChange={(theme) => updateSettings({ theme })} options={[["dark", "Dark"], ["light", "Light"], ["system", "System"]]} /></Row>
       <Row title="Animation" hint="Windows' own reduced-motion setting always wins."><Segmented label="Animation" value={s.animation} onChange={(animation) => updateSettings({ animation })} options={[["full", "Full"], ["reduced", "Reduced"], ["off", "Off"]]} /></Row>
-      <Row title="Companion" hint="The ball of fur on Home and in chats. It shows what the model is doing."><Toggle label="Companion" checked={s.companion} onChange={(companion) => updateSettings({ companion })} /></Row>
       <Row title="Interface size" hint="Also Ctrl and plus or minus."><Select label="Interface size" className="min-w-44" value={String(s.uiScale)} options={[...[0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5].map((v) => ({ value: String(v), label: `${Math.round(v * 100)}%` }))]} onChange={(v) => updateSettings({ uiScale: +v })} /></Row>
     </Group>
+  );
+}
+/** Ordered by measured pitch, from high to low. */
+const VOICES = [["F1", "Voice 1", "high"], ["F2", "Voice 2", "high, lively"], ["F4", "Voice 3", "high"], ["F3", "Voice 4", "medium high"], ["F5", "Voice 5", "medium"], ["M1", "Voice 6", "medium, lively"], ["M4", "Voice 7", "low"], ["M3", "Voice 8", "low"], ["M2", "Voice 9", "low, lively"], ["M5", "Voice 10", "very low"]] as const;
+
+function Slider({ label, value, min, max, onSave, onMove }: { label: string; value: number; min: number; max: number; onSave: (v: number) => void; onMove?: (v: number) => void }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  const save = () => v !== value && onSave(v);
+  return <><input type="range" aria-label={label} className="w-44 accent-(--color-accent)" min={min} max={max} step={0.05} value={v} onChange={(e) => { setV(+e.target.value); onMove?.(+e.target.value); }} onPointerUp={save} onKeyUp={save} onBlur={save} /><span className="tnum w-12 text-right text-sm text-muted">{percent(v * 100)}</span></>;
+}
+function CompanionTab({ s }: { s: S }) {
+  const v = useStore((x) => x.voice), job = useStore((x) => x.voiceJob);
+  const talking = useSpeech((x) => x.id === "try");
+  const [gone, setGone] = useState(false);
+  const say = () => (talking ? stopSpeaking() : speakText("try", "Hello! I am so happy you are here. What should we make today?"));
+  return (
+    <>
+      {s.companion && <Companion size={200} className="-mt-10 -mb-8 -ml-6" />}
+      <Group title="Companion">
+        <Row title="Companion" hint="The fluffy one on Home and in chats. His face follows what the model does and the words in its reply. Stroke him, or click him."><Toggle label="Companion" checked={s.companion} onChange={(companion) => updateSettings({ companion })} /></Row>
+      </Group>
+      <Group title="Voice">
+        {!v?.installed ? (
+          <Row title="Voice" hint={v?.supported === false ? "The voice needs 64-bit Windows." : job ? <>Downloading, {bytes(job.done)} of {bytes(job.total)}</> : `A natural voice that runs on this computer, in 31 languages. ${v ? `Downloads ${bytes(v.size)} once.` : ""}`}>
+            {job ? <><span className="w-40"><Bar label="Voice download" value={job.total ? (job.done / job.total) * 100 : 0} /></span><Button onClick={() => attempt(api.cancelVoiceInstall())}>Cancel</Button></> : <Button variant="primary" disabled={!v?.supported} onClick={() => useStore.setState({ voiceAsk: true })}>Get the voice</Button>}
+          </Row>
+        ) : <>
+          <Row title="Read replies aloud" hint="Starts with the first sentence while the rest is still being written. Code is skipped."><Toggle label="Read replies aloud" checked={s.voiceOn} onChange={(voiceOn) => { if (!voiceOn) stopSpeaking(); void updateSettings({ voiceOn }); }} /></Row>
+          <Row title="Voice"><Select label="Voice" className="min-w-52" value={s.voice} options={VOICES.map(([value, label, hint]) => ({ value: value as string, label, hint }))} onChange={(voice) => { stopSpeaking(); void updateSettings({ voice }); }} /><Button onClick={say}>{talking ? "Stop" : "Listen"}</Button></Row>
+          <Row title="Speed"><Slider label="Speed" value={s.voiceSpeed} min={0.8} max={1.3} onSave={(voiceSpeed) => updateSettings({ voiceSpeed })} /></Row>
+          <Row title="Volume"><Slider label="Volume" value={s.voiceVolume} min={0} max={1} onMove={setVolume} onSave={(voiceVolume) => updateSettings({ voiceVolume })} /></Row>
+          <Row title="Voice files" hint={<>Supertonic 3 by Supertone, OpenRAIL-M licence. {v.folder}</>}><Button variant="ghost" onClick={() => attempt(api.openLink(v.license))}>Licence</Button><Button onClick={() => setGone(true)}>Remove</Button></Row>
+        </>}
+      </Group>
+      <Confirm open={gone} title="Remove the voice?" action="Remove voice" danger onClose={() => setGone(false)} onConfirm={async () => { setGone(false); stopSpeaking(); await attempt(api.removeVoice(), "Voice removed"); void refreshVoice(); }}>Its files are deleted from this computer. You can download them again.</Confirm>
+    </>
   );
 }
 function ModelsTab({ s }: { s: S }) {
@@ -145,6 +183,7 @@ export function SettingsPage() {
       </div>
       <div role="tabpanel" className="min-w-0 flex-1 overflow-y-auto px-10 pt-8 pb-24"><div key={tab} className={cx("rise space-y-11", tab === "hardware" ? "max-w-5xl" : "max-w-3xl")}>
         {tab === "appearance" && <Appearance s={s} />}
+        {tab === "companion" && <CompanionTab s={s} />}
         {tab === "models" && <ModelsTab s={s} />}
         {tab === "performance" && <PerformanceTab s={s} />}
         {tab === "privacy" && <Privacy s={s} info={info} />}

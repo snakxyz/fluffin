@@ -35,6 +35,10 @@ interface State {
   /** Getting the engine ready without questions. */
   setup: { state: "idle" | "running" | "done" | "error"; error?: string };
   installProgress: { done: number; total: number; step: string } | null;
+  /** The companion's voice: whether it is here, whether its dialog is open, and the download. */
+  voice: T.VoiceStatus | null;
+  voiceAsk: boolean;
+  voiceJob: { done: number; total: number } | null;
   toasts: Toast[];
 }
 
@@ -65,6 +69,9 @@ export const useStore = create<State>(() => ({
   bench: { progress: null, running: false, error: null },
   setup: { state: "idle" },
   installProgress: null,
+  voice: null,
+  voiceAsk: false,
+  voiceJob: null,
   toasts: [],
 }));
 
@@ -170,6 +177,25 @@ export async function setUpComputer() {
   const { hardware, settings } = get();
   if (hardware && settings.autoSetup && !settings.localOnly) await setupEngine();
 }
+export async function refreshVoice() {
+  const voice = await api.voiceStatus().catch(() => null);
+  if (voice) set({ voice });
+}
+/** Runs only after the person has confirmed the download. */
+export async function installVoice() {
+  if (get().voiceJob) return;
+  set({ voiceJob: { done: 0, total: get().voice?.size ?? 0 } });
+  try {
+    await api.installVoice();
+    await refreshVoice();
+    if (get().voice?.installed) { await updateSettings({ voiceOn: true }); toast("The companion can talk now", "good"); }
+  } catch (e) {
+    if (!/cancel/i.test(errorText(e))) toast(errorText(e), "bad");
+    void refreshVoice();
+  } finally {
+    set({ voiceJob: null });
+  }
+}
 export function toggleCompare(key: string) {
   const c = get().compare;
   if (c.includes(key)) set({ compare: c.filter((k) => k !== key) });
@@ -223,6 +249,7 @@ export async function boot() {
       listen<T.Message>("chat:done", ({ payload }) => payload.stats && set({ lastReply: payload })),
       listen<T.BenchProgress | null>("bench:progress", ({ payload }) => set((s) => ({ bench: { ...s.bench, progress: payload } }))),
       listen<{ done: number; total: number; step: string }>("runtime:install", ({ payload }) => set({ installProgress: payload })),
+      listen<{ done: number; total: number }>("voice:install", ({ payload }) => get().voiceJob && set({ voiceJob: payload })),
     ]);
     const [settings, hardware, downloads, catalog] = await Promise.all([api.settings(), api.hardware(), api.downloads(), api.catalogStatus()]);
     set({ settings, hardware, downloads, catalog, ready: true });
@@ -231,6 +258,7 @@ export async function boot() {
       if (s.onboarded && s.autoSetup && !s.localOnly && runtimes && needsEngine() && h?.os.name?.startsWith("Windows")) void setupEngine();
     });
     void refreshRecommendations();
+    void refreshVoice();
     if (settings.autoRefreshHours > 0 && !settings.localOnly) void refreshCatalog(false);
     // Engines can be started or stopped outside the app.
     setInterval(() => document.visibilityState === "visible" && void refreshEngines(), 20000);

@@ -9,12 +9,12 @@ use std::time::Duration;
 
 /// Hosts Muse AI may contact, with the reason shown in Settings > Privacy.
 pub const HOSTS: &[(&str, &str)] = &[
-    ("huggingface.co", "Model catalogue, model files"),
+    ("huggingface.co", "Model catalogue, model files, companion voice"),
     ("hf.co", "Hugging Face file storage (subdomains)"),
     ("ollama.com", "Ollama model library"),
     ("registry.ollama.ai", "Ollama model sizes and update checks"),
     ("api.github.com", "llama.cpp releases, Muse AI update check"),
-    ("github.com", "llama.cpp downloads"),
+    ("github.com", "llama.cpp and voice library downloads"),
     ("githubusercontent.com", "GitHub file storage (subdomains)"),
     ("aka.ms", "Microsoft Visual C++ runtime, only if it is missing"),
     ("download.visualstudio.microsoft.com", "Microsoft Visual C++ runtime, only if it is missing"),

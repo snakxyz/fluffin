@@ -47,6 +47,11 @@ pub struct Settings {
     pub auto_setup: bool,
     /// Show the furry companion.
     pub companion: bool,
+    /// Read replies aloud.
+    pub voice_on: bool,
+    pub voice: String,
+    pub voice_speed: f64,
+    pub voice_volume: f64,
     pub update_repo: String,
     pub onboarded: bool,
 }
@@ -79,6 +84,10 @@ impl Default for Settings {
             save_history: true,
             auto_setup: true,
             companion: true,
+            voice_on: false,
+            voice: "F2".into(),
+            voice_speed: 1.05,
+            voice_volume: 0.9,
             update_repo: option_env!("MUSE_UPDATE_REPO").unwrap_or("").into(),
             onboarded: false,
         }
@@ -123,6 +132,9 @@ impl Settings {
         one_of(&mut self.animation, &["full", "reduced", "off"]);
         one_of(&mut self.gpu_offload, &["auto", "max", "custom", "off"]);
         one_of(&mut self.default_runtime, &["auto", "ollama", "llamacpp"]);
+        one_of(&mut self.voice, &["F2", "F1", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"]);
+        self.voice_speed = if self.voice_speed.is_finite() { self.voice_speed.clamp(0.8, 1.3) } else { 1.05 };
+        self.voice_volume = if self.voice_volume.is_finite() { self.voice_volume.clamp(0.0, 1.0) } else { 0.9 };
         self.ui_scale = if self.ui_scale.is_finite() { self.ui_scale.clamp(0.8, 1.5) } else { 1.0 };
         self.auto_refresh_hours = self.auto_refresh_hours.min(24 * 30);
         self.max_parallel_downloads = self.max_parallel_downloads.clamp(1, 4);

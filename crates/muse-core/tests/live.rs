@@ -4,7 +4,7 @@
 use muse_core::{app::*, catalog::*, chat::*, downloads::State, events::*, settings::*};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn open(dir: &Path) -> Arc<Muse> {
     Muse::new(Paths { data: dir.join("data"), default_models: dir.join("models") }, Arc::new(NullSink), Endpoints::default(), false).unwrap()
@@ -279,4 +279,37 @@ async fn setup_installs_a_working_engine() {
         assert!(a.content.contains("Paris"), "{}", a.content);
     }
     m.shutdown();
+}
+
+/// The companion's voice: on Windows it is installed the way a user gets it. Elsewhere MUSE_VOICE
+/// names a folder that already has the files. MUSE_WAV keeps what it said.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs internet, or MUSE_VOICE"]
+async fn voice_speaks() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = std::env::var("MUSE_VOICE").map(std::path::PathBuf::from).unwrap_or_else(|_| d.path().join("voice"));
+    let v = muse_core::voice::Voice::new(muse_core::net::Net::new(false).unwrap(), muse_core::events::Events(Arc::new(muse_core::events::NullSink)), dir);
+    if !v.status().installed {
+        assert!(v.speak("Hello there.", "F2", "en", 1.0).await.is_err(), "nothing is downloaded without asking");
+        let t = Instant::now();
+        v.install().await.unwrap();
+        println!("installed in {:?}", t.elapsed());
+    }
+    let mut all = vec![];
+    for (text, voice, lang) in [("Hello! I am so happy you are here. What should we make today?", "F2", "en"), ("Τι κάνεις σήμερα; Χαίρομαι πολύ που σε βλέπω.", "M4", "el")] {
+        let t = Instant::now();
+        let b = v.speak(text, voice, lang, 1.0).await.unwrap();
+        let s: Vec<f32> = b.chunks(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
+        let (secs, rms) = (s.len() as f32 / 44100.0, (s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32).sqrt());
+        println!("{lang} {voice}: {secs:.1} s of speech in {:?}, loudness {rms:.3}", t.elapsed());
+        assert!((1.5..9.0).contains(&secs) && rms > 0.02, "{secs} {rms}");
+        all.extend(b);
+    }
+    assert!(v.speak("Hi there", "F9", "en", 1.0).await.is_err() && v.speak("Hi there", "F2", "xx", 1.0).await.is_err() && v.speak("...", "F2", "en", 1.0).await.is_err());
+    if let Ok(p) = std::env::var("MUSE_WAV") {
+        let n = all.len() as u32;
+        let mut w = [b"RIFF".as_slice(), &(36 + n).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &1u16.to_le_bytes(), &44100u32.to_le_bytes(), &88200u32.to_le_bytes(), &2u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &n.to_le_bytes()].concat();
+        w.extend(all);
+        std::fs::write(p, w).unwrap();
+    }
 }

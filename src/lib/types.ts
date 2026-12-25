@@ -69,10 +69,15 @@ export interface Settings {
   saveHistory: boolean;
   autoSetup: boolean;
   companion: boolean;
+  voiceOn: boolean;
+  voice: string;
+  voiceSpeed: number;
+  voiceVolume: number;
   updateRepo: string;
   onboarded: boolean;
 }
 
+export interface VoiceStatus { installed: boolean; supported: boolean; size: number; folder: string; license: string }
 export interface Reason { tone: "good" | "warn" | "bad" | "info"; text: string }
 export interface Compat {
   level: Level;

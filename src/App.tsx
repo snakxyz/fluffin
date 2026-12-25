@@ -1,6 +1,7 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { MotionConfig } from "motion/react";
 import { useEffect, useRef, type ComponentType, type CSSProperties } from "react";
+import { VoiceDialog } from "./components/Companion";
 import { Compare, CompareBar } from "./components/Compare";
 import { DownloadDialog, DownloadsPanel } from "./components/Downloads";
 import { FirstRun } from "./components/Hardware";
@@ -113,6 +114,7 @@ export function App() {
       <DownloadDialog />
       <Palette />
       <Toasts />
+      <VoiceDialog />
       <Tooltips />
       {settings.onboarded && <Intro />}
     </MotionConfig>

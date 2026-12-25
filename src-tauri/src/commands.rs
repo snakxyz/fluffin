@@ -2,7 +2,7 @@
 //! typed wrapper: validation and all real work live in muse-core.
 use muse_core::{
     app::*, bench::BenchResult, catalog::{recommend::Recommendation, *}, chat::*, diag, downloads::Job, error::*, hardware::HardwareReport, perf::Sample,
-    runtime::{install, RuntimeStatus}, settings::Settings,
+    runtime::{install, RuntimeStatus}, settings::Settings, voice::VoiceStatus,
 };
 use serde::Serialize;
 use std::sync::Arc;
@@ -24,6 +24,7 @@ macro_rules! expose {
 expose![
     app_info, get_settings, set_settings, get_hardware, scan_hardware, catalog_query, catalog_status, catalog_refresh, catalog_clear, recommendations, model_detail,
     plan_download, start_download, list_downloads, pause_download, resume_download, cancel_download, dismiss_download, runtime_status, start_ollama, stop_ollama, plan_llama, install_llama, setup_engine, cancel_install,
+    voice_status, install_voice, cancel_voice_install, remove_voice, speak,
     local_models, load_model, unload_model, remove_model, import_model, check_model_update, list_conversations, create_conversation, update_conversation, delete_conversation, delete_all_conversations,
     export_conversations, get_messages, send_message, regenerate, edit_message, stop_generation, active_chats, watch_performance, run_benchmark, cancel_benchmark, list_benchmarks, delete_benchmark,
     check_update, logs, open_folder, export_diagnostics, open_link, pick_folder, pick_llama_server,
@@ -149,6 +150,27 @@ async fn setup_engine(m: M<'_>) -> Result<()> {
 #[tauri::command]
 fn cancel_install(m: M<'_>) {
     m.cancel_install()
+}
+#[tauri::command]
+fn voice_status(m: M<'_>) -> VoiceStatus {
+    m.voice.status()
+}
+#[tauri::command]
+async fn install_voice(m: M<'_>) -> Result<()> {
+    m.voice.install().await
+}
+#[tauri::command]
+fn cancel_voice_install(m: M<'_>) {
+    m.voice.cancel_install()
+}
+#[tauri::command]
+async fn remove_voice(m: M<'_>) -> Result<()> {
+    m.voice.remove()
+}
+/// Raw 16-bit samples, so a long sentence does not travel as text.
+#[tauri::command]
+async fn speak(m: M<'_>, text: String, voice: String, lang: String, speed: f32) -> Result<tauri::ipc::Response> {
+    Ok(tauri::ipc::Response::new(m.voice.speak(&text, &voice, &lang, speed).await?))
 }
 #[tauri::command]
 async fn local_models(m: M<'_>) -> Result<LocalModels> {

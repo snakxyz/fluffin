@@ -180,8 +180,9 @@ test("official files that cannot run here are listed with the reason", async () 
 
 test("the companion sleeps without an engine and can be switched off", async () => {
   const { user, of } = await start({ runtime_status: () => none });
-  await waitFor(() => expect(document.querySelector("[data-fluff=sleep]")).toBeTruthy());
+  await waitFor(() => expect(document.querySelector("[data-fluff=sleepy]")).toBeTruthy());
   await user.click(nav("Settings"));
+  await user.click(await screen.findByRole("tab", { name: "Companion" }));
   await user.click(await screen.findByRole("switch", { name: "Companion" }));
   await waitFor(() => expect(of("set_settings").at(-1).settings.companion).toBe(false));
   await user.click(nav("Home"));
@@ -204,4 +205,34 @@ test("an engine that is too old is updated when the app opens", async () => {
   const old = [{ id: "llamacpp", name: "llama.cpp", installed: true, running: false, outdated: true, version: "13368", detail: "", path: null, managed: true, canStart: false, optional: false }];
   const { of } = await start({ get_settings: () => ({ ...settings, autoSetup: true }), runtime_status: () => old });
   await waitFor(() => expect(of("setup_engine")).toHaveLength(1));
+});
+
+test("the voice is downloaded only after the size and licence were confirmed", async () => {
+  let got = false;
+  const status = () => ({ installed: got, supported: true, size: got ? 0 : 480e6, folder: "C:\\data\\voice", license: "https://huggingface.co/x" });
+  const { user, of } = await start({ voice_status: status, install_voice: () => { got = true; return null; } });
+  await user.click(nav("Settings"));
+  await user.click(await screen.findByRole("tab", { name: "Companion" }));
+  await user.click(await screen.findByRole("button", { name: "Get the voice" }));
+  expect(await screen.findByText(/OpenRAIL-M/)).toBeTruthy();
+  expect(of("install_voice")).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: "Download 458 MB" }));
+  expect(await screen.findByRole("switch", { name: "Read replies aloud" })).toBeTruthy();
+  expect(of("install_voice")).toHaveLength(1);
+  expect(of("set_settings").at(-1).settings.voiceOn).toBe(true);
+});
+test("a reply is read aloud, without its code, and can be stopped", async () => {
+  class Node { buffer: unknown; onended = null; connect() {} start() {} stop() {} }
+  vi.stubGlobal("AudioContext", class { currentTime = 0; destination = {}; resume() { return Promise.resolve(); } createGain() { return { gain: { value: 1 }, connect() {} }; } createBufferSource() { return new Node(); } createBuffer(_: number, n: number, r: number) { return { duration: n / r, copyToChannel() {} }; } });
+  const c = { id: "c1", title: "Sorting", model: model.reference, params: { systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null }, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", snippet: null };
+  const { user, of } = await start({
+    voice_status: () => ({ installed: true, supported: true, size: 0, folder: "", license: "" }), speak: () => new Int16Array(44100).buffer,
+    list_conversations: () => [c], get_messages: () => [message({ id: "q", content: "How?" }), message({ id: "a", role: "assistant", content: "Congratulations, **well** done.\n```js\nsort(a);\n```\nThat is all of it." })],
+  });
+  await user.click(nav("Chat"));
+  await user.click(await screen.findByRole("button", { name: "Read aloud" }));
+  await waitFor(() => expect(of("speak").map((x) => x.text)).toEqual(["Congratulations, well done.", "That is all of it."]));
+  expect(of("speak")[0]).toMatchObject({ voice: "F2", lang: "en" });
+  await user.click(await screen.findByRole("button", { name: "Stop reading" }));
+  expect(await screen.findByRole("button", { name: "Read aloud" })).toBeTruthy();
 });

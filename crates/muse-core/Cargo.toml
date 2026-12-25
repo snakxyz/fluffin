@@ -11,6 +11,7 @@ futures-util = "0.3"
 hex = "0.4"
 libloading = "0.8"
 nvml-wrapper = "0.13"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"] }
 parking_lot = "0.12"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "json", "stream", "query"] }
@@ -24,6 +25,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 tokio-util = { version = "0.7", features = ["rt"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+unicode-normalization = "0.1"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }

@@ -1,8 +1,8 @@
 import { listen } from "@tauri-apps/api/event";
-import { ArrowUp, ChevronRight, Download, ImagePlus, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, X } from "lucide-react";
+import { ArrowUp, ChevronRight, Download, ImagePlus, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, Volume2, X } from "lucide-react";
 import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Pulse } from "../components/brand";
-import { Fluff } from "../components/Fluff";
+import { Companion } from "../components/Companion";
 import { Glide } from "../components/Glide";
 import { Voice } from "../components/Voice";
 import { CopyButton, LiveMarkdown, Markdown } from "../components/Markdown";
@@ -11,6 +11,7 @@ import { Button, Confirm, IconButton, Notice, cx } from "../components/ui";
 import { api, errorText } from "../lib/api";
 import { ago, ms, plain, time, tokens } from "../lib/format";
 import { clipNote, readVideo, type Clip } from "../lib/video";
+import { beginSpeaking, hear, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
 import { attempt, go, modelName, startChat, toast, usableModels, useStore } from "../lib/store";
 import type { ChatParams, Conversation, Message, ModelStateName } from "../lib/types";
 import { engineName } from "./Models";
@@ -102,6 +103,18 @@ function Params({ c, onSave, onClose }: { c: Conversation; onSave: (p: ChatParam
   );
 }
 
+function ReadAloud({ m }: { m: Message }) {
+  const on = useSpeech((s) => s.id === m.id);
+  const read = () => {
+    const v = useStore.getState().voice;
+    if (on) stopSpeaking();
+    else if (v?.installed) speakText(m.id, m.content);
+    else useStore.setState({ voiceAsk: true });
+  };
+  const can = useStore((s) => !!s.voice && (s.voice.supported || s.voice.installed) && !s.voiceJob);
+  return can ? <button type="button" onClick={read} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-muted hover:bg-raised hover:text-text">{on ? <Square size={11} fill="currentColor" /> : <Volume2 size={13} />}{on ? "Stop reading" : "Read aloud"}</button> : null;
+}
+
 const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Message; live: boolean; last: boolean; onEdit: (id: string, text: string) => void; onRetry: () => void }) {
   const [edit, setEdit] = useState<string | null>(null);
   const [think, setThink] = useState(false);
@@ -128,7 +141,7 @@ const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Mes
       {!live && (
         <footer className="appear tnum mt-2 flex flex-wrap items-center gap-x-1 text-xs text-faint">
           <span className="mr-1">{[time(m.createdAt), plain(modelName(m.model) ?? ""), st?.tokensPerSecond != null && `${st.tokensPerSecond.toFixed(1)} tokens/s`, st?.ttftMs != null && `first token ${ms(st.ttftMs)}`, m.status === "stopped" && "stopped", m.status === "interrupted" && "interrupted when the app closed", st?.finish === "length" && "cut at the length limit", !!st?.trimmed && `${st.trimmed} oldest messages left out to fit the context`].filter(Boolean).join(", ")}</span>
-          <span className={cx("flex transition-opacity", !last && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100")}>{m.content && <CopyButton text={() => m.content} />}{last && !err && <button type="button" onClick={onRetry} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-muted hover:bg-raised hover:text-text"><RefreshCw size={13} />Regenerate</button>}</span>
+          <span className={cx("flex transition-opacity", !last && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100")}>{m.content && <CopyButton text={() => m.content} />}{m.content && <ReadAloud m={m} />}{last && !err && <button type="button" onClick={onRetry} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-muted hover:bg-raised hover:text-text"><RefreshCw size={13} />Regenerate</button>}</span>
         </footer>
       )}
     </article>
@@ -156,6 +169,9 @@ export function Chat() {
   const [error, setError] = useState<string | null>(null);
   const cur = useRef(id);
   cur.current = id;
+  /** The reply that is being read as it arrives, so stopping the voice does not start it again. */
+  const spoke = useRef<string | null>(null);
+  useEffect(() => stopSpeaking, [id]);
   /** Rises with every piece of text that arrives; the bars above the message box follow it. */
   const beat = useRef(0);
   const scroller = useRef<HTMLDivElement>(null);
@@ -182,12 +198,16 @@ export function Chat() {
     const offs = [
       listen<{ conversationId: string; messageId: string; text: string; reasoning: string }>("chat:delta", ({ payload: p }) => {
         const add = <M extends { content: string; reasoning: string | null }>(m: M): M => ({ ...m, content: m.content + p.text, reasoning: p.reasoning ? (m.reasoning ?? "") + p.reasoning : m.reasoning });
-        early.current.set(p.messageId, add(early.current.get(p.messageId) ?? { content: "", reasoning: null }));
+        const so = add(early.current.get(p.messageId) ?? { content: "", reasoning: null });
+        early.current.set(p.messageId, so);
         if (p.conversationId !== cur.current) return;
+        const { settings: s, voice } = useStore.getState();
+        if (s.voiceOn && voice?.installed && so.content && spoke.current !== p.messageId) { spoke.current = p.messageId; beginSpeaking(p.messageId); }
+        if (so.content) hear(p.messageId, so.content, false);
         beat.current = Math.min(1.2, beat.current + 0.25 + (p.text.length + p.reasoning.length) / 40);
         setMsgs((ms) => ms.map((m) => (m.id === p.messageId ? add(m) : m)));
       }),
-      listen<Message>("chat:done", ({ payload: p }) => { early.current.clear(); early.current.set(p.id, p); if (p.conversationId === cur.current) { setMsgs((ms) => ms.map((m) => (m.id === p.id ? p : m))); setLive(false); } changed(); }),
+      listen<Message>("chat:done", ({ payload: p }) => { hear(p.id, p.content, true); early.current.clear(); early.current.set(p.id, p); if (p.conversationId === cur.current) { setMsgs((ms) => ms.map((m) => (m.id === p.id ? p : m))); setLive(false); } changed(); }),
     ];
     return () => offs.forEach((o) => void o.then((f) => f()));
   }, []);
@@ -213,6 +233,7 @@ export function Chat() {
     if (!to) { const c = await attempt(api.createConversation(models[0]?.reference ?? null, { systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null })); if (!c) return; to = c.id; }
     const [t, i, v] = [text, imgs, clip];
     setText(""); setImgs([]); setClip(null); setLive(true); setError(null);
+    stopSpeaking();
     stick.current = true;
     try {
       const [u, a] = await api.send(to, v ? `${clipNote(v)}\n${t}`.trim() : t, v ? [...v.frames, ...i] : i);
@@ -228,10 +249,12 @@ export function Chat() {
   const again = useCallback(async () => {
     const c = cur.current;
     if (!c) return;
+    stopSpeaking();
     setLive(true); setError(null);
     try { const a = await api.regenerate(c); setMsgs((ms) => { const n = ms.findLastIndex((m) => m.role === "user"); return [...ms.slice(0, n + 1), caught(a)]; }); } catch (e) { setError(errorText(e)); await resync(); }
   }, [id]);
   const editMsg = useCallback(async (mid: string, t: string) => {
+    stopSpeaking();
     setLive(true); setError(null);
     try { const a = await api.editMessage(mid, t); setMsgs((ms) => { const n = ms.findIndex((m) => m.id === mid); return [...ms.slice(0, n), { ...ms[n]!, content: t }, caught(a)]; }); } catch (e) { setError(errorText(e)); await resync(); }
   }, [id]);
@@ -257,6 +280,7 @@ export function Chat() {
     if (b) setImgs((x) => [...x, ...b].slice(0, 4));
   };
   const companion = useStore((s) => s.settings.companion);
+  const newest = msgs.at(-1)?.role === "assistant" ? msgs.at(-1) : undefined;
   const usable = !!conv?.model && models.some((m) => m.reference === conv.model);
   return (
     <div className="flex h-full">
@@ -276,7 +300,7 @@ export function Chat() {
         <div ref={scroller} onScroll={(e) => { const t = e.currentTarget; stick.current = t.scrollHeight - t.scrollTop - t.clientHeight < 60; }} className="min-h-0 flex-1 overflow-y-auto">
           {msgs.length ? <div className="mx-auto max-w-3xl space-y-9 px-6 pt-6 pb-14">{msgs.map((m, i) => <Bubble key={m.id} m={m} live={live && i === msgs.length - 1} last={i === msgs.length - 1} onEdit={editMsg} onRetry={again} />)}</div> : (
             <div className="appear mx-auto flex h-full max-w-3xl flex-col justify-end px-6 pb-7">
-              {companion && <Fluff size={168} mood={local && !models.length ? "sleep" : "idle"} className="pop mb-6 -ml-5" />}
+              {companion && <Companion size={220} live={live} typing={!!text} trouble={!!error} asleep={!!local && !models.length} className="pop mb-4 -ml-8" />}
               <h2 className="display text-4xl text-balance">{local && !models.length ? "No model to chat with" : model && usable ? plain(model.name) : conv ? "Choose a model above" : "Start a conversation"}</h2>
               <p className="mt-4 max-w-lg text-lg text-muted">{local && !models.length ? "Download a model that fits this computer, or import one you already have." : "It runs on this computer. Nothing you write here leaves it."}</p>
               {local && !models.length && <div className="mt-5"><Button variant="primary" onClick={() => go("explore")}>Explore models</Button></div>}
@@ -286,7 +310,7 @@ export function Chat() {
         <div className="relative mx-auto w-full max-w-3xl px-6 pb-6">
           {error && <div className="mb-2"><Notice tone="bad" action={msgs.at(-1)?.role === "user" ? <Button onClick={again}>Try again</Button> : undefined}>{error}</Notice></div>}
           <Voice active={live} beat={beat} height={34} className="mb-2" />
-          <div className="relative">{companion && msgs.length > 0 && <Fluff size={76} beat={beat} mood={live ? (msgs.at(-1)?.role === "assistant" && msgs.at(-1)?.content ? "write" : "think") : "idle"} className="absolute right-3 bottom-[-7px] z-10" />}</div>
+          <div className="relative">{companion && msgs.length > 0 && <Companion size={112} beat={beat} live={live} reply={newest?.content} trouble={!!error || !!newest?.status.startsWith("error")} typing={!!text} roam={460} className="absolute right-2 bottom-[-9px] z-10" />}</div>
           <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files.length) void attach(e.dataTransfer.files); }} className="rounded-xl bg-raised/70 transition-colors focus-within:bg-raised">
             {clip && <div className="flex items-center gap-3 px-3 pt-3">
               {clip === "reading" ? <p className="flex items-center gap-2 px-2 text-sm text-muted"><Pulse size={14} />Reading the video</p> : <>

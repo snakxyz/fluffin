@@ -36,6 +36,7 @@ pub struct Muse {
     bench_token: Mutex<Option<CancellationToken>>,
     install_token: Mutex<Option<CancellationToken>>,
     install_plan: Mutex<Option<install::Plan>>,
+    pub voice: crate::voice::Voice,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -118,6 +119,7 @@ impl Muse {
             watch: Default::default(),
             bench_token: Default::default(),
             install_token: Default::default(),
+            voice: crate::voice::Voice::new(net.clone(), events.clone(), paths.data.join("voice")),
             install_plan: Default::default(),
             paths, db, events, net, settings,
         });
