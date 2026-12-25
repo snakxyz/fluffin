@@ -117,7 +117,7 @@ if (online) {
     }
     await a.go("Models");
     await a.until("the models", () => a.js(`return document.querySelectorAll('main li h3').length>=20`), 30000);
-    const makers = await a.js(`return [...new Set([...document.querySelectorAll('main li h3')].map(h=>h.innerText.split(/[-_ ]/)[0].toLowerCase()))]`);
+    const makers = await a.js(`return [...new Set([...document.querySelectorAll('main li h3')].map(h=>h.textContent.trim().split(/[-_ ]/)[0].toLowerCase()))]`);
     assert.ok(makers.length >= 4, makers.join());
     await a.shot("21-explore-live");
     await a.type("Search the catalogue", "Muse-Glimmer-1.5-30B");

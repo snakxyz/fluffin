@@ -48,6 +48,19 @@ fn suitable(e: &ModelEntry) -> bool {
     !e.gated && !e.cloud && !e.custom_code && !e.runtimes.is_empty() && !skip.iter().any(|s| n.contains(s))
 }
 
+const LABS: &[&str] = &[
+    "qwen", "google", "meta-llama", "meta-models", "mistralai", "microsoft", "deepseek-ai", "openai", "nvidia", "zai-org", "thudm", "ibm-granite", "huggingfacetb", "liquidai", "xiaomimimo",
+    "moonshotai", "minimaxai", "tencent", "baidu", "bytedance-seed", "allenai", "cohereforai", "coherelabs", "tiiuae", "openbmb", "opengvlab", "lgai-exaone", "internlm", "stepfun-ai", "inclusionai",
+];
+
+fn original(e: &ModelEntry) -> bool {
+    if e.source == "ollama" {
+        return !e.id.contains('/');
+    }
+    let lab = |id: &str| id.split('/').next().is_some_and(|o| LABS.contains(&o.to_lowercase().as_str()));
+    lab(&e.id) || e.base_model.as_deref().is_some_and(|b| lab(b) && super::classify::family_key(b) == e.family)
+}
+
 fn score(e: &ModelEntry, p: &Pick, slot: &str) -> f64 {
     let fit = match p.compat.level {
         Level::Excellent => 1.0,
@@ -60,10 +73,11 @@ fn score(e: &ModelEntry, p: &Pick, slot: &str) -> f64 {
     }
     let size = (p.params.unwrap_or(0) as f64 / 1e9 + 1.0).log2() / 5.0;
     let fresh = age_days(e.created_at.as_deref().or(e.updated_at.as_deref())).map_or(0.15, |d| (-(d as f64) / 400.0).exp());
+    let known = if original(e) { 1.3 } else { 0.0 };
     if slot == "fast" {
-        return popularity(e) + 1.5 * fresh - (p.compat.total as f64 / (1u64 << 30) as f64) * 0.15;
+        return known + popularity(e) + 1.5 * fresh - (p.compat.total as f64 / (1u64 << 30) as f64) * 0.15;
     }
-    3.0 * fit + 1.6 * size + 0.35 * popularity(e) + 1.2 * fresh
+    known + 3.0 * fit + 1.6 * size + 0.35 * popularity(e) + 1.2 * fresh
 }
 
 fn belongs(e: &ModelEntry, p: &Pick, slot: &str) -> bool {
@@ -165,6 +179,17 @@ mod tests {
         assert_eq!(top("image"), ["leejet/FLUX.2-klein-4B-GGUF"]);
         assert_eq!(top("video"), ["QuantStack/Wan2.2-TI2V-5B-GGUF"]);
         assert!(top("nonsense").is_empty());
+    }
+    #[test]
+    fn the_original_beats_a_remix() {
+        let c = super::super::tests::cat();
+        c.clear().unwrap();
+        let mut plain = entry("unsloth/Qwen3.5-9B-GGUF", 9.0, 400_000, "coding");
+        plain.base_model = Some("Qwen/Qwen3.5-9B".into());
+        let mut remix = entry("someone/Qwen3.5-9B-Remix-GGUF", 9.0, 2_000_000, "coding");
+        remix.base_model = plain.base_model.clone();
+        c.upsert(vec![remix, plain]).unwrap();
+        assert_eq!(best_for(&c, &machine(), 4096, "coding")[0].card.entry.id, "unsloth/Qwen3.5-9B-GGUF");
     }
     #[test]
     fn no_video_without_a_graphics_card() {

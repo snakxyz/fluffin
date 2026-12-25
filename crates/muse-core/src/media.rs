@@ -335,10 +335,10 @@ impl Media {
         }
         c.args(r.args).args(["-W", &w.to_string(), "-H", &h.to_string(), "--steps", &steps.to_string(), "--seed", &seed.to_string(), "--vae-tiling", "--mmap"]);
         c.args(["--flash-attn", "off,diffusion=on"]);
-        c.arg(format!("--prompt={prompt}"));
+        c.arg("--prompt").arg(&prompt);
         let avoid: String = q.avoid.trim().chars().take(2000).collect();
         if !avoid.is_empty() {
-            c.arg(format!("--negative-prompt={avoid}"));
+            c.arg("--negative-prompt").arg(&avoid);
         }
         let s = self.settings.read().clone();
         if s.gpu_offload == "off" {
