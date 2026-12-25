@@ -90,7 +90,7 @@ export function Engines() {
         <ul className="divide-y divide-line">
           {runtimes.map((r) => (
             <li key={r.id} className="flex items-center gap-4 py-3.5">
-              <span className={cx("size-2 shrink-0 rounded-full", r.running || (r.id === "llamacpp" && r.installed) ? "bg-great" : r.installed ? "bg-limited" : "bg-faint")} />
+              <span className={cx("size-2 shrink-0 rounded-full", !r.outdated && (r.running || (r.id === "llamacpp" && r.installed)) ? "bg-great" : r.installed ? "bg-limited" : "bg-faint")} />
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{r.name} <span className="font-normal text-faint">{r.version}</span></p>
                 <p className="selectable truncate text-sm text-muted" title={r.path ?? r.detail}>{r.detail}</p>
@@ -98,7 +98,7 @@ export function Engines() {
               {r.id === "ollama" && !r.installed && !r.running && <Button onClick={() => setDialog("ollama")}>Set up</Button>}
               {r.id === "ollama" && r.canStart && <Button busy={busy === r.id} onClick={() => act(r.id, api.startOllama(), "Ollama is running")}>Start</Button>}
               {r.id === "ollama" && r.running && r.managed && <Button busy={busy === r.id} onClick={() => act(r.id, api.stopOllama(), "Ollama stopped")}>Stop</Button>}
-              {r.id === "llamacpp" && setup.state !== "running" && <Button variant={r.installed ? "ghost" : "secondary"} onClick={() => setDialog("llama")}>{r.installed ? "Update or change build" : "Install"}</Button>}
+              {r.id === "llamacpp" && setup.state !== "running" && <Button variant={r.installed ? "ghost" : "secondary"} onClick={() => setDialog("llama")}>{r.outdated ? "Update" : r.installed ? "Update or change build" : "Install"}</Button>}
               {r.optional && !r.running && <Button variant="ghost" onClick={() => go("settings", { settingsTab: "performance" })}>Address</Button>}
             </li>
           ))}

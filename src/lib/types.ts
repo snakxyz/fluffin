@@ -200,7 +200,7 @@ export interface Job {
   finishedAt: string | null;
 }
 
-export interface RuntimeStatus { id: string; name: string; installed: boolean; running: boolean; version: string | null; detail: string; path: string | null; managed: boolean; canStart: boolean; optional: boolean }
+export interface RuntimeStatus { id: string; name: string; installed: boolean; running: boolean; outdated?: boolean; version: string | null; detail: string; path: string | null; managed: boolean; canStart: boolean; optional: boolean }
 export interface LocalModel {
   reference: string;
   runtime: string;
@@ -220,6 +220,8 @@ export interface LocalModel {
   removable: boolean;
   managed: boolean;
   missing: boolean;
+  /** Why it does not fit in memory, if it does not. */
+  tooBig?: string | null;
 }
 export interface LoadedModel { reference: string; name: string; memory: number | null; vram: number | null; context: number | null; detail: string | null }
 export interface LocalModels { models: LocalModel[]; loaded: LoadedModel[]; errors: string[] }

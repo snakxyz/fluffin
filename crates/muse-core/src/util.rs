@@ -23,12 +23,19 @@ pub fn human_bytes(b: u64) -> String {
 /// A child process command that never flashes a console window on Windows and is
 /// always given an argument vector, never a shell string.
 pub fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> tokio::process::Command {
+    command(program, 0)
+}
+/// The same, but other programs come first, so the computer stays usable while a model works.
+pub fn background_command(program: impl AsRef<std::ffi::OsStr>) -> tokio::process::Command {
+    command(program, 0x4000) // BELOW_NORMAL_PRIORITY_CLASS
+}
+fn command(program: impl AsRef<std::ffi::OsStr>, _flags: u32) -> tokio::process::Command {
     #[allow(unused_mut)]
     let mut c = std::process::Command::new(program);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        c.creation_flags(0x0800_0000 | _flags); // CREATE_NO_WINDOW
     }
     let mut c = tokio::process::Command::from(c);
     c.kill_on_drop(true);

@@ -18,6 +18,8 @@ pub struct RuntimeStatus {
     pub name: String,
     pub installed: bool,
     pub running: bool,
+    /// Installed by Muse AI and too old for some Muse models.
+    pub outdated: bool,
     pub version: Option<String>,
     pub detail: String,
     pub path: Option<String>,
@@ -51,6 +53,8 @@ pub struct LocalModel {
     pub managed: bool,
     /// Set when the files this entry points to are gone.
     pub missing: bool,
+    /// Set when the model needs more memory than this computer has.
+    pub too_big: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

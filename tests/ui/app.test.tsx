@@ -187,3 +187,21 @@ test("the companion sleeps without an engine and can be switched off", async () 
   await user.click(nav("Home"));
   expect(document.querySelector("[data-fluff]")).toBeNull();
 });
+
+test("a model that does not fit asks before it is loaded", async () => {
+  const big = { ...model, tooBig: "It needs about 21 GB and this computer has 12.7 GB for models." };
+  const { user, of } = await start({ local_models: () => ({ models: [big], loaded: [], errors: [] }), list_conversations: () => [conv], get_messages: () => [], send_message: () => [u, a] });
+  await user.click(nav("Chat"));
+  await user.type(await screen.findByRole("textbox", { name: "Message" }), "Hi{Enter}");
+  const d = await screen.findByRole("dialog", { name: "This model does not fit in memory" });
+  expect(d.textContent).toContain("21 GB");
+  expect(of("send_message")).toHaveLength(0);
+  await user.click(within(d).getByRole("button", { name: "Load it anyway" }));
+  await waitFor(() => expect(of("send_message")).toHaveLength(1));
+});
+
+test("an engine that is too old is updated when the app opens", async () => {
+  const old = [{ id: "llamacpp", name: "llama.cpp", installed: true, running: false, outdated: true, version: "13368", detail: "", path: null, managed: true, canStart: false, optional: false }];
+  const { of } = await start({ get_settings: () => ({ ...settings, autoSetup: true }), runtime_status: () => old });
+  await waitFor(() => expect(of("setup_engine")).toHaveLength(1));
+});

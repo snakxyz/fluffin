@@ -146,6 +146,7 @@ export async function scan() {
   }
 }
 export const hasEngine = () => !!get().runtimes?.some((r) => r.running || (r.id === "llamacpp" && r.installed));
+const needsEngine = () => !hasEngine() || !!get().runtimes?.some((r) => r.outdated);
 /** Install the engine that runs the models. What it is doing shows on the first screen and in the top bar. */
 export async function setupEngine() {
   if (get().setup.state === "running") return;
@@ -227,7 +228,7 @@ export async function boot() {
     set({ settings, hardware, downloads, catalog, ready: true });
     void refreshEngines().then(() => {
       const { settings: s, hardware: h, runtimes } = get();
-      if (s.onboarded && s.autoSetup && !s.localOnly && runtimes && !hasEngine() && h?.os.name?.startsWith("Windows")) void setupEngine();
+      if (s.onboarded && s.autoSetup && !s.localOnly && runtimes && needsEngine() && h?.os.name?.startsWith("Windows")) void setupEngine();
     });
     void refreshRecommendations();
     if (settings.autoRefreshHours > 0 && !settings.localOnly) void refreshCatalog(false);

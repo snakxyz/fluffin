@@ -85,33 +85,21 @@ pub async fn plan(net: &Net, h: &HardwareReport, dir: &Path) -> Result<Plan> {
     plan_at(net, &format!("https://api.github.com/repos/{REPO}/releases"), h, dir).await
 }
 
-/// A numbered release (v1.2.0) holds no programs, only a note naming the build (b1234) that does.
-/// Follow the note; without one, take the newest release that has a Windows build.
+/// The newest build with Windows programs. "Latest" on GitHub is a numbered release (v1.2.0)
+/// that names an older build, and new models such as Muse Glimmer 1.5 need a newer one.
 async fn plan_at(net: &Net, api: &str, h: &HardwareReport, dir: &Path) -> Result<Plan> {
-    let json = |url: String| async move { Ok::<Value, Error>(serde_json::from_slice(&read_capped(net.get_retry(&url).await?, 32 << 20).await?)?) };
-    let latest = json(format!("{api}/latest")).await?;
-    let none = match plan_from_release(&latest, h, dir) {
-        Err(e @ Error::NotFound(_)) => e,
-        r => return r,
-    };
-    let note = latest["assets"].as_array().into_iter().flatten().find(|a| a["name"] == "nightly-tag.txt").and_then(|a| a["browser_download_url"].as_str());
-    if let Some(url) = note {
-        let tag = async {
-            let text = String::from_utf8_lossy(&read_capped(net.get_retry(url).await?, 1024).await?).trim().to_string();
-            let ok = text.strip_prefix('b').is_some_and(|n| !n.is_empty() && n.len() < 10 && n.bytes().all(|c| c.is_ascii_digit()));
-            if ok { Ok(text) } else { Err(Error::Invalid("The llama.cpp build note could not be read.".into())) }
-        };
-        let found = match tag.await {
-            Ok(t) => json(format!("{api}/tags/{t}")).await.and_then(|v| plan_from_release(&v, h, dir)),
-            Err(e) => Err(e),
-        };
-        match found {
-            Ok(p) => return Ok(p),
-            Err(e) => tracing::warn!("the build named by the latest llama.cpp release cannot be used: {e}"),
-        }
-    }
-    let list = json(format!("{api}?per_page=30")).await?;
+    let list: Value = serde_json::from_slice(&read_capped(net.get_retry(&format!("{api}?per_page=30")).await?, 32 << 20).await?)?;
+    let none = Error::NotFound("No recent llama.cpp release has a verifiable Windows build. Try again later or choose a llama-server program yourself.".into());
     list.as_array().into_iter().flatten().filter(|r| r["draft"] != true).find_map(|r| plan_from_release(r, h, dir).ok()).ok_or(none)
+}
+
+/// The first build known to run every Muse model, pictures included.
+pub const MIN_BUILD: u32 = 13550;
+
+/// Build number and kind of a folder made by `install`, such as "b13550-vulkan".
+pub fn parse_folder(name: &str) -> Option<(u32, &str)> {
+    let (n, kind) = name.strip_prefix('b')?.split_once('-')?;
+    Some((n.parse().ok()?, kind))
 }
 
 #[derive(Serialize)]
@@ -322,19 +310,21 @@ mod tests {
         base
     }
     #[tokio::test]
-    async fn a_numbered_release_leads_to_the_build_it_names() {
+    async fn takes_the_newest_release_that_has_programs() {
         let net = Net::new(true).unwrap();
-        let stable = json!({"tag_name": "v1.2.0", "assets": [{"name": "nightly-tag.txt", "size": 6, "browser_download_url": "BASE/note"}]}).to_string();
-        let go = |pages| async { plan_at(&net, &serve(pages).await, &hw("AMD"), Path::new("/x")).await };
-        let p = go(vec![("/latest", stable.clone()), ("/note", "b1\n".into()), ("/tags/b1", release().to_string())]).await.unwrap();
+        let go = |list: Value| { let net = &net; async move { plan_at(net, &serve(vec![("/?per_page=30", list.to_string())]).await, &hw("AMD"), Path::new("/x")).await } };
+        let mut draft = release();
+        (draft["draft"], draft["tag_name"]) = (json!(true), json!("b3"));
+        let mut old = release();
+        old["tag_name"] = json!("b0");
+        let p = go(json!([{"tag_name": "v1.2.0", "assets": [{"name": "nightly-tag.txt", "size": 6, "browser_download_url": "x"}]}, draft, release(), old])).await.unwrap();
         assert_eq!((p.version.as_str(), p.builds[0].id.as_str()), ("b1", "vulkan"));
-        // A note that is missing or is not a build name is ignored, and the list is searched instead.
-        let list = json!([{"tag_name": "v1.2.0", "assets": []}, release()]).to_string();
-        for note in ["../../evil", ""] {
-            let p = go(vec![("/latest", stable.clone()), ("/note", note.into()), ("/?per_page=30", list.clone())]).await.unwrap();
-            assert_eq!(p.version, "b1");
-        }
-        assert!(matches!(go(vec![("/latest", stable), ("/?per_page=30", "[]".into())]).await, Err(Error::NotFound(_))));
+        assert!(matches!(go(json!([])).await, Err(Error::NotFound(_))));
+    }
+    #[test]
+    fn reads_build_folders() {
+        assert_eq!(parse_folder("b13368-vulkan"), Some((13368, "vulkan")));
+        assert_eq!((parse_folder("models"), parse_folder("bx-cpu"), parse_folder(".staging-1")), (None, None, None));
     }
     #[test]
     fn chooses_builds_for_hardware() {

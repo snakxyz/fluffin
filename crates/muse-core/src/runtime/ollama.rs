@@ -177,7 +177,7 @@ impl Runtime for Ollama {
         let ver = self.version().await;
         let running = ver.is_ok();
         let managed = self.child.lock().as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
-        RuntimeStatus {
+        RuntimeStatus { outdated: false,
             id: "ollama".into(),
             name: "Ollama".into(),
             installed: running || bin.is_some(),

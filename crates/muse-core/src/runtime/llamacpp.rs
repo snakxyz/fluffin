@@ -21,6 +21,8 @@ struct Server {
     /// What the server really uses: the request capped to what the model supports.
     context: u32,
     cpu_fallback: bool,
+    /// The engine is too old to read this model's picture file, so it runs with text only.
+    text_only: bool,
     log: Log,
 }
 
@@ -33,13 +35,15 @@ pub struct LlamaCpp {
     managed_dir: PathBuf,
     server: Mutex<Option<Server>>,
     loading: tokio::sync::Mutex<()>,
+    /// Asking the program for its version starts the graphics driver, so ask once per file.
+    version: Mutex<Option<(PathBuf, std::time::SystemTime, String)>>,
 }
 
 const EXE: &str = if cfg!(windows) { "llama-server.exe" } else { "llama-server" };
 
 impl LlamaCpp {
     pub fn new(net: Net, settings: Arc<RwLock<Settings>>, store: Store, managed_dir: PathBuf) -> Self {
-        Self { net, settings, store, managed_dir, server: Default::default(), loading: Default::default() }
+        Self { net, settings, store, managed_dir, server: Default::default(), loading: Default::default(), version: Default::default() }
     }
 
     /// The configured program, then the one Muse AI installed, then PATH.
@@ -50,7 +54,29 @@ impl LlamaCpp {
         install::newest(&self.managed_dir, EXE).or_else(|| find_on_path("llama-server"))
     }
 
-    async fn version(bin: &Path) -> Option<String> {
+    /// Build number and kind of the program in use, when Muse AI installed it.
+    pub fn managed_build(&self) -> Option<(u32, String)> {
+        let bin = self.find_binary()?;
+        let first = bin.strip_prefix(&self.managed_dir).ok()?.components().next()?;
+        install::parse_folder(first.as_os_str().to_str()?).map(|(n, k)| (n, k.to_string()))
+    }
+    pub fn outdated(&self) -> bool {
+        self.managed_build().is_some_and(|(n, _)| n < install::MIN_BUILD)
+    }
+
+    async fn version(&self, bin: &Path) -> Option<String> {
+        let at = std::fs::metadata(bin).and_then(|m| m.modified()).ok()?;
+        if let Some((p, t, v)) = &*self.version.lock() {
+            if p == bin && *t == at {
+                return Some(v.clone());
+            }
+        }
+        let v = Self::ask_version(bin).await?;
+        *self.version.lock() = Some((bin.into(), at, v.clone()));
+        Some(v)
+    }
+
+    async fn ask_version(bin: &Path) -> Option<String> {
         let out = tokio::time::timeout(Duration::from_secs(10), quiet_command(bin).arg("--version").output()).await.ok()?.ok()?;
         let s = format!("{}{}", String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout));
         s.lines().find_map(|l| l.trim().strip_prefix("version:")).map(|v| v.trim().to_string())
@@ -93,7 +119,7 @@ impl LlamaCpp {
         self.server.lock().as_mut().is_some_and(|s| matches!(s.child.try_wait(), Ok(None)))
     }
 
-    async fn spawn(&self, model: &str, o: &LoadOptions, cancel: &CancellationToken, cpu_only: bool) -> Result<Server> {
+    async fn spawn(&self, model: &str, o: &LoadOptions, cancel: &CancellationToken, cpu_only: bool, text_only: bool) -> Result<Server> {
         let bin = self.find_binary().ok_or_else(|| Error::NotFound("llama.cpp is not installed. Set it up in Settings > Performance.".into()))?;
         let m = self.store.get(model)?;
         if !Path::new(&m.path).is_file() {
@@ -102,7 +128,7 @@ impl LlamaCpp {
         let port = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
         let key = new_id();
         let ctx = m.meta.context_length.map(|c| o.context.min(c.min(u32::MAX as u64) as u32)).unwrap_or(o.context);
-        let mut c = quiet_command(&bin);
+        let mut c = background_command(&bin);
         // Keys and paths are passed as separate arguments; no shell is involved.
         c.env("LLAMA_API_KEY", &key).args(["--host", "127.0.0.1", "--port", &port.to_string(), "-c", &ctx.to_string(), "--parallel", "1", "--jinja", "--offline", "--no-ui"]).arg("-m").arg(&m.path);
         let mut opts = o.clone();
@@ -124,7 +150,7 @@ impl LlamaCpp {
         if o.threads > 0 {
             c.args(["-t", &o.threads.to_string()]);
         }
-        if let Some(p) = m.projector.as_ref().filter(|p| Path::new(p).is_file()) {
+        if let Some(p) = m.projector.as_ref().filter(|p| !text_only && Path::new(p).is_file()) {
             c.arg("--mmproj").arg(p);
             if opts.offload == "off" {
                 c.arg("--no-mmproj-offload");
@@ -163,7 +189,7 @@ impl LlamaCpp {
                 return Err(Error::Runtime("Loading took longer than 15 minutes and was stopped.".into()));
             }
         }
-        Ok(Server { pid: child.id(), child, model: model.into(), name: m.name, opts: o.clone(), api, last_used: Instant::now(), busy: 0, context: ctx, cpu_fallback: cpu_only && o.offload != "off", log })
+        Ok(Server { pid: child.id(), child, model: model.into(), name: m.name, opts: o.clone(), api, last_used: Instant::now(), busy: 0, context: ctx, cpu_fallback: cpu_only && o.offload != "off", text_only, log })
     }
 }
 
@@ -181,11 +207,16 @@ fn drain(s: impl AsyncRead + Unpin + Send + 'static, log: Log) {
     });
 }
 
+const OLD_VISION: &str = "This llama.cpp build is too old to see pictures with this model. Update it in Installed > Engines.";
+
 /// Turn llama.cpp's log into one sentence a person can act on.
 fn explain(log: &VecDeque<String>, status: &str) -> String {
     let all = log.iter().map(|l| l.to_lowercase()).collect::<Vec<_>>().join("\n");
     if all.contains("unknown model architecture") {
         return "This version of llama.cpp does not support the model's architecture yet. Updating llama.cpp may help.".into();
+    }
+    if all.contains("unknown projector type") {
+        return OLD_VISION.into();
     }
     if ["out of memory", "failed to allocate", "unable to allocate", "outofdevicememory", "bad_alloc"].iter().any(|s| all.contains(s)) {
         return "There was not enough memory to load the model. Try a smaller version, a shorter context or fewer GPU layers.".into();
@@ -237,7 +268,7 @@ impl Runtime for LlamaCpp {
     async fn status(&self) -> RuntimeStatus {
         let bin = self.find_binary();
         let version = match &bin {
-            Some(b) => Self::version(b).await,
+            Some(b) => self.version(b).await,
             None => None,
         };
         let running = self.alive();
@@ -245,11 +276,13 @@ impl Runtime for LlamaCpp {
             id: "llamacpp".into(),
             name: "llama.cpp".into(),
             installed: bin.is_some(),
+            outdated: self.outdated(),
             running,
             detail: match (&bin, running) {
                 (None, _) => "Not installed".into(),
                 (_, true) => "A model is loaded".into(),
                 _ if version.is_none() => "Found, but it did not report a version. It may be damaged or missing files.".into(),
+                _ if self.outdated() => "Too old for the newest Muse models. Update it.".into(),
                 _ => "Ready. Starts when you load a model".into(),
             },
             version,
@@ -285,6 +318,7 @@ impl Runtime for LlamaCpp {
                 managed: m.managed,
                 id: m.id,
                 digest: None,
+                too_big: None,
             })
             .collect())
     }
@@ -301,7 +335,7 @@ impl Runtime for LlamaCpp {
                 memory: s.pid.and_then(crate::perf::process_memory),
                 vram: None,
                 context: Some(s.context as u64),
-                detail: if s.cpu_fallback { Some("The GPU could not be used, so it runs on the processor.".into()) } else { offload_line(&s.log.lock()) },
+                detail: if s.text_only { Some("Text only. This llama.cpp build cannot read the model's picture file.".into()) } else if s.cpu_fallback { Some("The GPU could not be used, so it runs on the processor.".into()) } else { offload_line(&s.log.lock()) },
             })
             .collect())
     }
@@ -314,11 +348,18 @@ impl Runtime for LlamaCpp {
         }
         self.stop().await;
         let t = Instant::now();
-        let s = match self.spawn(model, o, cancel, false).await {
+        let mut text_only = false;
+        let mut r = self.spawn(model, o, cancel, false, false).await;
+        if matches!(&r, Err(Error::Runtime(why)) if why == OLD_VISION) {
+            tracing::warn!("this llama.cpp build cannot read the model's picture file; loading it with text only");
+            text_only = true;
+            r = self.spawn(model, o, cancel, false, true).await;
+        }
+        let s = match r {
             Err(Error::Runtime(why)) if o.offload != "off" && !why.contains("architecture") => {
                 tracing::warn!("GPU load failed, trying the processor: {why}");
                 // If this fails too, the first reason is the useful one.
-                self.spawn(model, o, cancel, true).await.map_err(|e| if matches!(e, Error::Cancelled) { e } else { Error::Runtime(why) })?
+                self.spawn(model, o, cancel, true, text_only).await.map_err(|e| if matches!(e, Error::Cancelled) { e } else { Error::Runtime(why) })?
             }
             r => r?,
         };
@@ -339,6 +380,9 @@ impl Runtime for LlamaCpp {
         let (api, ctx) = {
             let mut g = self.server.lock();
             let s = g.as_mut().ok_or_else(|| Error::Runtime("The model was unloaded.".into()))?;
+            if s.text_only && req.messages.iter().any(|m| !m.images.is_empty()) {
+                return Err(Error::Runtime(OLD_VISION.into()));
+            }
             s.busy += 1;
             (OpenAi { id: s.api.id.clone(), name: s.api.name.clone(), base: s.api.base.clone(), key: s.api.key.clone(), net: s.api.net.clone() }, s.context)
         };
@@ -366,6 +410,7 @@ mod tests {
     fn readable_errors() {
         let l = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<VecDeque<_>>();
         assert!(explain(&l(&["llama_model_load: error loading model: unknown model architecture: 'x'"]), "1").contains("architecture"));
+        assert_eq!(explain(&l(&["mtmd_get_memory_usage: error: load_hparams: unknown projector type: muse-glimmer-1.5"]), "exit code: 1"), OLD_VISION);
         assert!(explain(&l(&["ggml_vulkan: Device memory allocation failed: ErrorOutOfDeviceMemory"]), "1").contains("not enough memory"));
         assert!(explain(&l(&["error: bad thing", "bye"]), "exit code: 1").contains("bad thing"));
         assert_eq!(offload_line(&l(&["load_tensors: offloaded 17/33 layers to GPU"])).unwrap(), "Offloaded 17/33 layers to GPU");

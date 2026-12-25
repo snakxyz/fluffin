@@ -216,6 +216,39 @@ async fn llamacpp_sees_a_video() {
     m.shutdown();
 }
 
+/// The real Muse model with its picture file: a new engine reads both, an old one still chats.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a real Muse model (MUSE_REAL), MUSE_ENGINE and MUSE_PNG"]
+async fn a_real_muse_model_answers() {
+    let d = tempfile::tempdir().unwrap();
+    let m = open(d.path());
+    let old = std::env::var("MUSE_OLD").is_ok();
+    let mut s = m.settings.read().clone();
+    s.llama_server_path = Some(std::env::var("MUSE_ENGINE").unwrap());
+    m.set_settings(s).unwrap();
+    let i = m.import_model(Path::new(&std::env::var("MUSE_REAL").unwrap())).unwrap();
+    assert!(i.projector.is_some());
+    let model = format!("llamacpp:{}", i.id);
+    let c = m.chats.create(Some(model), ChatParams { temperature: Some(0.0), max_tokens: Some(48), context: Some(2048), ..Default::default() }).unwrap();
+    let png = std::fs::read_to_string(std::env::var("MUSE_PNG").unwrap()).unwrap();
+    for (q, images) in [("What is the capital of France? One word.", vec![]), ("What colour is this picture? One word.", vec![png])] {
+        let sees = !images.is_empty();
+        m.send(SendRequest { conversation_id: c.id.clone(), content: q.into(), images }).unwrap();
+        while m.chats.is_active(&c.id) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let r = m.chats.messages(&c.id).unwrap().pop().unwrap();
+        println!("[{}] {:?} thought {:?}\n{:?}\n{:?}", r.status, r.content, r.reasoning, r.stats, m.local_models().await.loaded);
+        if old && sees {
+            assert!(r.status.contains("too old"), "{}", r.status);
+        } else {
+            assert_eq!(r.status, "done");
+            assert!(!r.content.is_empty() || r.reasoning.is_some());
+        }
+    }
+    m.shutdown();
+}
+
 /// What a new user gets: nothing installed, one click, a working engine.
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
@@ -228,6 +261,14 @@ async fn setup_installs_a_working_engine() {
     let bin = m.llama.find_binary().unwrap();
     assert!(bin.starts_with(d.path()), "{bin:?}");
     println!("installed {bin:?}");
+    assert!(m.llama.managed_build().unwrap().0 >= muse_core::runtime::install::MIN_BUILD);
+    // An engine from an earlier version of the app is replaced, and only then removed.
+    let dir = d.path().join("data").join("runtimes").join("llama.cpp");
+    let now = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+    std::fs::rename(&now, dir.join("b13368-cpu")).unwrap();
+    assert!(m.llama.outdated());
+    m.setup_engine().await.unwrap();
+    assert!(!m.llama.outdated() && !dir.join("b13368-cpu").exists());
     // The runtime installer is fetched and its signature checked even where the runtime is present.
     let vc = muse_core::runtime::install::vc::fetch(&m.net, d.path()).await.unwrap();
     println!("runtime installer {} bytes, missing here: {}", std::fs::metadata(vc).unwrap().len(), muse_core::runtime::install::vc::missing());

@@ -137,6 +137,9 @@ const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Mes
 
 const toBase64 = (f: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.onerror = () => no(r.error); r.readAsDataURL(f); });
 
+/** Models that do not fit but that the person chose to run anyway, until the app closes. */
+const accepted = new Set<string>();
+
 export function Chat() {
   const id = useStore((s) => s.conversationId);
   const local = useStore((s) => s.local);
@@ -201,8 +204,11 @@ export function Chat() {
   // Settle on what is saved when a call fails, so the screen never shows a message that is not stored.
   const resync = async () => { if (id) { const m = await api.messages(id).catch(() => null); if (m && cur.current === id) setMsgs(m); setLive((await api.activeChats().catch((): string[] => [])).includes(id)); } };
   const place = (...add: Message[]) => setMsgs((ms) => { const o = [...ms]; for (const m of add) { const i = o.findIndex((x) => x.id === m.id); if (i < 0) o.push(caught(m)); } return o; });
-  const send = async () => {
+  const model = local?.models.find((m) => m.reference === conv?.model);
+  const [heavy, setHeavy] = useState(false);
+  const send = async (sure = false) => {
     if ((!text.trim() && !imgs.length && !clip) || live || clip === "reading") return;
+    if (model?.tooBig && !sure && !accepted.has(model.reference)) return setHeavy(true);
     let to = id;
     if (!to) { const c = await attempt(api.createConversation(models[0]?.reference ?? null, { systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null })); if (!c) return; to = c.id; }
     const [t, i, v] = [text, imgs, clip];
@@ -251,7 +257,6 @@ export function Chat() {
     if (b) setImgs((x) => [...x, ...b].slice(0, 4));
   };
   const companion = useStore((s) => s.settings.companion);
-  const model = local?.models.find((m) => m.reference === conv?.model);
   const usable = !!conv?.model && models.some((m) => m.reference === conv.model);
   return (
     <div className="flex h-full">
@@ -302,6 +307,7 @@ export function Chat() {
           </div>
         </div>
       </section>
+      <Confirm open={heavy} title="This model does not fit in memory" action="Load it anyway" onConfirm={() => { if (model) accepted.add(model.reference); setHeavy(false); void send(true); }} onClose={() => setHeavy(false)}>{model?.tooBig} A smaller version of the model runs better.</Confirm>
       {open && conv && <Params c={conv} onSave={(params) => patch({ params })} onClose={() => setOpen(false)} />}
     </div>
   );

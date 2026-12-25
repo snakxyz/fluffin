@@ -130,7 +130,7 @@ impl Runtime for OpenAi {
     }
     async fn status(&self) -> RuntimeStatus {
         let r = self.list().await;
-        RuntimeStatus {
+        RuntimeStatus { outdated: false,
             id: self.id.clone(),
             name: self.name.clone(),
             installed: r.is_ok(),

@@ -328,6 +328,17 @@ impl Muse {
             }
             out.loaded.extend(l.unwrap_or_default());
         }
+        if let (Some(h), Ok(have)) = (self.hardware(), Store(self.db.clone()).list()) {
+            let s = self.settings.read().clone();
+            let pc = Machine::new(&h, &s, None);
+            for m in out.models.iter_mut().filter(|m| m.runtime == "llamacpp") {
+                let Some(i) = have.iter().find(|i| i.id == m.id) else { continue };
+                let c = evaluate(&ModelNeeds::from_header(&i.meta, i.size, s.default_context), &pc);
+                if c.level == Level::NotRecommended {
+                    m.too_big = Some(format!("It needs about {} and this computer has {} for models. Windows would have to use the disk as memory, which makes the whole computer slow.", human_bytes(c.total), human_bytes(c.vram_usable + c.ram_usable)));
+                }
+            }
+        }
         out
     }
 
@@ -416,7 +427,8 @@ impl Muse {
     /// Get llama.cpp ready without further questions: choose the build for this hardware, add the
     /// Microsoft runtime if Windows lacks it, install, and check that the engine starts.
     pub async fn setup_engine(&self) -> Result<()> {
-        if self.llama.find_binary().is_some() {
+        let old = self.llama.managed_build();
+        if self.llama.find_binary().is_some() && !self.llama.outdated() {
             return Ok(());
         }
         if !cfg!(windows) {
@@ -425,7 +437,8 @@ impl Muse {
         let step = |step| self.events.emit("runtime:install", &install::Progress { done: 0, total: 0, step });
         step("plan");
         let plan = self.plan_llama().await?;
-        let build = plan.builds.iter().find(|b| b.recommended).or(plan.builds.first()).ok_or_else(|| Error::NotFound("No llama.cpp build fits this computer.".into()))?;
+        // An update keeps the kind of build that is in use.
+        let build = plan.builds.iter().find(|b| old.as_ref().is_some_and(|(_, k)| *k == b.id)).or(plan.builds.iter().find(|b| b.recommended)).or(plan.builds.first()).ok_or_else(|| Error::NotFound("No llama.cpp build fits this computer.".into()))?;
         #[cfg(windows)]
         if install::vc::missing() {
             step("runtime");
@@ -433,9 +446,22 @@ impl Muse {
         }
         self.install_llama(&plan.version, &build.id).await?;
         step("check");
+        let dir = self.paths.data.join("runtimes").join("llama.cpp");
+        let new = format!("{}-{}", plan.version, build.id);
         let s = self.llama.status().await;
         if s.version.is_none() {
+            if old.is_some() {
+                // The build that worked before takes over again.
+                let _ = std::fs::remove_dir_all(dir.join(&new));
+            }
             return Err(Error::Runtime("llama.cpp was installed but does not start. Try another build in Installed > Engines.".into()));
+        }
+        // Builds this app installed earlier are no longer used. One that still runs stays until next time.
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name != new && install::parse_folder(&name).is_some() {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
         }
         Ok(())
     }
