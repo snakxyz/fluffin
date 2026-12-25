@@ -229,9 +229,9 @@ async fn a_real_muse_model_answers() {
     let i = m.import_model(Path::new(&std::env::var("MUSE_REAL").unwrap())).unwrap();
     assert!(i.projector.is_some());
     let model = format!("llamacpp:{}", i.id);
-    let c = m.chats.create(Some(model), ChatParams { temperature: Some(0.0), max_tokens: Some(48), context: Some(2048), ..Default::default() }).unwrap();
+    let c = m.chats.create(Some(model), ChatParams { temperature: Some(0.0), max_tokens: Some(600), context: Some(2048), ..Default::default() }).unwrap();
     let png = std::fs::read_to_string(std::env::var("MUSE_PNG").unwrap()).unwrap();
-    for (q, images) in [("What is the capital of France? One word.", vec![]), ("What colour is this picture? One word.", vec![png])] {
+    for (q, images, want) in [("What is the capital of France? One word.", vec![], "paris"), ("What colour is this picture? One word.", vec![png], "red")] {
         let sees = !images.is_empty();
         m.send(SendRequest { conversation_id: c.id.clone(), content: q.into(), images }).unwrap();
         while m.chats.is_active(&c.id) {
@@ -243,7 +243,7 @@ async fn a_real_muse_model_answers() {
             assert!(r.status.contains("too old"), "{}", r.status);
         } else {
             assert_eq!(r.status, "done");
-            assert!(!r.content.is_empty() || r.reasoning.is_some());
+            assert!(r.content.to_lowercase().contains(want), "{}", r.content);
         }
     }
     m.shutdown();

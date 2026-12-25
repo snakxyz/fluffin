@@ -174,10 +174,23 @@ impl Downloads {
             let me = self.clone();
             self.rt.spawn(async move {
                 me.clone().run(&id, token).await;
-                me.running.lock().remove(&id);
+                // Cancel can arrive after the job has settled as paused or failed but is still listed here.
+                while !me.settle(&id) {
+                    me.finish_cancel(&id).await;
+                }
                 me.pump();
             });
         }
+    }
+
+    /// Forget a job that has ended, unless it still has to be cancelled.
+    fn settle(&self, id: &str) -> bool {
+        let mut running = self.running.lock();
+        if running.get(id).is_some_and(|r| r.1 == State::Cancelled) && self.state_of(id).is_ok_and(|s| !s.finished()) {
+            return false;
+        }
+        running.remove(id);
+        true
     }
 
     pub fn pause(&self, id: &str) -> Result<()> {

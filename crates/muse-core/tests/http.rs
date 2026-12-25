@@ -277,6 +277,23 @@ async fn pause_restart_resume_and_cancel() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn cancel_right_after_a_pause_is_not_lost() {
+    let e = env(|w| w.slow = AtomicBool::new(true)).await;
+    let mut j = start(&e).await;
+    for _ in 0..12 {
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        e.m.downloads.pause(&j.id).unwrap();
+        // As fast as possible, to meet the moment in which the job has paused but not yet ended.
+        while e.m.downloads.list().iter().any(|x| x.id == j.id && x.state != State::Paused) {
+            std::hint::spin_loop();
+        }
+        e.m.downloads.cancel(&j.id).unwrap();
+        wait(&e.m, &j.id, State::Cancelled).await;
+        j = e.m.start_download(KEY, VAR, j.total).await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn cancel_reports_files_it_cannot_delete() {
     let e = env(|w| w.slow = AtomicBool::new(true)).await;
     let j = start(&e).await;
