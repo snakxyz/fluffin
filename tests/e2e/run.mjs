@@ -93,11 +93,11 @@ if (online) {
     await sleep(900);
     await a.shot("20-home-live");
     await a.go("Muse models");
-    await a.until("the models", () => a.js(`return document.querySelectorAll('main h2').length>=3`), 30000);
-    const names = await a.js(`return [...document.querySelectorAll('main h2')].map(h=>h.innerText)`);
+    await a.until("the models", () => a.js(`return document.querySelectorAll('main li h2').length>=3`), 30000);
+    const names = await a.js(`return [...document.querySelectorAll('main li h2')].map(h=>h.innerText)`);
     assert.ok(names.every((n) => n.startsWith("Muse ")), names.join());
     await a.shot("21-explore-live");
-    await a.js(`document.querySelector('main h2 button').click()`);
+    await a.js(`document.querySelector('main li h2').click()`);
     await a.until("its versions", () => a.js(`const b=document.querySelector('[role=radio]');b?.click();return !!b`), 30000);
     await sleep(700);
     await a.shot("22-detail-live");
