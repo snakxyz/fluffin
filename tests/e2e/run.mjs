@@ -69,7 +69,8 @@ if (process.env.MUSE_E2E_VOICE) {
   await step("the companion speaks with the real voice", async () => {
     const db = execFileSync("find", [a.home, "-name", "muse.db"], { encoding: "utf8" }).trim();
     symlinkSync(resolve(process.env.MUSE_E2E_VOICE), db.replace(/muse\.db$/, "voice"));
-    await a.js(`location.reload()`);
+    await a.js(`window.before=true;location.reload()`);
+    await a.until("the welcome to end", () => a.js(`return !window.before&&!!document.querySelector('nav')&&!document.querySelector('.intro')`));
     await a.go("Settings");
     await a.click("Companion", "[role=tablist]");
     await a.find("Listen", undefined, 10000);
