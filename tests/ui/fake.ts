@@ -1,5 +1,5 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { Card, Compat, Hardware, LocalModel, Message, Settings } from "../../src/lib/types";
+import type { Card, Compat, Hardware, LocalModel, Extension, Message, Settings } from "../../src/lib/types";
 
 /** Isolated stand-in for the Rust side. Used by component tests only, never by the app. */
 const GB = 1024 ** 3;
@@ -19,7 +19,8 @@ export const hardware: Hardware = {
 export const compat = (p: Partial<Compat> = {}): Compat => ({ level: "good", headline: "Runs well", reasons: [{ tone: "good", text: "Fits in graphics memory." }], mode: "gpu", weights: 4 * GB, kvCache: GB, overhead: GB / 2, total: 5.5 * GB, onGpu: 5.5 * GB, onRam: 0, vramUsable: 7 * GB, ramUsable: 13 * GB, ramAvailableNow: 10 * GB, diskNeeded: 4 * GB, diskFree: 200 * GB, diskOk: true, context: 4096, sizeExact: true, kvExact: true, ...p });
 export const card = (n: number, p: Partial<Card> = {}): Card => ({ family: `model-${n}`, key: `hf:maker/model-${n}`, source: "huggingface", id: `maker/model-${n}`, name: `Model ${n}`, creator: "maker", baseModel: null, description: "A test model.", params: 7e9, paramsPublished: true, activeParams: null, architecture: "llama", contextLength: 8192, license: "apache-2.0", licenseClass: "open-source", gated: false, cloud: false, downloads: 1000, likes: 1, updatedAt: null, createdAt: null, task: "text-generation", categories: ["chat"], capabilities: [], format: "gguf", runtimes: ["llamacpp"], url: "https://huggingface.co/maker/model", customCode: false, projector: false, quants: ["Q4_K_M"], pick: { label: "Q4_K_M", size: 4 * GB, params: 7e9, compat: compat() }, duplicates: 0, ...p });
 export const model: LocalModel = { reference: "llamacpp:abc", runtime: "llamacpp", id: "abc", name: "Test 7B", size: 4 * GB, quant: "Q4_K_M", params: "7B", architecture: "llama", contextLength: 8192, vision: false, chat: true, modifiedAt: null, path: "C:\\m.gguf", key: null, license: "mit", removable: true, managed: true, missing: false };
-export const message = (p: Partial<Message>): Message => ({ id: "m", conversationId: "c1", seq: 1, role: "user", content: "", reasoning: null, images: [], model: model.reference, stats: null, status: "done", createdAt: "2026-01-01T00:00:00Z", ...p });
+export const message = (p: Partial<Message>): Message => ({ id: "m", conversationId: "c1", seq: 1, role: "user", content: "", reasoning: null, images: [], model: model.reference, stats: null, status: "done", createdAt: "2026-01-01T00:00:00Z", steps: [], ...p });
+export const extension = (p: Partial<Extension> = {}): Extension => ({ id: "files", name: "Files", maker: "Model Context Protocol project", about: "Finds, reads and writes files in one folder you choose.", url: "https://github.com/x", license: "MIT", added: false, enabled: false, running: false, online: false, needsFolder: true, folder: null, command: null, secrets: [], tools: [], tokens: 0, download: 47e6, error: null, ...p });
 
 type Handler = (args: any) => unknown;
 const listeners = new Map<string, ((e: { payload: unknown }) => void)[]>();
@@ -34,6 +35,7 @@ export function backend(over: Record<string, Handler> = {}) {
     catalog_query: () => ({ items: [card(1), card(2)], total: 2, page: 0, pages: 1, licenses: [], quants: [] }),
     runtime_status: () => [{ id: "llamacpp", name: "llama.cpp", installed: true, running: false, version: "b1", detail: "", path: null, managed: true, canStart: false, optional: false }],
     local_models: () => ({ models: [model], loaded: [], errors: [] }), list_conversations: () => [], get_messages: () => [], active_chats: () => [], watch_performance: () => [], list_benchmarks: () => [],
+    list_extensions: () => [extension()],
     voice_status: () => ({ installed: false, supported: true, size: 480e6, folder: "C:\\data\\voice", license: "https://huggingface.co/x" }),
     app_info: () => ({ version: "1.0.0", dataFolder: "C:\\data", webview: "1", hosts: [["huggingface.co", "Catalogue"]] }),
   };

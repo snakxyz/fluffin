@@ -41,6 +41,23 @@ He can read replies aloud in 31 languages with [Supertonic 3](https://huggingfac
 
 You can also import a GGUF file you already have under *Installed*. It stays where it is.
 
+## Extensions
+
+Extensions give a model tools, under *Settings > Extensions*. They speak the Model Context Protocol (MCP), the same one Claude and other apps use.
+
+| Extension | What it does | Internet |
+| --- | --- | --- |
+| Files | Finds, reads and writes files in one folder you choose | No |
+| Browser | Opens, reads and uses web pages in a separate Edge window | Yes |
+| Memory | Remembers facts between conversations, in a file on this computer | No |
+| Code documentation | Looks up programming libraries on context7.com | Yes |
+
+- **You are asked before a tool is used**, and see exactly what it gets. For tools that only read, by the extension's own word, you can allow the rest of the conversation.
+- The ready-made ones come from the npm registry in fixed versions with checksums for every part, and install scripts are not run. They need Node.js; if yours is missing or older than version 20, Muse AI downloads its own copy from nodejs.org.
+- **Add your own** takes the configuration block from an extension's page. Muse AI shows the exact program first. It does not check such programs, and they run with your rights: only add what you trust. Keys in the configuration are encrypted for your Windows account.
+- Extensions that run on a web server, with a sign-in, are not supported.
+- Every tool takes room in the conversation and makes the first reply slower. Switch off what you do not need, next to the message box. Small models use tools less reliably.
+
 ## What the ratings mean
 
 | Rating | Meaning |
@@ -56,8 +73,9 @@ A rating adds up the model file, the memory for the conversation at the chosen c
 
 - Conversations, settings and results are in a SQLite database in your user profile. They are not sent anywhere.
 - There is no telemetry, analytics or crash reporting.
-- Muse AI only connects to Hugging Face, Ollama and GitHub, for the catalogue, downloads and update checks, and to Microsoft if the Visual C++ runtime is missing. *Settings > Privacy* lists each host, and **Local-only mode** blocks them all.
+- Muse AI only connects to Hugging Face, Ollama and GitHub, for the catalogue, downloads and update checks, to Microsoft if the Visual C++ runtime is missing, and to nodejs.org and the npm registry when you add an extension. *Settings > Privacy* lists each host, and **Local-only mode** blocks them all.
 - Adding an OpenAI-compatible server that is not on this computer sends the messages of chats that use it to that server. The app warns you.
+- Extensions are other people's programs. Those that use the internet can send what a model gives them; you see that before you allow it. In Local-only mode they stay off.
 
 ## Known limits
 

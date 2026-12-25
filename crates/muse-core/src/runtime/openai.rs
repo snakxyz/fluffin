@@ -33,6 +33,13 @@ impl OpenAi {
             .messages
             .iter()
             .map(|m| {
+                if let Some(c) = &m.answers {
+                    return json!({"role": m.role, "tool_call_id": c.id, "content": m.content});
+                }
+                if !m.calls.is_empty() {
+                    let calls: Vec<Value> = m.calls.iter().map(|c| json!({"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.args}})).collect();
+                    return json!({"role": m.role, "content": m.content, "tool_calls": calls});
+                }
                 if m.images.is_empty() {
                     return json!({"role": m.role, "content": m.content});
                 }
@@ -47,6 +54,10 @@ impl OpenAi {
                 body[k] = v;
             }
         }
+        if !req.tools.is_empty() {
+            body["tools"] = json!(req.tools);
+        }
+        let mut calls: Vec<(u64, Call)> = vec![];
         let t = Instant::now();
         let resp = tokio::select! { _ = cancel.cancelled() => return Err(Error::Cancelled), r = send(self.req(Method::POST, "/v1/chat/completions")?.json(&body)) => r? };
         let mut lines = Lines::new(resp);
@@ -84,6 +95,22 @@ impl OpenAi {
                     on(if reasoning { Chunk::Reasoning(s.into()) } else { Chunk::Text(s.into()) });
                 }
             }
+            for x in delta["tool_calls"].as_array().into_iter().flatten() {
+                last = Instant::now();
+                first.get_or_insert(last);
+                let i = x["index"].as_u64().unwrap_or(0);
+                let at = calls.iter().position(|c| c.0 == i).unwrap_or_else(|| {
+                    calls.push((i, Call::default()));
+                    calls.len() - 1
+                });
+                let call = &mut calls[at].1;
+                let add = |to: &mut String, v: &Value| to.push_str(v.as_str().unwrap_or(""));
+                if call.id.is_empty() {
+                    add(&mut call.id, &x["id"]);
+                }
+                add(&mut call.name, &x["function"]["name"]);
+                add(&mut call.args, &x["function"]["arguments"]);
+            }
             if let Some(f) = c["finish_reason"].as_str() {
                 st.finish = Some(f.into());
             }
@@ -100,6 +127,12 @@ impl OpenAi {
                 st.output_tokens = tm["predicted_n"].as_u64().or(st.output_tokens);
                 st.prompt_tokens = tm["prompt_n"].as_u64().map(|p| p + tm["cache_n"].as_u64().unwrap_or(0)).or(st.prompt_tokens);
             }
+        }
+        for (_, mut c) in calls {
+            if c.id.is_empty() {
+                c.id = crate::util::new_id();
+            }
+            on(Chunk::Call(c));
         }
         st.ttft_ms = first.map(|f| (f - t).as_secs_f64() * 1000.0);
         if let (false, Some(n), Some(f)) = (st.engine_timed, st.output_tokens, first) {

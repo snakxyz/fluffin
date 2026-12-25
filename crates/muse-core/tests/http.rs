@@ -400,7 +400,7 @@ async fn openai_compatible_stream() {
     let e = env(|_| {}).await;
     let rt = e.m.runtime("lmstudio").unwrap();
     let mut got = vec![];
-    let req = ChatRequest { model: "lm-model".into(), messages: vec![Msg { role: "user".into(), content: "x".into(), images: vec!["/9j/AAAA".into()] }], temperature: None, top_p: None, max_tokens: None, seed: None, load: LoadOptions::new(&Settings::default(), None) };
+    let req = ChatRequest { model: "lm-model".into(), messages: vec![Msg { role: "user".into(), content: "x".into(), images: vec!["/9j/AAAA".into()], ..Default::default() }], temperature: None, top_p: None, max_tokens: None, seed: None, load: LoadOptions::new(&Settings::default(), None), ..Default::default() };
     let s = rt.chat(&req, &mut |c| got.push(c), &CancellationToken::new()).await.unwrap();
     assert_eq!(got, [Chunk::Reasoning("hm".into()), Chunk::Text("Hi".into())]);
     assert_eq!((s.tokens_per_second, s.output_tokens, s.engine_timed), (Some(42.0), Some(2), true));

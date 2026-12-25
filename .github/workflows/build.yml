@@ -26,6 +26,17 @@ jobs:
       # The voice as a user gets it: downloaded, checked, and made to speak.
       - name: Voice
         run: cargo test -p muse-core --test live -- --ignored --nocapture voice_speaks
+      # The ready-made extensions as a user gets them. Node.js is taken off PATH first, so the
+      # app's own download of it is tested too, and Edge opens a page.
+      - name: Extensions
+        shell: pwsh
+        run: |
+          cargo test -p muse-core --lib --no-run
+          $env:MUSE_EXTENSIONS = "1"
+          $env:Path = (($env:Path -split ';') | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'node.exe')) }) -join ';'
+          if (Get-Command node -ErrorAction SilentlyContinue) { throw "node is still on PATH" }
+          cargo test -p muse-core --lib -- --nocapture ready_made_ones_work
+          exit $LASTEXITCODE
       - run: npm run tauri build
       - uses: actions/upload-artifact@v4
         with:

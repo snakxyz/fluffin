@@ -1,7 +1,7 @@
 //! The complete list of things the interface can ask for. Each command is a thin,
 //! typed wrapper: validation and all real work live in muse-core.
 use muse_core::{
-    app::*, bench::BenchResult, catalog::{recommend::Recommendation, *}, chat::*, diag, downloads::Job, error::*, hardware::HardwareReport, perf::Sample,
+    app::*, bench::BenchResult, catalog::{recommend::Recommendation, *}, chat::*, diag, downloads::Job, error::*, extensions::{Custom, Extension}, hardware::HardwareReport, perf::Sample,
     runtime::{install, RuntimeStatus}, settings::Settings, voice::VoiceStatus,
 };
 use serde::Serialize;
@@ -25,6 +25,7 @@ expose![
     app_info, get_settings, set_settings, get_hardware, scan_hardware, catalog_query, catalog_status, catalog_refresh, catalog_clear, recommendations, model_detail,
     plan_download, start_download, list_downloads, pause_download, resume_download, cancel_download, dismiss_download, runtime_status, start_ollama, stop_ollama, plan_llama, install_llama, setup_engine, cancel_install,
     voice_status, install_voice, cancel_voice_install, remove_voice, speak,
+    list_extensions, add_extension, read_custom_extension, add_custom_extension, cancel_add_extension, enable_extension, set_extension_folder, remove_extension, answer_tool,
     local_models, load_model, unload_model, remove_model, import_model, check_model_update, list_conversations, create_conversation, update_conversation, delete_conversation, delete_all_conversations,
     export_conversations, get_messages, send_message, regenerate, edit_message, stop_generation, active_chats, watch_performance, run_benchmark, cancel_benchmark, list_benchmarks, delete_benchmark,
     check_update, logs, open_folder, export_diagnostics, open_link, pick_folder, pick_llama_server,
@@ -150,6 +151,42 @@ async fn setup_engine(m: M<'_>) -> Result<()> {
 #[tauri::command]
 fn cancel_install(m: M<'_>) {
     m.cancel_install()
+}
+#[tauri::command(async)]
+fn list_extensions(m: M<'_>) -> Vec<Extension> {
+    m.extensions.list()
+}
+#[tauri::command]
+async fn add_extension(m: M<'_>, id: String, folder: Option<String>) -> Result<()> {
+    m.extensions.add(&id, folder).await
+}
+#[tauri::command(async)]
+fn read_custom_extension(m: M<'_>, text: String) -> Result<Vec<Custom>> {
+    m.extensions.read_custom(&text)
+}
+#[tauri::command]
+async fn add_custom_extension(m: M<'_>, text: String, confirmed: Vec<String>) -> Result<()> {
+    m.extensions.add_custom(&text, &confirmed).await
+}
+#[tauri::command]
+fn cancel_add_extension(m: M<'_>) {
+    m.extensions.cancel_add()
+}
+#[tauri::command]
+async fn enable_extension(m: M<'_>, id: String, on: bool) -> Result<()> {
+    m.extensions.set_enabled(&id, on).await
+}
+#[tauri::command]
+async fn set_extension_folder(m: M<'_>, id: String, folder: String) -> Result<()> {
+    m.extensions.set_folder(&id, &folder).await
+}
+#[tauri::command]
+async fn remove_extension(m: M<'_>, id: String) -> Result<()> {
+    m.extensions.remove(&id).await
+}
+#[tauri::command]
+fn answer_tool(m: M<'_>, step: String, answer: Answer) -> Result<()> {
+    m.chats.answer(&step, answer)
 }
 #[tauri::command]
 fn voice_status(m: M<'_>) -> VoiceStatus {
@@ -326,7 +363,7 @@ fn path_of(f: Option<FilePath>) -> Option<std::path::PathBuf> {
 #[tauri::command]
 async fn pick_folder(app: AppHandle) -> Option<String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog().file().set_title("Choose a folder for models").pick_folder(move |f| {
+    app.dialog().file().set_title("Choose a folder").pick_folder(move |f| {
         let _ = tx.send(f);
     });
     path_of(rx.await.ok().flatten()).map(|p| p.to_string_lossy().into())

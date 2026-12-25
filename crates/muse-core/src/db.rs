@@ -30,7 +30,7 @@ CREATE TABLE messages (
 );
 CREATE INDEX messages_conv ON messages(conversation_id, seq);
 CREATE TABLE benchmarks (id TEXT PRIMARY KEY, json TEXT NOT NULL, created_at TEXT NOT NULL);
-"#];
+"#, "ALTER TABLE messages ADD COLUMN steps TEXT;"];
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {

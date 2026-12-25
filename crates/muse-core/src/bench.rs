@@ -125,8 +125,8 @@ impl Bench {
             say("generate", i + 1);
             let req = ChatRequest {
                 model: m.id.clone(),
-                messages: vec![Msg { role: "user".into(), content: PROMPTS[i as usize % PROMPTS.len()].into(), images: vec![] }],
-                temperature: Some(0.0), top_p: Some(1.0), max_tokens: Some(p.max_tokens), seed: Some(42), load: load.clone(),
+                messages: vec![Msg { role: "user".into(), content: PROMPTS[i as usize % PROMPTS.len()].into(), ..Default::default() }],
+                temperature: Some(0.0), top_p: Some(1.0), max_tokens: Some(p.max_tokens), seed: Some(42), load: load.clone(), ..Default::default()
             };
             self.monitor.live.begin();
             let res = rt.chat(&req, &mut |_| self.monitor.live.token(), cancel).await;

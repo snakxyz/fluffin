@@ -9,6 +9,7 @@ pub mod diag;
 pub mod downloads;
 pub mod error;
 pub mod events;
+pub mod extensions;
 pub mod gguf;
 pub mod hardware;
 pub mod installed;

@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
-import { backend, card, compat, emit, message, model, settings } from "./fake";
+import { backend, card, compat, emit, extension, message, model, settings } from "./fake";
 
 const GB = 1024 ** 3;
 /** Fresh modules per test, because the store lives for the life of the window. */
@@ -235,4 +235,52 @@ test("a reply is read aloud, without its code, and can be stopped", async () => 
   expect(of("speak")[0]).toMatchObject({ voice: "F2", lang: "en" });
   await user.click(await screen.findByRole("button", { name: "Stop reading" }));
   expect(await screen.findByRole("button", { name: "Read aloud" })).toBeTruthy();
+});
+
+test("a tool runs only after an answer, and its result is shown in the reply", async () => {
+  const step = { id: "s1", function: "files__write_file", extension: "Files", title: "Write File", args: '{"path":"C:\\\\notes\\\\a.txt","content":"three lemons"}', reads: false, state: "asking" as const, result: null, at: 11 };
+  const { user, of } = await start({ list_conversations: () => [conv], get_messages: () => [u, { ...a, content: "Let me see.\n\n" }], active_chats: () => ["c1"], answer_tool: () => null });
+  await user.click(nav("Chat"));
+  await screen.findByText("Let me see.");
+  act(() => emit("chat:steps", { conversationId: "c1", messageId: "a", steps: [step] }));
+  const card = await screen.findByRole("group", { name: "Allow Files: Write File?" });
+  for (const t of ["C:\\notes\\a.txt", "three lemons", "This can change something. It gets exactly this:"]) expect(within(card).getByText(t)).toBeTruthy();
+  expect(within(card).queryByRole("button", { name: "Allow in this conversation" })).toBeNull();
+  expect(of("answer_tool")).toHaveLength(0);
+  await user.click(within(card).getByRole("button", { name: "Allow once" }));
+  expect(of("answer_tool")).toEqual([{ step: "s1", answer: "once" }]);
+  act(() => emit("chat:done", { ...a, content: "Let me see.\n\nIt is saved.", status: "done", steps: [{ ...step, state: "done", result: "wrote 12 bytes" }] }));
+  expect(await screen.findByText("It is saved.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Files: Write File" }));
+  expect(await screen.findByText("wrote 12 bytes")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Allow once" })).toBeNull();
+});
+
+test("an extension is added only after its dialog, and your own only after its exact command was shown", async () => {
+  const own = "node evil.js --all";
+  const { user, of } = await start({ pick_folder: () => "C:\\notes", add_extension: () => null, read_custom_extension: () => [{ name: "Mine", command: own, secrets: ["API_KEY"], download: 0 }], add_custom_extension: () => null });
+  await user.click(nav("Settings"));
+  await user.click(screen.getByRole("tab", { name: "Extensions" }));
+  await user.click(await screen.findByRole("button", { name: "Add" }));
+  const d = await screen.findByRole("dialog", { name: "Add Files?" });
+  expect(within(d).getByText("C:\\notes")).toBeTruthy();
+  expect(of("add_extension")).toHaveLength(0);
+  await user.click(within(d).getByRole("button", { name: "Add Files" }));
+  await waitFor(() => expect(of("add_extension")).toEqual([{ id: "files", folder: "C:\\notes" }]));
+  await user.click(await screen.findByRole("button", { name: "Add your own" }));
+  await user.click(screen.getByRole("textbox", { name: "Configuration" }));
+  await user.paste('{"command":"node"}');
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText(own)).toBeTruthy();
+  expect(of("add_custom_extension")).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: "Run and add" }));
+  await waitFor(() => expect(of("add_custom_extension")).toEqual([{ text: '{"command":"node"}', confirmed: [own] }]));
+});
+
+test("extensions are switched next to the message box", async () => {
+  const { user, of } = await start({ list_conversations: () => [conv], get_messages: () => [], list_extensions: () => [extension({ added: true, enabled: true })], enable_extension: () => null });
+  await user.click(nav("Chat"));
+  await user.click(await screen.findByRole("button", { name: "Extensions, 1 on" }));
+  await user.click(screen.getByRole("switch", { name: "Files" }));
+  expect(of("enable_extension")).toEqual([{ id: "files", on: false }]);
 });

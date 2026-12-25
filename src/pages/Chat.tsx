@@ -1,11 +1,13 @@
 import { listen } from "@tauri-apps/api/event";
 import { ArrowUp, ChevronRight, Download, ImagePlus, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, Volume2, X } from "lucide-react";
-import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Pulse } from "../components/brand";
 import { Companion } from "../components/Companion";
+import { ExtensionsButton } from "../components/Extensions";
 import { Glide } from "../components/Glide";
 import { Voice } from "../components/Voice";
 import { CopyButton, LiveMarkdown, Markdown } from "../components/Markdown";
+import { StepRow } from "../components/Steps";
 import { Select } from "../components/Select";
 import { Button, Confirm, IconButton, Notice, cx } from "../components/ui";
 import { api, errorText } from "../lib/api";
@@ -13,7 +15,7 @@ import { ago, ms, plain, time, tokens } from "../lib/format";
 import { clipNote, readVideo, type Clip } from "../lib/video";
 import { beginSpeaking, hear, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
 import { attempt, go, modelName, startChat, toast, usableModels, useStore } from "../lib/store";
-import type { ChatParams, Conversation, Message, ModelStateName } from "../lib/types";
+import type { ChatParams, Conversation, Message, ModelStateName, Step } from "../lib/types";
 import { engineName } from "./Models";
 
 const STATE: Record<ModelStateName, [string, string]> = { loading: ["Loading", "bg-accent"], ready: ["Ready", "bg-great"], generating: ["Generating", "bg-accent"], unloading: ["Unloading", "bg-limited"], offline: ["Offline", "bg-faint"], error: ["Error", "bg-bad"] };
@@ -123,6 +125,11 @@ const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Mes
   useEffect(() => { if (live) return setWrote(true); const t = setTimeout(() => setWrote(false), 700); return () => clearTimeout(t); }, [live]);
   const err = m.status.startsWith("error: ") ? m.status.slice(7) : null;
   const st = m.stats;
+  let from = 0;
+  const steps = m.steps ?? [];
+  const parts = steps.map((step) => { const text = m.content.slice(from, Math.max(from, step.at)); from = Math.max(from, step.at); return { text, step }; });
+  const rest = m.content.slice(from);
+  const waits = steps.at(-1)?.state === "asking" || steps.at(-1)?.state === "running";
   if (m.role === "user")
     return (
       <article aria-label="You" className="sent group flex flex-col items-end">
@@ -136,7 +143,8 @@ const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Mes
   return (
     <article aria-label="Reply" className="rise group">
       {m.reasoning && <div className="mb-2"><button type="button" aria-expanded={think} onClick={() => setThink(!think)} className="flex items-center gap-1 text-sm text-muted hover:text-text"><ChevronRight size={14} className={cx("transition-transform", think && "rotate-90")} />{live && !m.content ? "Thinking" : "Thoughts"}</button><div className="fold" data-open={think} inert={!think}><div><div className="mt-2 pl-5 text-sm text-muted">{think && <Markdown text={m.reasoning} />}</div></div></div></div>}
-      {m.content ? (wrote ? <LiveMarkdown text={m.content} live={live} /> : <Markdown text={m.content} />) : live && !m.reasoning && <Pulse size={18} className="text-accent" />}
+      {parts.map((p, i) => <Fragment key={i}>{p.text.trim() && <Markdown text={p.text} />}<StepRow s={p.step} live={live} /></Fragment>)}
+      {rest.trim() ? (wrote ? <LiveMarkdown text={rest} live={live} /> : <Markdown text={rest} />) : live && !waits && !m.reasoning && <Pulse size={18} className="text-accent" />}
       {err && <div className="mt-2"><Notice tone="bad" action={last ? <Button onClick={onRetry}>Try again</Button> : undefined}>{err}</Notice></div>}
       {!live && (
         <footer className="appear tnum mt-2 flex flex-wrap items-center gap-x-1 text-xs text-faint">
@@ -176,10 +184,13 @@ export function Chat() {
   const beat = useRef(0);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  /** When the reader last scrolled. Only that lets go of the end: growing text also moves it away. */
+  const hand = useRef(-Infinity);
+  const touched = () => { hand.current = performance.now(); };
   const file = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   // Text can arrive before the call that started the reply returns, so it is also kept here by message.
-  const early = useRef(new Map<string, Message | { content: string; reasoning: string | null }>());
+  const early = useRef(new Map<string, Message | { content: string; reasoning: string | null; steps?: Step[] }>());
   const caught = (m: Message): Message => ({ ...m, ...early.current.get(m.id) });
   const changed = useCallback(() => setRev((r) => r + 1), []);
 
@@ -206,6 +217,10 @@ export function Chat() {
         if (so.content) hear(p.messageId, so.content, false);
         beat.current = Math.min(1.2, beat.current + 0.25 + (p.text.length + p.reasoning.length) / 40);
         setMsgs((ms) => ms.map((m) => (m.id === p.messageId ? add(m) : m)));
+      }),
+      listen<{ conversationId: string; messageId: string; steps: Step[] }>("chat:steps", ({ payload: p }) => {
+        early.current.set(p.messageId, { ...(early.current.get(p.messageId) ?? { content: "", reasoning: null }), steps: p.steps });
+        if (p.conversationId === cur.current) setMsgs((ms) => ms.map((m) => (m.id === p.messageId ? { ...m, steps: p.steps } : m)));
       }),
       listen<Message>("chat:done", ({ payload: p }) => { hear(p.id, p.content, true); early.current.clear(); early.current.set(p.id, p); if (p.conversationId === cur.current) { setMsgs((ms) => ms.map((m) => (m.id === p.id ? p : m))); setLive(false); } changed(); }),
     ];
@@ -279,6 +294,7 @@ export function Chat() {
     const b: string[] | undefined = await attempt(Promise.all(ok.map(toBase64)));
     if (b) setImgs((x) => [...x, ...b].slice(0, 4));
   };
+  const online = useStore((s) => !s.settings.localOnly && !!s.extensions?.some((e) => e.enabled && e.online));
   const companion = useStore((s) => s.settings.companion);
   const newest = msgs.at(-1)?.role === "assistant" ? msgs.at(-1) : undefined;
   const usable = !!conv?.model && models.some((m) => m.reference === conv.model);
@@ -297,12 +313,12 @@ export function Chat() {
             <IconButton label="Conversation settings" active={open} onClick={() => setOpen(!open)}><SlidersHorizontal size={15} /></IconButton>
           </div>
         )}
-        <div ref={scroller} onScroll={(e) => { const t = e.currentTarget; stick.current = t.scrollHeight - t.scrollTop - t.clientHeight < 60; }} className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={scroller} onScroll={(e) => { const t = e.currentTarget; const near = t.scrollHeight - t.scrollTop - t.clientHeight < 60; if (near) stick.current = true; else if (performance.now() - hand.current < 600) stick.current = false; }} onWheel={touched} onTouchMove={touched} onKeyDown={touched} onPointerDown={() => { hand.current = Infinity; addEventListener("pointerup", touched, { once: true }); }} className="min-h-0 flex-1 overflow-y-auto">
           {msgs.length ? <div className="mx-auto max-w-3xl space-y-9 px-6 pt-6 pb-14">{msgs.map((m, i) => <Bubble key={m.id} m={m} live={live && i === msgs.length - 1} last={i === msgs.length - 1} onEdit={editMsg} onRetry={again} />)}</div> : (
             <div className="appear mx-auto flex h-full max-w-3xl flex-col justify-end px-6 pb-7">
               {companion && <Companion size={220} live={live} typing={!!text} trouble={!!error} asleep={!!local && !models.length} className="pop mb-4 -ml-8" />}
               <h2 className="display text-4xl text-balance">{local && !models.length ? "No model to chat with" : model && usable ? plain(model.name) : conv ? "Choose a model above" : "Start a conversation"}</h2>
-              <p className="mt-4 max-w-lg text-lg text-muted">{local && !models.length ? "Download a model that fits this computer, or import one you already have." : "It runs on this computer. Nothing you write here leaves it."}</p>
+              <p className="mt-4 max-w-lg text-lg text-muted">{local && !models.length ? "Download a model that fits this computer, or import one you already have." : online ? "The model runs on this computer. An extension that is on can use the internet, and asks you first." : "It runs on this computer. Nothing you write here leaves it."}</p>
               {local && !models.length && <div className="mt-5"><Button variant="primary" onClick={() => go("explore")}>Explore models</Button></div>}
             </div>
           )}
@@ -325,6 +341,7 @@ export function Chat() {
             <div className="flex items-center gap-1 px-2.5 pb-2.5">
               <input ref={file} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,video/*" onChange={(e) => { if (e.target.files) void attach(e.target.files); e.target.value = ""; }} />
               <IconButton label={model?.vision ? "Attach images or a video" : "This model cannot see images"} disabled={!model?.vision} onClick={() => file.current?.click()}><ImagePlus size={16} /></IconButton>
+              <ExtensionsButton />
               <span className="flex-1 pr-2 text-right text-xs text-faint">Shift+Enter for a new line</span>
               <button type="button" aria-label={live ? "Stop" : "Send"} data-tip={live ? "Stop" : "Send"} data-live={live} disabled={!live && ((!text.trim() && !imgs.length && !clip) || clip === "reading" || (!!conv && !usable))} onClick={() => (live ? id && void attempt(api.stop(id)) : void send())} className="swap relative flex size-9 items-center justify-center overflow-hidden rounded-lg bg-text text-bg transition-[background-color,color,transform] active:scale-[0.9] disabled:bg-line disabled:text-faint"><ArrowUp size={17} /><Square size={12} fill="currentColor" /></button>
             </div>

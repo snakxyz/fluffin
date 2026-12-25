@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-custom-extension"
+description = "Enables the read_custom_extension command without any pre-configured scope."
+commands.allow = ["read_custom_extension"]
+
+[[permission]]
+identifier = "deny-read-custom-extension"
+description = "Denies the read_custom_extension command without any pre-configured scope."
+commands.deny = ["read_custom_extension"]

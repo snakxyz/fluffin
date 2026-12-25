@@ -37,6 +37,7 @@ pub struct Muse {
     install_token: Mutex<Option<CancellationToken>>,
     install_plan: Mutex<Option<install::Plan>>,
     pub voice: crate::voice::Voice,
+    pub extensions: Arc<crate::extensions::Extensions>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -107,12 +108,13 @@ impl Muse {
         if let Some(h) = &hw {
             monitor.set_gpus(h.gpus.clone());
         }
+        let extensions = Arc::new(crate::extensions::Extensions::new(db.clone(), net.clone(), events.clone(), paths.data.join("extensions")));
         let me = Arc::new(Self {
             catalog: Arc::new(Catalog::new(db.clone(), net.clone(), events.clone(), endpoints)?),
             downloads: Downloads::new(db.clone(), net.clone(), events.clone(), settings.clone())?,
             ollama: Arc::new(Ollama::new(net.clone(), settings.clone())),
             llama: Arc::new(LlamaCpp::new(net.clone(), settings.clone(), Store(db.clone()), paths.data.join("runtimes").join("llama.cpp"))),
-            chats: Arc::new(Chats::new(db.clone(), events.clone(), settings.clone(), monitor.live.clone())?),
+            chats: Arc::new(Chats::new(db.clone(), events.clone(), settings.clone(), monitor.live.clone(), extensions.clone())?),
             bench: Arc::new(Bench { db: db.clone(), events: events.clone(), monitor: monitor.clone() }),
             monitor,
             hardware: RwLock::new(hw),
@@ -121,6 +123,7 @@ impl Muse {
             install_token: Default::default(),
             voice: crate::voice::Voice::new(net.clone(), events.clone(), paths.data.join("voice")),
             install_plan: Default::default(),
+            extensions,
             paths, db, events, net, settings,
         });
         // Housekeeping: idle unload and periodic catalogue refresh.
@@ -154,6 +157,7 @@ impl Muse {
         self.downloads.shutdown();
         self.llama.kill_now();
         self.ollama.kill_now();
+        self.extensions.kill_now();
         let _ = self.chats.forget_temporary();
     }
 

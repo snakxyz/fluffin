@@ -267,8 +267,27 @@ impl Runtime for Ollama {
                 opt[k] = v;
             }
         }
-        let msgs: Vec<Value> = req.messages.iter().map(|m| if m.images.is_empty() { json!({"role": m.role, "content": m.content}) } else { json!({"role": m.role, "content": m.content, "images": m.images}) }).collect();
-        let body = json!({"model": req.model, "messages": msgs, "stream": true, "keep_alive": keep_alive(req.load.keep_minutes), "options": opt});
+        let msgs: Vec<Value> = req
+            .messages
+            .iter()
+            .map(|m| {
+                let mut v = json!({"role": m.role, "content": m.content});
+                if !m.images.is_empty() {
+                    v["images"] = json!(m.images);
+                }
+                if let Some(c) = &m.answers {
+                    v["tool_name"] = json!(c.name);
+                }
+                if !m.calls.is_empty() {
+                    v["tool_calls"] = m.calls.iter().map(|c| json!({"function": {"name": c.name, "arguments": serde_json::from_str::<Value>(&c.args).unwrap_or(json!({}))}})).collect();
+                }
+                v
+            })
+            .collect();
+        let mut body = json!({"model": req.model, "messages": msgs, "stream": true, "keep_alive": keep_alive(req.load.keep_minutes), "options": opt});
+        if !req.tools.is_empty() {
+            body["tools"] = json!(req.tools);
+        }
         let t = Instant::now();
         let rb = self.net.server(Method::POST, &self.url("/api/chat"))?.json(&body);
         let resp = tokio::select! { _ = cancel.cancelled() => return Err(Error::Cancelled), r = send(rb) => r? };
@@ -286,6 +305,10 @@ impl Runtime for Ollama {
                     st.ttft_ms.get_or_insert_with(|| t.elapsed().as_secs_f64() * 1000.0);
                     on(if reasoning { Chunk::Reasoning(s.into()) } else { Chunk::Text(s.into()) });
                 }
+            }
+            for c in v["message"]["tool_calls"].as_array().into_iter().flatten() {
+                let f = &c["function"];
+                on(Chunk::Call(Call { id: crate::util::new_id(), name: f["name"].as_str().unwrap_or("").into(), args: f["arguments"].to_string() }));
             }
             if v["done"] == true {
                 let ms = |k: &str| v[k].as_f64().map(|n| n / 1e6);

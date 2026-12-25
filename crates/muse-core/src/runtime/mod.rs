@@ -69,7 +69,7 @@ pub struct LoadedModel {
 }
 
 /// How to load a model. Two equal values mean no reload is needed.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct LoadOptions {
     pub context: u32,
@@ -92,16 +92,28 @@ impl LoadOptions {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// A model's request to use a tool.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Call {
+    pub id: String,
+    pub name: String,
+    /// JSON text, exactly as the model wrote it.
+    pub args: String,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct Msg {
     pub role: String,
     pub content: String,
     /// Base64 image data without a data-URL prefix.
-    #[serde(default)]
     pub images: Vec<String>,
+    /// Tools an assistant message asked for.
+    pub calls: Vec<Call>,
+    /// For a message with the role "tool": the call it answers.
+    pub answers: Option<Call>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ChatRequest {
     pub model: String,
     pub messages: Vec<Msg>,
@@ -110,12 +122,15 @@ pub struct ChatRequest {
     pub max_tokens: Option<u32>,
     pub seed: Option<i64>,
     pub load: LoadOptions,
+    /// Tool definitions in the format of the OpenAI interface, which all engines accept.
+    pub tools: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Chunk {
     Text(String),
     Reasoning(String),
+    Call(Call),
 }
 
 /// Measurements for one reply. `engine_timed` says whether the engine reported token

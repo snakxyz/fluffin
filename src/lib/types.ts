@@ -248,7 +248,15 @@ export interface ChatStats {
   context: number | null;
   trimmed: number;
 }
-export interface Message { id: string; conversationId: string; seq: number; role: "user" | "assistant"; content: string; reasoning: string | null; images: string[]; model: string | null; stats: ChatStats | null; status: string; createdAt: string }
+export interface Message { id: string; conversationId: string; seq: number; role: "user" | "assistant"; content: string; reasoning: string | null; images: string[]; model: string | null; stats: ChatStats | null; status: string; createdAt: string; steps: Step[] }
+/** One use of a tool in a reply. `at` is its place in the text. */
+export interface Step { id: string; function: string; extension: string; title: string; args: string; reads: boolean; state: "asking" | "running" | "done" | "failed" | "refused" | "stopped"; result: string | null; at: number }
+export interface Extension {
+  id: string; name: string; maker: string | null; about: string | null; url: string | null; license: string | null;
+  added: boolean; enabled: boolean; running: boolean; online: boolean; needsFolder: boolean; folder: string | null; command: string | null;
+  secrets: string[]; tools: { name: string; title: string | null; description: string; reads: boolean }[]; tokens: number; download: number; error: string | null;
+}
+export interface CustomExtension { name: string; command: string; secrets: string[]; download: number }
 export type ModelStateName = "loading" | "ready" | "generating" | "unloading" | "offline" | "error";
 export interface ModelState { model: string; state: ModelStateName; detail: string | null }
 

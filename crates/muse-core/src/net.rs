@@ -16,6 +16,8 @@ pub const HOSTS: &[(&str, &str)] = &[
     ("api.github.com", "llama.cpp releases, Muse AI update check"),
     ("github.com", "llama.cpp and voice library downloads"),
     ("githubusercontent.com", "GitHub file storage (subdomains)"),
+    ("nodejs.org", "Node.js for extensions, only when you add one"),
+    ("registry.npmjs.org", "Extension packages, only when you add one"),
     ("aka.ms", "Microsoft Visual C++ runtime, only if it is missing"),
     ("download.visualstudio.microsoft.com", "Microsoft Visual C++ runtime, only if it is missing"),
 ];

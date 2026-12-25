@@ -1,6 +1,7 @@
 import { FolderOpen, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Companion } from "../components/Companion";
+import { ExtensionsTab } from "../components/Extensions";
 import { HardwareReport, ScanProgress } from "../components/Hardware";
 import { Facts } from "../components/ModelCard";
 import { Select } from "../components/Select";
@@ -12,7 +13,7 @@ import { attempt, refreshRecommendations, refreshVoice, scan, toast, updateSetti
 import type { AppInfo, Settings as S, UpdateInfo } from "../lib/types";
 import { engineName } from "./Models";
 
-const TABS = [["appearance", "Appearance"], ["companion", "Companion"], ["models", "Models"], ["performance", "Performance"], ["privacy", "Privacy"], ["application", "Application"], ["hardware", "Hardware"]] as const;
+const TABS = [["appearance", "Appearance"], ["companion", "Companion"], ["extensions", "Extensions"], ["models", "Models"], ["performance", "Performance"], ["privacy", "Privacy"], ["application", "Application"], ["hardware", "Hardware"]] as const;
 
 const Row = ({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) => (
   <div className="flex min-h-14 items-center justify-between gap-8 py-3.5"><div className="min-w-0"><p className="font-medium">{title}</p>{hint && <p className="selectable max-w-xl text-sm break-words text-muted">{hint}</p>}</div><div className="flex shrink-0 items-center gap-2">{children}</div></div>
@@ -133,7 +134,7 @@ function Privacy({ s, info }: { s: S; info: AppInfo | null }) {
   return (
     <>
       <Group title="Privacy">
-        <Row title="Local-only mode" hint="Blocks every internet request from Muse AI: catalogue, downloads and update checks. Installed models keep working."><Toggle label="Local-only mode" checked={s.localOnly} onChange={(localOnly) => updateSettings({ localOnly })} /></Row>
+        <Row title="Local-only mode" hint="Blocks every internet request from Muse AI: catalogue, downloads and update checks. Extensions that can go online are off too. Installed models keep working."><Toggle label="Local-only mode" checked={s.localOnly} onChange={(localOnly) => updateSettings({ localOnly })} /></Row>
         <Row title="Telemetry" hint="Muse AI contains no telemetry, analytics or crash reporting, so there is nothing to switch off."><span className="text-sm text-muted">None</span></Row>
         <Row title="Keep conversations" hint="When off, conversations you start from then on are deleted when Muse AI closes. Earlier ones stay."><Toggle label="Keep conversations" checked={s.saveHistory} onChange={(saveHistory) => updateSettings({ saveHistory })} /></Row>
         <Row title="Export conversations"><Button onClick={() => out("markdown")}>Markdown</Button><Button onClick={() => out("json")}>JSON</Button></Row>
@@ -184,6 +185,7 @@ export function SettingsPage() {
       <div role="tabpanel" className="min-w-0 flex-1 overflow-y-auto px-10 pt-8 pb-24"><div key={tab} className={cx("rise space-y-11", tab === "hardware" ? "max-w-5xl" : "max-w-3xl")}>
         {tab === "appearance" && <Appearance s={s} />}
         {tab === "companion" && <CompanionTab s={s} />}
+        {tab === "extensions" && <ExtensionsTab />}
         {tab === "models" && <ModelsTab s={s} />}
         {tab === "performance" && <PerformanceTab s={s} />}
         {tab === "privacy" && <Privacy s={s} info={info} />}

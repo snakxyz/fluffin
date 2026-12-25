@@ -39,6 +39,9 @@ interface State {
   voice: T.VoiceStatus | null;
   voiceAsk: boolean;
   voiceJob: { done: number; total: number } | null;
+  extensions: T.Extension[] | null;
+  /** The extension being added; "custom" for one the person brought. */
+  extensionJob: { id: string; step: string; done: number; total: number } | null;
   toasts: Toast[];
 }
 
@@ -72,6 +75,8 @@ export const useStore = create<State>(() => ({
   voice: null,
   voiceAsk: false,
   voiceJob: null,
+  extensions: null,
+  extensionJob: null,
   toasts: [],
 }));
 
@@ -196,6 +201,9 @@ export async function installVoice() {
     set({ voiceJob: null });
   }
 }
+export async function refreshExtensions() {
+  try { set({ extensions: await api.extensions() }); } catch { /* the last list stays */ }
+}
 export function toggleCompare(key: string) {
   const c = get().compare;
   if (c.includes(key)) set({ compare: c.filter((k) => k !== key) });
@@ -246,6 +254,12 @@ export async function boot() {
         set((s) => ({ modelStates: { ...s.modelStates, [payload.model]: payload } }));
         if (payload.state === "ready" || payload.state === "offline") void refreshLocal();
       }),
+      listen("extensions:changed", () => void refreshExtensions()),
+      listen<NonNullable<State["extensionJob"]>>("extensions:adding", ({ payload: p }) => set((s) => (s.extensionJob ? { extensionJob: { ...p, id: s.extensionJob.id } } : {}))),
+      listen<{ steps: T.Step[] }>("chat:steps", ({ payload }) => {
+        const a = payload.steps.at(-1);
+        if (a?.state === "asking" && get().page !== "chat") toast(`Your answer is needed in Chat: ${a.extension}, ${a.title}`);
+      }),
       listen<T.Message>("chat:done", ({ payload }) => payload.stats && set({ lastReply: payload })),
       listen<T.BenchProgress | null>("bench:progress", ({ payload }) => set((s) => ({ bench: { ...s.bench, progress: payload } }))),
       listen<{ done: number; total: number; step: string }>("runtime:install", ({ payload }) => set({ installProgress: payload })),
@@ -259,6 +273,7 @@ export async function boot() {
     });
     void refreshRecommendations();
     void refreshVoice();
+    void refreshExtensions();
     if (settings.autoRefreshHours > 0 && !settings.localOnly) void refreshCatalog(false);
     // Engines can be started or stopped outside the app.
     setInterval(() => document.visibilityState === "visible" && void refreshEngines(), 20000);

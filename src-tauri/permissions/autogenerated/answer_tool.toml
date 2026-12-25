@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-answer-tool"
+description = "Enables the answer_tool command without any pre-configured scope."
+commands.allow = ["answer_tool"]
+
+[[permission]]
+identifier = "deny-answer-tool"
+description = "Denies the answer_tool command without any pre-configured scope."
+commands.deny = ["answer_tool"]

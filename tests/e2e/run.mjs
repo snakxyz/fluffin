@@ -3,11 +3,14 @@
 //   MUSE_E2E_ONLINE=1 also reads the live catalogue and starts a real download
 //   MUSE_E2E_BIN   a folder holding llama-server (and ollama, optionally)
 //   MUSE_E2E_VOICE a folder with the voice files, to hear the companion speak
+//   MUSE_E2E_TOOL_GGUF and MUSE_E2E_FILES, to use an extension: a chat model that can use tools,
+//                  and crates/muse-core/extensions/files after "npm ci"
 //   xvfb-run -a -s "-screen 0 1400x900x24" npm run test:e2e
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, symlinkSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { launch, sleep } from "./driver.mjs";
 
 const { MUSE_E2E_GGUF: gguf, MUSE_E2E_BIN: bin } = process.env;
@@ -183,12 +186,70 @@ if (gguf) {
     await a.shot("16-benchmark");
   });
 }
+// A model that can use tools, and the folder of the real Files extension with its packages.
+const { MUSE_E2E_TOOL_GGUF: tools, MUSE_E2E_FILES: files } = process.env;
+if (tools && files) {
+  await step("an extension reads and writes a real file, each time after asking", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "muse-notes-"));
+    writeFileSync(join(dir, "shopping.txt"), "oat milk and 3 lemons");
+    const conf = JSON.stringify({ mcpServers: { Notes: { command: "node", args: [resolve(files, "node_modules/@modelcontextprotocol/server-filesystem/dist/index.js"), dir] } } });
+    await a.go("Installed");
+    await a.click("Import a GGUF file");
+    const win = await a.until("the file dialog", () => execFileSync("xdotool", ["search", "--name", "Import a model"], { encoding: "utf8" }).trim().split("\n")[0]);
+    await sleep(700);
+    execFileSync("xdotool", ["windowfocus", win]);
+    execFileSync("xdotool", ["key", "ctrl+l"]);
+    execFileSync("xdotool", ["type", "--delay", "8", resolve(tools)]);
+    await sleep(500);
+    execFileSync("xdotool", ["key", "Return"]);
+    await a.see("2 models,", 20000);
+    await a.go("Settings");
+    await a.click("Extensions", "[role=tablist]");
+    await a.click("Add your own");
+    await a.type("Configuration", conf, "[role=dialog]");
+    await a.click("Continue", "[role=dialog]");
+    await a.see(`server-filesystem/dist/index.js ${dir}`);
+    await a.shot("30-own");
+    await a.click("Run and add", "[role=dialog]");
+    await a.find("Remove Notes", undefined, 20000);
+    await a.shot("31-extensions");
+    await a.go("Installed");
+    await a.js(`[...document.querySelectorAll('main li,main article,main tr,main div')].filter(e=>/qwen/i.test(e.innerText)&&[...e.querySelectorAll('button')].some(b=>b.innerText==='Chat')).at(-1).querySelectorAll('button').forEach(b=>b.innerText==='Chat'&&b.click())`);
+    await a.find("Extensions, 1 on");
+    const ask = async (text, tool) => {
+      await a.type("Message", text);
+      await a.click("Send");
+      await a.until("the question", () => a.js(`return [...document.querySelectorAll('section[role=group]')].some(e=>e.innerText.includes(arguments[0]))`, tool), 90000);
+      await sleep(400);
+    };
+    const reply = () => a.until("the reply", () => a.js(`return !document.querySelector('[aria-label="Stop"]')`), 90000);
+    await ask(`Use read_text_file on ${dir}/shopping.txt and tell me what it says. /no_think`, "Allow Notes: Read Text File?");
+    await a.shot("32-ask");
+    await a.click("Allow once");
+    await reply();
+    assert.match(await a.js(`return [...document.querySelectorAll('article[aria-label=Reply]')].at(-1).innerText`), /lemon/i);
+    await a.shot("33-read");
+    await ask(`Use write_file to write the text hello to ${dir}/new.txt. /no_think`, "Allow Notes: Write File?");
+    assert.ok(!existsSync(join(dir, "new.txt")), "nothing is written before the answer");
+    await a.click("Don't allow");
+    await a.until("the end", async () => { await a.js(`[...document.querySelectorAll('section[role=group] button')].find(b=>b.innerText==="Don't allow")?.click()`); return a.js(`return !document.querySelector('[aria-label="Stop"]')`); }, 90000);
+    assert.ok(!existsSync(join(dir, "new.txt")), "nothing is written after a no");
+    await ask(`I changed my mind and allow it now. Use write_file to write the text hello to ${dir}/new.txt. /no_think`, "Allow Notes: Write File?");
+    await a.click("Allow once");
+    await a.until("the file", () => existsSync(join(dir, "new.txt")), 10000);
+    await a.click("Stop", undefined, 1500).catch(() => {});
+    await a.shot("34-write");
+  });
+}
 await step("data survives a restart and nothing is left running", async () => {
   const home = a.home;
   await a.quit();
   let left = "";
   try { left = execFileSync("pgrep", ["-xa", "llama-server"], { encoding: "utf8" }); } catch {}
   assert.equal(left, "", "an engine process was left behind");
+  let ext = "";
+  try { ext = execFileSync("pgrep", ["-f", "^[^ ]*node .*server-filesystem"], { encoding: "utf8" }); } catch {}
+  assert.equal(ext, "", "an extension was left running");
   assert.ok(existsSync(home));
   a = await launch({ home, bin: bin && resolve(bin) });
   await a.see("Welcome to Muse AI.");
