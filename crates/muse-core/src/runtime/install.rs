@@ -214,13 +214,13 @@ pub mod vc {
         r.map(|()| file)
     }
 
-    pub async fn install(prog: &Program, net: &Net, dir: &Path) -> Result<()> {
+    pub async fn install(net: &Net, dir: &Path) -> Result<()> {
         let file = fetch(net, dir).await?;
         let status = tokio::time::timeout(Duration::from_secs(600), quiet_command(&file).args(["/install", "/passive", "/norestart"]).status()).await;
         let _ = std::fs::remove_file(&file);
         match status.map_err(|_| Error::Runtime("The Visual C++ runtime installer did not finish.".into()))??.code() {
             Some(0 | 1638 | 3010) => Ok(()),
-            Some(1602 | 1223) => Err(Error::Invalid("The Visual C++ runtime was not installed because permission was refused. llama.cpp needs it to start.".into())),
+            Some(1602 | 1223) => Err(Error::Invalid("The Visual C++ runtime was not installed because permission was refused. Muse AI needs it to run models.".into())),
             c => Err(Error::Runtime(format!("The Visual C++ runtime could not be installed (code {}).", c.unwrap_or(-1)))),
         }
     }
