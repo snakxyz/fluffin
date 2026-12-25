@@ -64,18 +64,18 @@ export function Select<V extends string>({ label, value, options, onChange, clas
   return (
     <>
       <button ref={btn} type="button" role="combobox" aria-label={label} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined} aria-activedescendant={open ? `${id}-${at}` : undefined} disabled={disabled} onClick={() => (open ? setOpen(false) : show())} onKeyDown={key}
-        className={cx("group inline-flex h-8 min-w-0 items-center gap-1.5 rounded-md border bg-panel pr-2 pl-2.5 text-left text-sm transition-colors hover:border-faint/60 disabled:opacity-50", active ? "border-accent/60 text-text" : open ? "border-faint/60" : "border-line", className)}>
+        className={cx("group inline-flex h-9 min-w-0 items-center gap-2 rounded-lg bg-raised/60 pr-2.5 pl-3 text-left text-sm transition-colors hover:bg-raised disabled:opacity-50", (active || open) && "bg-raised", className)}>
         <span className="min-w-0 flex-1 truncate">{children ?? current?.label ?? ""}</span>
         <ChevronDown size={14} className={cx("shrink-0 text-faint transition-transform duration-200", open && "rotate-180")} />
       </button>
       {createPortal(
         <AnimatePresence>
           {open && box && (
-            <motion.ul ref={list} id={id} role="listbox" aria-label={label} initial={{ opacity: 0, transform: `translateY(${box.top != null ? -4 : 4}px) scale(0.985)` }} animate={{ opacity: 1, transform: "translateY(0px) scale(1)" }} exit={{ opacity: 0, transition: { duration: 0.08 } }} transition={{ duration: 0.15, ease: [0.22, 0.8, 0.24, 1] }}
-              style={{ left: box.left, top: box.top, bottom: box.bottom, minWidth: Math.max(box.width, 180), maxHeight: box.max, transformOrigin: box.top != null ? "top left" : "bottom left" }} className="lift fixed z-60 max-w-96 overflow-y-auto rounded-lg border border-line bg-panel p-1 text-sm">
+            <motion.ul ref={list} id={id} role="listbox" aria-label={label} initial={{ opacity: 0, transform: `translateY(${box.top != null ? -4 : 4}px) scale(0.94)` }} animate={{ opacity: 1, transform: "translateY(0px) scale(1)" }} exit={{ opacity: 0, transition: { duration: 0.08 } }} transition={{ type: "spring", duration: 0.32, bounce: 0.2 }}
+              style={{ left: box.left, top: box.top, bottom: box.bottom, minWidth: Math.max(box.width, 180), maxHeight: box.max, transformOrigin: box.top != null ? "top left" : "bottom left" }} className="lift fixed z-60 max-w-96 overflow-y-auto rounded-xl bg-raised p-1.5 text-sm">
               {options.map((o, i) => (
-                <li key={o.value} id={`${id}-${i}`} role="option" aria-selected={o.value === value} onPointerMove={() => setAt(i)} onClick={() => pick(i)} className={cx("flex min-h-8 items-center gap-2.5 rounded px-2 py-1", i === at && "bg-raised")}>
-                  <Check size={14} className={cx("shrink-0 text-accent", o.value !== value && "invisible")} />
+                <li key={o.value} id={`${id}-${i}`} role="option" aria-selected={o.value === value} onPointerMove={() => setAt(i)} onClick={() => pick(i)} className={cx("flex min-h-8 items-center gap-2.5 rounded-md px-2 py-1 transition-colors duration-75", i === at && "bg-line")}>
+                  <Check size={14} className={cx("shrink-0", o.value !== value && "invisible")} />
                   <span className="min-w-0 flex-1 truncate">{o.label}</span>
                   {o.hint && <span className="tnum shrink-0 text-xs text-faint">{o.hint}</span>}
                 </li>

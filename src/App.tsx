@@ -1,11 +1,11 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { MotionConfig } from "motion/react";
-import { useEffect, type ComponentType } from "react";
+import { useEffect, useRef, type ComponentType, type CSSProperties } from "react";
 import { Compare, CompareBar } from "./components/Compare";
 import { DownloadDialog, DownloadsPanel } from "./components/Downloads";
 import { FirstRun } from "./components/Hardware";
 import { ModelDetail } from "./components/ModelDetail";
-import { NAV, Palette, Sidebar, TopBar } from "./components/Shell";
+import { NAV, Palette, TopBar } from "./components/Shell";
 import { Pulse } from "./components/brand";
 import { Tooltips } from "./components/Tooltip";
 import { Notice, Toasts } from "./components/ui";
@@ -78,6 +78,11 @@ export function App() {
   useAppearance(settings);
   useShortcuts();
   const View = PAGES[page];
+  const at = NAV.findIndex((n) => n.id === page);
+  const was = useRef({ at, dir: 1 });
+  if (was.current.at !== at) was.current = { at, dir: at > was.current.at ? 1 : -1 };
+  const sheet = useStore((s) => !!s.detailKey);
+  useEffect(() => { document.documentElement.toggleAttribute("data-sheet", sheet); }, [sheet]);
   if (!ready)
     return (
       <div className="flex h-full flex-col">
@@ -90,14 +95,13 @@ export function App() {
       <div className="flex h-full flex-col">
         <TopBar bare={!settings.onboarded} />
         {settings.onboarded ? (
-          <div className="flex min-h-0 flex-1">
-            <Sidebar />
-            <main className="relative min-w-0 flex-1 overflow-hidden rounded-tl-xl border-t border-l border-line bg-bg">
+          <main className="relative min-h-0 flex-1 overflow-hidden">
+            <div className="h-full">
               {/* The key restarts a CSS entrance, which runs on the compositor and cannot get stuck. */}
-              <div key={page} className="rise h-full"><View /></div>
-              {page !== "chat" && <CompareBar />}
-            </main>
-          </div>
+              <div key={page} className="page h-full" style={{ "--dir": was.current.dir } as CSSProperties}><View /></div>
+            </div>
+            {page !== "chat" && <CompareBar />}
+          </main>
         ) : (
           <div className="min-h-0 flex-1"><FirstRun /></div>
         )}

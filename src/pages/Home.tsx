@@ -1,14 +1,14 @@
 import { listen } from "@tauri-apps/api/event";
-import { ArrowDownToLine, Download, MessageSquare } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Glyph } from "../components/brand";
+import { Download, MessageSquare } from "lucide-react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { Glide } from "../components/Glide";
 import { HardwareReport, ScanProgress } from "../components/Hardware";
 import { MemoryField, regions } from "../components/MemoryField";
-import { Button, Empty, LevelBadge, Modal, Notice, Num, Panel, Skeleton, cx } from "../components/ui";
+import { Button, Empty, LevelBadge, Modal, Notice, Num, Panel, Roll, Skeleton, cx } from "../components/ui";
 import { api } from "../lib/api";
-import { UNKNOWN, ago, bytes, params, percent } from "../lib/format";
-import { go, openModel, refreshCatalog, scan, startChat, toggleCompare, usableModels, useStore } from "../lib/store";
-import type { Card, Recommendation, Sample } from "../lib/types";
+import { UNKNOWN, ago, bytes, params, percent, plain, tokens } from "../lib/format";
+import { go, openModel, refreshCatalog, scan, startChat, usableModels, useStore } from "../lib/store";
+import type { Recommendation, Sample } from "../lib/types";
 
 /** One live reading while the page is open. */
 function useLatest(): Sample | null {
@@ -23,64 +23,54 @@ function useLatest(): Sample | null {
   return s;
 }
 
-function Part({ name, title, children }: { name: string; title: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-sm text-faint">{name}</dt>
-      <dd className="truncate" title={title}>{title}</dd>
-      <dd className="tnum truncate text-sm text-muted">{children}</dd>
-    </div>
-  );
+function Stat({ name, children }: { name: string; children: string }) {
+  return <div><dt className="text-sm text-faint">{name}</dt><dd className="mt-1 text-2xl font-semibold tracking-tight"><Roll>{children}</Roll></dd></div>;
 }
 
-const facts = (c: Card) => [`${params(c.pick?.params ?? c.params)} parameters`, c.pick?.label, c.pick?.size && `${bytes(c.pick.size)} download`].filter(Boolean).join(", ");
-
 function Picks({ recs, at, onAt }: { recs: Recommendation[]; at: number; onAt: (i: number) => void }) {
-  const compare = useStore((s) => s.compare);
   const local = useStore((s) => s.local);
   const { card: c, title, why } = recs[at]!;
   const have = local?.models.find((m) => m.key === c.key && m.chat);
   const move = (e: React.KeyboardEvent) => {
-    const n = e.key === "ArrowDown" ? at + 1 : e.key === "ArrowUp" ? at - 1 : -1;
+    const n = e.key === "ArrowRight" ? at + 1 : e.key === "ArrowLeft" ? at - 1 : -1;
     if (n < 0 || n >= recs.length) return;
     e.preventDefault();
     onAt(n);
-    (e.currentTarget.children[n + 1] as HTMLElement).focus();
+    (e.currentTarget.children[n] as HTMLElement).focus();
   };
   return (
-    <div className="grid overflow-hidden rounded-lg border border-line bg-panel shadow-[inset_0_1px_0_var(--edge)] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <div role="tablist" aria-label="Recommended models" aria-orientation="vertical" onKeyDown={move} className="relative border-line p-1.5 max-lg:border-b lg:border-r">
-        <span aria-hidden className="absolute inset-x-1.5 top-1.5 h-13 rounded-md bg-raised transition-transform duration-260 ease-(--ease)" style={{ transform: `translate3d(0, ${at * 52}px, 0)` }} />
+    <>
+      <div role="tablist" aria-label="Muse models" onKeyDown={move} className="flex flex-wrap gap-x-10 gap-y-2">
         {recs.map((r, i) => (
-          <button key={r.slot} type="button" role="tab" aria-selected={i === at} tabIndex={i === at ? 0 : -1} onClick={() => onAt(i)} onDoubleClick={() => openModel(r.card.key)} className="group relative flex h-13 w-full items-center gap-3 rounded-md px-2.5 text-left">
-            <Glyph seed={r.card.creator} size={32} />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{r.card.name}</span>
-              <span className={cx("block truncate text-sm transition-colors", i === at ? "text-muted" : "text-faint group-hover:text-muted")}>{r.title}</span>
-            </span>
-            <span className="tnum text-sm text-faint">{bytes(r.card.pick?.size)}</span>
+          <button key={r.slot} type="button" role="tab" aria-selected={i === at} tabIndex={i === at ? 0 : -1} onClick={() => onAt(i)} className={cx("display text-left text-2xl transition-[color,transform] active:scale-[0.98]", i === at ? "text-text" : "text-faint hover:text-muted")}>
+            {plain(r.card.name)}
+            <span aria-hidden className={cx("mt-2.5 block h-[3px] origin-left bg-accent transition-transform duration-420 ease-(--ease)", i !== at && "scale-x-0")} />
           </button>
         ))}
       </div>
-      <div key={c.key + title} role="tabpanel" aria-label={title} className="appear flex min-w-0 flex-col p-6">
-        <p className="text-sm text-muted">{title}</p>
-        <h3 className="mt-1 text-xl leading-tight font-semibold tracking-tight break-words">{c.name}</h3>
-        <p className="tnum mt-1 text-sm text-faint">{c.creator}, {facts(c)}</p>
-        {c.pick && <div className="mt-4 flex"><LevelBadge level={c.pick.compat.level} /></div>}
-        <ul className="mt-2 max-w-prose space-y-1.5 text-muted">{why.map((w) => <li key={w}>{w}</li>)}</ul>
-        <div className="mt-auto flex flex-wrap gap-2 pt-6">
-          {have ? <Button variant="primary" onClick={() => startChat(have.reference)}><MessageSquare size={15} />Chat</Button> : <Button variant="primary" onClick={() => openModel(c.key)}><Download size={15} />Choose a version</Button>}
-          {have && <Button onClick={() => openModel(c.key)}>Details</Button>}
-          <Button variant="ghost" onClick={() => toggleCompare(c.key)}>{compare.includes(c.key) ? "Remove from comparison" : "Compare"}</Button>
+      <div role="tabpanel" aria-label={title} className="mt-7 grid gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+        <div key={c.key} className="rise">
+          <p className="flex items-center gap-4 text-lg font-semibold">{title}{c.pick && <LevelBadge level={c.pick.compat.level} />}</p>
+          <ul className="mt-2 max-w-prose space-y-1 text-muted">{why.map((w) => <li key={w}>{w}</li>)}</ul>
+          <div className="mt-6 flex flex-wrap gap-2">
+            {have ? <Button variant="primary" onClick={() => startChat(have.reference)}><MessageSquare size={15} />Chat</Button> : <Button variant="primary" onClick={() => openModel(c.key)}><Download size={15} />Choose a version</Button>}
+            {have && <Button onClick={() => openModel(c.key)}>Details</Button>}
+          </div>
         </div>
+        <dl className="grid grid-cols-2 content-start gap-x-8 gap-y-6">
+          <Stat name="Memory while it runs">{bytes(c.pick?.compat.total)}</Stat>
+          <Stat name={`Download, ${c.pick?.label ?? "suggested"} version`}>{`${c.pick?.compat.sizeExact ? "" : "~"}${bytes(c.pick?.size)}`}</Stat>
+          <Stat name="Parameters">{params(c.pick?.params ?? c.params)}</Stat>
+          <Stat name="Longest conversation">{c.contextLength ? `${tokens(c.contextLength)} tokens` : UNKNOWN}</Stat>
+        </dl>
       </div>
-    </div>
+    </>
   );
 }
 
 function Status({ ok, children, action }: { ok: boolean | null; children: ReactNode; action?: ReactNode }) {
   return (
-    <li className="flex min-h-10 items-center gap-2.5 px-4 py-1 text-sm">
+    <li className="flex min-h-11 items-center gap-3 py-1">
       <span className={cx("size-2 shrink-0 rounded-full", ok == null ? "bg-faint" : ok ? "bg-great" : "bg-limited")} />
       <span className="flex-1">{children}</span>{action}
     </li>
@@ -98,83 +88,66 @@ export function Home() {
   const drive = h && (h.drives.filter((d) => settings.modelsDir.toLowerCase().startsWith(d.mount.toLowerCase())).sort((a, b) => b.mount.length - a.mount.length)[0] ?? h.drives.find((d) => d.recommended));
   const memory = useMemo(() => (h ? regions(h, live) : []), [h, live]);
   const installed = runtimes?.filter((r) => r.installed || r.running) ?? [];
-  const running = runtimes?.filter((r) => r.running) ?? [];
   const active = downloads.filter((d) => ["downloading", "queued", "verifying"].includes(d.state)).length;
   const rescan = () => { setReport(true); void scan(); };
   const at = Math.max(0, recs?.findIndex((r) => r.slot === slot) ?? 0);
   const shown = recs?.[at]?.card;
   const need = shown?.pick?.compat;
+  const busy = useStore((x) => Object.values(x.modelStates).some((m) => m.state === "generating"));
+  const row = (name: string, value: string, more: ReactNode) => <li className="flex min-h-11 items-center justify-between gap-6 py-1"><span className="shrink-0 text-faint">{name}</span><span className="min-w-0 truncate text-right" title={value}>{value}<span className="tnum ml-2 text-faint">{more}</span></span></li>;
   return (
-    <div className="h-full overflow-y-auto px-8 pt-7 pb-16">
-      <div className="mx-auto max-w-6xl space-y-9">
-        <section aria-label="This computer">
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h2 className="text-2xl leading-tight font-semibold tracking-tight">Welcome to Muse AI.</h2>
-              <p className="mt-0.5 text-muted">Your local AI workspace.</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={() => go("explore")}>Explore models</Button>
-              <Button onClick={rescan} disabled={scanning}>Run hardware scan</Button>
-              <Button onClick={() => go("performance")}>View performance</Button>
-              <Button variant="primary" onClick={() => (models.length ? startChat(null) : go("chat"))}><MessageSquare size={15} />Open chat</Button>
-            </div>
+    <div className="h-full overflow-y-auto px-10 pt-8 pb-20">
+      <section aria-label="This computer">
+        <div className="mb-11 flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+          <div>
+            <h1 className="display text-4xl" aria-label="Welcome to Muse AI.">{["Welcome", "to", "Muse", "AI."].map((w, i) => <span key={w} className="rise inline-block whitespace-pre" style={{ "--i": i } as CSSProperties}>{w}{i < 3 && " "}</span>)}</h1>
+            <p className="mt-3 text-lg text-muted">Your local AI workspace.</p>
           </div>
-          {h ? (
-            <>
-              {memory.length > 0 && <MemoryField regions={memory} model={need} />}
-              <p className="mt-1 text-sm text-muted" aria-live="polite">
-                {shown && need ? <><span className="mr-2 inline-block size-2 bg-accent align-[0.05em]" aria-hidden />{shown.name} would take about <span className="tnum text-text">{bytes(need.total)}</span> of it.</> : "Each cell is an equal share of this computer's memory."}
-              </p>
-              <dl className="mt-5 grid grid-cols-3 gap-8 border-t border-line pt-4">
-                <Part name="Processor" title={h.cpu.model ?? UNKNOWN}>{live?.cpu != null ? <><Num value={live.cpu} format={percent} /> in use</> : `${h.cpu.physicalCores ?? "?"} cores`}</Part>
-                <Part name="Graphics" title={g?.name ?? "None found"}>{!g ? "Models run on the processor" : lg?.utilization != null ? <><Num value={lg.utilization} format={percent} /> in use</> : g.vramTotal ? `${bytes(g.vramTotal)} of its own memory` : "Usage not reported"}</Part>
-                <div className="flex min-w-0 items-start gap-4">
-                  <div className="min-w-0 flex-1"><Part name="Storage for models" title={drive ? `${bytes(drive.free)} free` : UNKNOWN}>{drive ? `${drive.mount} ${drive.kind ?? ""}, ${bytes(drive.total)}` : "No drive found"}</Part></div>
-                  <Button variant="ghost" onClick={() => setReport(true)}>Full report</Button>
-                </div>
-              </dl>
-            </>
-          ) : <Panel><Empty title="Hardware has not been scanned" action={<Button variant="primary" onClick={rescan}>Scan this computer</Button>}>Muse AI needs these numbers to say which models fit.</Empty></Panel>}
-        </section>
-
-        <section>
-          <div className="mb-3 flex items-end justify-between gap-4">
-            <div>
-              <h2 className="text-lg font-semibold tracking-tight">Recommended for your PC</h2>
-              <p className="text-sm text-muted">Picked from the live catalogue by what fits this hardware. Select one to see it in memory above.</p>
-            </div>
-            {recs && recs.length > 1 && <Button variant="ghost" onClick={() => useStore.setState({ compare: [...new Set(recs.map((r) => r.card.key))].slice(0, 4), comparing: true })}>Compare the top picks</Button>}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" onClick={rescan} disabled={scanning}>Run hardware scan</Button>
+            <Button variant="ghost" onClick={() => go("performance")}>View performance</Button>
+            <Button onClick={() => go("explore")}>Explore models</Button>
+            <Button variant="primary" onClick={() => (models.length ? startChat(null) : go("chat"))}><MessageSquare size={15} />Open chat</Button>
           </div>
-          {settings.localOnly && !catalog?.models ? <Notice action={<Button onClick={() => go("settings", { settingsTab: "privacy" })}>Privacy settings</Button>}>Local-only mode is on and no catalogue is saved yet, so there is nothing to recommend.</Notice>
-            : !recs || (recs.length === 0 && catalog?.refreshing) ? <Skeleton className="h-107" />
-            : recs.length === 0 ? <Panel><Empty title={h ? "No recommendations yet" : "Scan this computer first"} action={h && <Button onClick={() => refreshCatalog(true)}>Refresh catalogue</Button>}>{h ? (catalog?.sources.find((s) => s.error)?.error ?? "The catalogue has not been loaded.") : "Recommendations depend on your hardware."}</Empty></Panel>
-            : <Picks recs={recs} at={at} onAt={(i) => setSlot(recs[i]!.slot)} />}
-        </section>
-
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Panel title="Installed models" action={<Button variant="ghost" onClick={() => go("models")}>Manage</Button>}>
-            {local == null ? <Skeleton className="m-4 h-20" /> : models.length === 0 ? <Empty title="No models yet">Download one from the recommendations, or import a GGUF file under My models.</Empty> : (
-              <ul className="divide-y divide-line">{models.slice(0, 6).map((m) => (
-                <li key={m.reference} className="flex items-center gap-3 py-2 pr-2 pl-3">
-                  <Glyph seed={m.architecture ?? m.name} size={32} />
-                  <div className="min-w-0 flex-1"><p className="truncate font-medium">{m.name}</p><p className="tnum text-sm text-faint">{bytes(m.size)}{m.quant ? `, ${m.quant}` : ""}</p></div>
-                  <Button variant="ghost" onClick={() => startChat(m.reference)}>Chat</Button>
-                </li>))}
-              </ul>)}
-          </Panel>
-          <Panel title="System status">
-            <ul className="divide-y divide-line">
-              <Status ok={!!h}>{h ? `Hardware detected ${ago(h.scannedAt)}` : "Hardware not scanned"}</Status>
-              <Status ok={runtimes ? installed.length > 0 : null} action={runtimes && !installed.length && <Button variant="ghost" onClick={() => go("models")}>Set up</Button>}>{!runtimes ? "Checking engines" : installed.length ? `Installed: ${installed.map((r) => r.name).join(", ")}` : "No engine installed"}</Status>
-              <Status ok={runtimes ? running.length > 0 || installed.some((r) => r.id === "llamacpp") : null}>{running.length ? `Running: ${running.map((r) => r.name).join(", ")}` : installed.some((r) => r.id === "llamacpp") ? "llama.cpp starts when a model loads" : "No engine running"}</Status>
-              <Status ok={local ? models.length > 0 : null}>{local ? `${models.length} ${models.length === 1 ? "model" : "models"} ready to chat` : "Reading models"}</Status>
-              <Status ok={active ? true : null} action={active > 0 && <Button variant="ghost" onClick={() => useStore.setState({ downloadsOpen: true })}><ArrowDownToLine size={14} />Show</Button>}>{active ? `${active} active ${active === 1 ? "download" : "downloads"}` : "No active downloads"}</Status>
-            </ul>
-          </Panel>
         </div>
+        {!h ? <Empty title="Hardware has not been scanned" action={<Button variant="primary" onClick={rescan}>Scan this computer</Button>}>Muse AI needs these numbers to say which models fit.</Empty>
+          : memory.length > 0 && <MemoryField regions={memory} model={need} rows={4} busy={busy} />}
+        {h && <p className="mt-1 text-sm text-muted" aria-live="polite">{shown && need ? <><span className="mr-2 inline-block h-3 w-1 bg-accent align-[-0.1em]" aria-hidden />{plain(shown.name)} would take about <span className="tnum font-medium text-text">{bytes(need.total)}</span>{need.level === "not_recommended" ? ", more than this computer can give it." : " of it."}</> : "Each bar is an equal share of this computer's memory."}</p>}
+      </section>
+
+      <section aria-label="Models" className="mt-14">
+        {settings.localOnly && !catalog?.models ? <Notice action={<Button onClick={() => go("settings", { settingsTab: "privacy" })}>Privacy settings</Button>}>Local-only mode is on and no catalogue is saved yet, so there is nothing to recommend.</Notice>
+          : !recs || (recs.length === 0 && catalog?.refreshing) ? <Skeleton className="h-64" />
+          : recs.length === 0 ? <Empty title={h ? "The Muse models have not been loaded" : "Scan this computer first"} action={h && <Button onClick={() => refreshCatalog(true)}>Load them now</Button>}>{h ? (catalog?.sources.find((s) => s.error)?.error ?? "Connect to the internet once. The list is then kept on this computer.") : "Ratings depend on your hardware."}</Empty>
+          : <Picks recs={recs} at={at} onAt={(i) => setSlot(recs[i]!.slot)} />}
+      </section>
+
+      <div className="mt-16 grid gap-x-14 gap-y-12 lg:grid-cols-3">
+        <Panel title="This computer" action={h && <Button variant="ghost" onClick={() => setReport(true)}>Full report</Button>}>
+          {h ? <ul className="divide-y divide-line">
+            {row("Processor", h.cpu.model ?? UNKNOWN, live?.cpu != null ? <Num value={live.cpu} format={percent} /> : null)}
+            {row("Graphics", g?.name ?? "None found", lg?.utilization != null ? <Num value={lg.utilization} format={percent} /> : null)}
+            {row("Storage", drive ? `${bytes(drive.free)} free` : UNKNOWN, drive ? `of ${bytes(drive.total)}` : null)}
+          </ul> : <Empty title="Not scanned yet" />}
+        </Panel>
+        <Panel title="Installed" action={<Button variant="ghost" onClick={() => go("models")}>Manage</Button>}>
+          {local == null ? <Skeleton className="mt-3 h-20" /> : models.length === 0 ? <Empty title="Nothing here yet">Choose a version above to download your first model.</Empty> : (
+            <ul className="relative -mx-3 divide-y divide-line"><Glide />{models.slice(0, 5).map((m) => (
+              <li key={m.reference} data-glide className="relative flex min-h-11 items-center gap-3 px-3">
+                <button type="button" onClick={() => startChat(m.reference)} className="min-w-0 flex-1 truncate text-left font-medium after:absolute after:inset-0" aria-label={`Chat with ${m.name}`}>{plain(m.name)}</button>
+                <span className="tnum text-faint">{bytes(m.size)}</span>
+              </li>))}
+            </ul>)}
+        </Panel>
+        <Panel title="Status">
+          <ul className="divide-y divide-line">
+            <Status ok={runtimes ? installed.length > 0 : null} action={runtimes && !installed.length && <Button variant="ghost" onClick={() => go("models")}>Set up</Button>}>{!runtimes ? "Checking engines" : installed.length ? `Engine: ${installed.map((r) => r.name).join(", ")}` : "No engine installed"}</Status>
+            <Status ok={!!h}>{h ? `Hardware scanned ${ago(h.scannedAt)}` : "Hardware not scanned"}</Status>
+            <Status ok={active ? true : null} action={active > 0 && <Button variant="ghost" onClick={() => useStore.setState({ downloadsOpen: true })}>Show</Button>}>{active ? `${active} active ${active === 1 ? "download" : "downloads"}` : "No active downloads"}</Status>
+          </ul>
+        </Panel>
       </div>
-      <Modal open={report} onClose={() => setReport(false)} title="Hardware report" width="max-w-5xl"><div className="p-5">{scanning ? <div className="mx-auto max-w-xl py-6"><ScanProgress /></div> : h ? <HardwareReport h={h} /> : <Empty title="No scan yet" />}</div></Modal>
+      <Modal open={report} onClose={() => setReport(false)} title="Hardware report" width="max-w-5xl"><div className="px-7 pb-7">{scanning ? <div className="mx-auto max-w-xl py-6"><ScanProgress /></div> : h ? <HardwareReport h={h} /> : <Empty title="No scan yet" />}</div></Modal>
     </div>
   );
 }

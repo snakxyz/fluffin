@@ -22,7 +22,7 @@ macro_rules! expose {
     };
 }
 expose![
-    app_info, get_settings, set_settings, get_hardware, scan_hardware, catalog_query, catalog_status, catalog_refresh, catalog_more, catalog_search_online, catalog_clear, recommendations, model_detail,
+    app_info, get_settings, set_settings, get_hardware, scan_hardware, catalog_query, catalog_status, catalog_refresh, catalog_clear, recommendations, model_detail,
     plan_download, start_download, list_downloads, pause_download, resume_download, cancel_download, dismiss_download, runtime_status, start_ollama, stop_ollama, plan_llama, install_llama, cancel_install,
     local_models, load_model, unload_model, remove_model, import_model, check_model_update, list_conversations, create_conversation, update_conversation, delete_conversation, delete_all_conversations,
     export_conversations, get_messages, send_message, regenerate, edit_message, stop_generation, active_chats, watch_performance, run_benchmark, cancel_benchmark, list_benchmarks, delete_benchmark,
@@ -77,14 +77,6 @@ async fn catalog_refresh(m: M<'_>, force: bool) -> Result<Status> {
         return Err(Error::LocalOnly("the model registries".into()));
     }
     m.catalog.refresh(if force { 0 } else { h.max(1) }).await
-}
-#[tauri::command]
-async fn catalog_more(m: M<'_>) -> Result<Status> {
-    m.catalog.load_more().await
-}
-#[tauri::command]
-async fn catalog_search_online(m: M<'_>, text: String) -> Result<usize> {
-    m.catalog.search_online(&text).await
 }
 #[tauri::command]
 async fn catalog_clear(m: M<'_>) -> Result<()> {

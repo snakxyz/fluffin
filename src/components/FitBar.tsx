@@ -6,9 +6,9 @@ import { cx } from "./ui";
  * This computer's memory drawn to scale: graphics memory first, then system memory, with
  * the model laid over it. The one picture that explains every compatibility rating.
  */
-export function FitBar({ compat: c, detailed }: { compat: Compat; detailed?: boolean }) {
+export function FitBar({ compat: c, detailed, tall }: { compat: Compat; detailed?: boolean; tall?: boolean }) {
   const machine = c.vramUsable + c.ramUsable;
-  if (!c.total || !machine) return <div className={cx("ticks bg-cell", detailed ? "h-7" : "h-2.5")} />;
+  if (!c.total || !machine) return <div className={cx("ticks bg-cell", tall ? "h-14" : detailed ? "h-10" : "h-3")} />;
   // Processor-only models skip graphics memory, so they start in the system part.
   const start = c.mode === "cpu" ? c.vramUsable : 0;
   const over = start + c.total > machine;
@@ -22,16 +22,16 @@ export function FitBar({ compat: c, detailed }: { compat: Compat; detailed?: boo
   const text = `Needs about ${bytes(c.total)}. This computer has ${c.vramUsable ? `${bytes(c.vramUsable)} of graphics memory and ` : ""}${bytes(c.ramUsable)} of system memory usable for models.`;
   return (
     <div>
-      <div role="img" aria-label={text} title={text} className={cx("ticks relative flex w-full gap-[5px]", detailed ? "h-7" : "h-2.5")}>
-        {c.vramUsable > 0 && <div className="rounded-[1px] bg-cell" style={{ width: pct(c.vramUsable) }} />}
-        <div className="rounded-[1px] bg-cell" style={{ width: pct(c.ramUsable) }} />
+      <div role="img" aria-label={text} title={text} className={cx("ticks relative flex w-full items-end gap-[6px]", tall ? "h-14" : detailed ? "h-10" : "h-3")}>
+        {c.vramUsable > 0 && <div className="h-1/4 bg-cell" style={{ width: pct(c.vramUsable) }} />}
+        <div className="h-1/4 bg-cell" style={{ width: pct(c.ramUsable) }} />
         <div key={c.total} style={{ left: pct(start), width: pct(c.total) }} className="grow-x absolute inset-y-0 flex overflow-hidden">
           {parts.map((p) => (
             <div key={p.name} className={p.cls} style={{ width: `${(p.n / c.total) * 100}%` }} />
           ))}
         </div>
         {/* The seam between graphics and system memory stays visible through the model. */}
-        {c.vramUsable > 0 && c.total > c.vramUsable && c.mode !== "cpu" && <div className="absolute inset-y-0 w-[5px] bg-panel" style={{ left: pct(c.vramUsable) }} />}
+        {c.vramUsable > 0 && c.total > c.vramUsable && c.mode !== "cpu" && <div className="absolute inset-y-0 w-[6px] bg-bg" style={{ left: pct(c.vramUsable) }} />}
         {over && <div className="absolute inset-y-0 right-0 bg-bad" style={{ left: pct(machine) }} />}
       </div>
       {detailed && (
@@ -43,7 +43,7 @@ export function FitBar({ compat: c, detailed }: { compat: Compat; detailed?: boo
           <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
             {parts.map((p) => (
               <li key={p.name} className="flex items-center gap-1.5">
-                <span className={cx("size-2.5 rounded-[1px]", p.cls)} aria-hidden />
+                <span className={cx("h-3 w-1", p.cls)} aria-hidden />
                 <span className="text-muted">{p.name}</span>
                 <span className="tnum">{bytes(p.n)}</span>
               </li>

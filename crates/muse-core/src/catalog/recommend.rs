@@ -1,34 +1,19 @@
-//! Recommendations for this computer. Scores use only facts the app has: how the model
-//! fits, its size, how many people download it and how recent it is. No benchmark
-//! numbers are used or implied, and every pick says why it was chosen.
-use super::{pick, popularity, quant, LOW_BITS, Card, Catalog, ModelEntry, Pick};
+//! Every Muse model, ordered by how well it suits this computer. Only facts the app has are
+//! used: how the model fits, its size, when it came out and how many people download it. A
+//! model that does not fit is still listed and says so.
+use super::{pick, popularity, Card, Catalog, ModelEntry, Pick};
 use crate::compat::{Level, Machine};
+use crate::util::human_bytes;
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Recommendation {
-    pub slot: &'static str,
+    pub slot: String,
     pub title: &'static str,
     pub card: Card,
     pub why: Vec<String>,
-}
-
-const SLOTS: &[(&str, &str)] = &[
-    ("overall", "Best overall"),
-    ("reasoning", "Best for reasoning"),
-    ("coding", "Best for coding"),
-    ("assistant", "Best general assistant"),
-    ("vision", "Best for images"),
-    ("fast", "Best small and fast"),
-    ("low-memory", "Best for limited memory"),
-    ("experimental", "Worth trying: new and trending"),
-];
-
-fn age_days(iso: Option<&str>) -> Option<i64> {
-    let t = chrono::DateTime::parse_from_rfc3339(iso?).ok()?;
-    Some((chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_days().max(0))
 }
 
 fn short(n: u64) -> String {
@@ -43,82 +28,51 @@ pub fn params_label(p: u64) -> String {
     if p >= 1_000_000_000 { format!("{:.1}B", p as f64 / 1e9).replace(".0B", "B") } else { format!("{}M", p / 1_000_000) }
 }
 
-fn suitable(e: &ModelEntry) -> bool {
-    let n = e.id.to_lowercase();
-    // Community edits that remove safety training stay in the catalogue but are never suggested,
-    // nor are base models that do not follow instructions or draft/adapter files.
-    let skip = ["abliterated", "uncensored", "nsfw", "erotic", "heretic", "-base", "draft", "lora", "-test", "roleplay", "-rp-", "mtp", "assistant-"];
-    !e.gated && !e.cloud && !e.custom_code && !e.runtimes.is_empty() && !skip.iter().any(|s| n.contains(s))
-}
-
-fn score(e: &ModelEntry, p: &Pick) -> f64 {
-    let fit = match p.compat.level { Level::Excellent => 1.0, Level::Good => 0.82, Level::Limited => 0.3, _ => return f64::MIN };
-    let size = (p.params.unwrap_or(0) as f64 / 1e9 + 1.0).log2() / 5.0; // more parameters usually means more capable
-    let age = age_days(e.created_at.as_deref().or(e.updated_at.as_deref())).unwrap_or(720) as f64;
-    let fresh = (-age / 400.0).exp(); // newer generations usually do more at the same size
-    3.0 * fit + 1.6 * size + 0.35 * popularity(e) + 1.2 * fresh
-}
-
 pub fn recommend(c: &Catalog, m: &Machine, ctx: u32) -> Vec<Recommendation> {
-    let pool: Vec<(ModelEntry, Pick, f64)> = c
-        .cache
-        .read()
-        .values()
-        .filter(|e| suitable(e))
-        .filter_map(|e| {
-            let p = pick(e, m, ctx, None)?;
-            p.params?;
-            if quant::bits(&p.label).is_some_and(|b| b < LOW_BITS) {
-                return None; // a smaller model at normal precision is the better advice
-            }
-            let s = score(e, &p);
-            (s > f64::MIN && p.compat.disk_ok).then(|| ((**e).clone(), p, s))
-        })
-        .collect();
-    let mut used = HashSet::new();
-    let mut out = vec![];
-    for (slot, title) in SLOTS {
-        let is = |e: &ModelEntry, c: &str| e.categories.iter().any(|x| x == c);
-        let small_mem = ((m.vram_usable.max(m.ram_usable / 2)) / 3).min(5 << 30);
-        let best = pool
-            .iter()
-            .filter(|(e, p, _)| {
-                // A handful of downloads is not evidence of anything.
-                let known = popularity(e) >= 3.0;
-                !used.contains(&e.family)
-                    && match *slot {
-                        "overall" => known && is(e, "chat"),
-                        "reasoning" => known && is(e, "reasoning"),
-                        "coding" => known && is(e, "coding"),
-                        "assistant" => known && is(e, "chat") && !is(e, "reasoning") && !is(e, "vision"),
-                        "vision" => known && is(e, "vision"),
-                        "fast" => known && is(e, "chat") && p.compat.level == Level::Excellent && p.params.unwrap_or(0) <= 4_500_000_000,
-                        "low-memory" => known && is(e, "chat") && p.compat.total <= small_mem,
-                        _ => p.compat.level >= Level::Good && age_days(e.created_at.as_deref()).is_some_and(|d| d <= 90) && e.trending.unwrap_or(0.0) > 0.0,
-                    }
-            })
-            .max_by(|a, b| {
-                let k = |x: &(ModelEntry, Pick, f64)| match *slot {
-                    "experimental" => x.0.trending.unwrap_or(0.0),
-                    "fast" => popularity(&x.0) - (x.1.compat.total as f64 / (1u64 << 30) as f64) * 0.15 + age_days(x.0.created_at.as_deref()).map_or(0.0, |d| (-(d as f64) / 400.0).exp()),
-                    _ => x.2,
-                };
-                k(a).total_cmp(&k(b)).then_with(|| b.0.key.cmp(&a.0.key))
-            });
-        let Some((e, p, _)) = best else { continue };
-        used.insert(e.family.clone());
-        let mut why = vec![p.compat.headline.clone()];
-        let par = params_label(p.params.unwrap_or(0));
-        why.push(match *slot {
-            "fast" => format!("At {par} parameters it answers quickly and leaves memory free for other programs."),
-            "low-memory" => format!("Uses about {} in total, the strongest fit under {}.", crate::util::human_bytes(p.compat.total), crate::util::human_bytes(small_mem)),
-            "experimental" => "Published in the last 90 days and trending. Expect rough edges.".into(),
-            _ => format!("{par} parameters: a large size that still suits your memory. Bigger models are usually more capable."),
-        });
-        if let Some(d) = e.downloads {
-            why.push(if e.source == "ollama" { format!("{} downloads on Ollama.", short(d)) } else { format!("{} downloads on Hugging Face in the last month.", short(d)) });
+    // Several people package each model. Keep the build that fits best, then the most used one.
+    let mut best = BTreeMap::<String, (ModelEntry, Pick)>::new();
+    for e in c.cache.read().values().filter(|e| !e.gated && !e.cloud) {
+        let Some(p) = pick(e, m, ctx, None).filter(|p| p.params.is_some()) else { continue };
+        let rank = |e: &ModelEntry, p: &Pick| (p.compat.level, (popularity(e) * 1000.0) as u64, e.key.clone());
+        if best.get(&e.family).is_none_or(|(be, bp)| rank(e, &p) > rank(be, bp)) {
+            best.insert(e.family.clone(), ((**e).clone(), p));
         }
-        out.push(Recommendation { slot, title, card: Card { entry: e.clone(), pick: Some(p.clone()), duplicates: 0 }, why });
     }
-    out
+    let mut all: Vec<_> = best.into_iter().collect();
+    let born = |e: &ModelEntry| e.created_at.clone().or(e.updated_at.clone()).unwrap_or_default();
+    let room = m.vram_usable + m.ram_usable;
+    let server = |p: &Pick| p.compat.total > room.saturating_mul(3);
+    all.sort_by(|(_, (ae, ap)), (_, (be, bp))| bp.compat.level.cmp(&ap.compat.level).then(server(ap).cmp(&server(bp))).then_with(|| born(be).cmp(&born(ae))));
+    all.into_iter()
+        .enumerate()
+        .map(|(i, (slot, (e, p)))| {
+            let title = match (i, p.compat.level) {
+                _ if server(&p) => "Made for servers",
+                (0, Level::Excellent | Level::Good) => "Best for this computer",
+                (_, Level::Limited) => "Runs here, slowly",
+                (_, Level::Excellent | Level::Good) => "Also runs here",
+                _ => "Needs more memory",
+            };
+            let mut why = vec![p.compat.headline.clone(), format!("Takes about {} while it runs. This computer has {} for models.", human_bytes(p.compat.total), human_bytes(room))];
+            if let Some(d) = e.downloads {
+                why.push(format!("{} downloads on {}.", short(d), if e.source == "ollama" { "Ollama" } else { "Hugging Face in the last month" }));
+            }
+            Recommendation { slot, title, card: Card { entry: e, pick: Some(p), duplicates: 0 }, why }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_each_model_once_best_first() {
+        let c = super::super::tests::muse();
+        let r = recommend(&c, &super::super::tests::machine(), 4096);
+        let names: Vec<_> = r.iter().map(|x| x.slot.as_str()).collect();
+        assert_eq!(names, ["muse-glimmer-1-5", "muse-glimmer", "muse-spark-open"]);
+        assert_eq!(r[2].title, "Made for servers");
+        assert_eq!(r[2].card.pick.as_ref().unwrap().compat.level, Level::NotRecommended);
+    }
 }

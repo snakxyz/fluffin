@@ -39,5 +39,5 @@ export function Tooltips() {
     addEventListener("blur", hide);
     return () => { hide(); removeEventListener("pointerover", over); removeEventListener("pointerdown", hide); removeEventListener("scroll", hide, true); removeEventListener("blur", hide); };
   }, []);
-  return <div ref={ref} aria-hidden style={{ opacity: 0 }} className="lift pointer-events-none fixed top-0 left-0 z-70 max-w-72 rounded-md border border-line bg-raised px-2 py-1 text-xs transition-opacity duration-100" />;
+  return <div ref={ref} aria-hidden style={{ opacity: 0 }} className="lift pointer-events-none fixed top-0 left-0 z-70 max-w-72 rounded-md bg-text px-2 py-1 text-xs font-medium text-bg transition-opacity duration-100" />;
 }

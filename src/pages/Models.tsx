@@ -1,9 +1,9 @@
 import { ExternalLink, FolderOpen, Import, MessageSquare, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Glyph } from "../components/brand";
-import { Bar, Button, Confirm, Empty, IconButton, Modal, Notice, Panel, Skeleton, Tag, cx } from "../components/ui";
+import { Bar, Button, Confirm, Empty, IconButton, Modal, Notice, Panel, Skeleton, Tag, Title, cx } from "../components/ui";
 import { api, errorText } from "../lib/api";
-import { RUNTIME, ago, bytes, tokens } from "../lib/format";
+import { RUNTIME, ago, bytes, plain, tokens } from "../lib/format";
 import { attempt, go, openModel, refreshEngines, refreshLocal, startChat, toast, updateSettings, useStore } from "../lib/store";
 import type { LlamaPlan, LocalModel } from "../lib/types";
 
@@ -39,17 +39,17 @@ export function LlamaInstall({ open, onClose }: { open: boolean; onClose: () => 
   };
   return (
     <Modal open={open} onClose={() => !busy && onClose()} title="Install llama.cpp" footer={busy ? <Button onClick={() => attempt(api.cancelInstall())}>Cancel install</Button> : <><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!plan || !build} onClick={install}>Download and install</Button></>}>
-      <div className="space-y-4 px-5 py-4">
+      <div className="space-y-4 px-7 py-2">
         <p className="text-muted">llama.cpp is a free, open-source engine that runs GGUF models. Muse AI downloads the official build from GitHub, checks it, and unpacks it into its own folder. No administrator rights are needed.</p>
         {error && <Notice tone="bad">{error}</Notice>}
         {!plan && !error && <Skeleton className="h-36" />}
         {plan && !busy && (
           <>
-            <div role="radiogroup" aria-label="Build" className="overflow-hidden rounded-lg border border-line">
+            <div role="radiogroup" aria-label="Build" className="-mx-3">
               {plan.builds.map((b) => (
-                <button key={b.id} type="button" role="radio" aria-checked={b.id === build} onClick={() => setBuild(b.id)} className={cx("flex w-full gap-3 border-b border-line px-3.5 py-2.5 text-left last:border-0", b.id === build ? "bg-accent-soft" : "hover:bg-raised")}>
-                  <span className={cx("mt-1 size-3.5 shrink-0 rounded-full border", b.id === build ? "border-4 border-accent" : "border-faint")} />
-                  <span className="flex-1"><span className="font-medium">{b.label}</span>{b.recommended && <span className="ml-2 text-sm text-accent">Suggested</span>}<span className="block text-sm text-muted">{b.why}</span></span>
+                <button key={b.id} type="button" role="radio" aria-checked={b.id === build} onClick={() => setBuild(b.id)} className={cx("flex w-full gap-3 rounded-lg px-3 py-2.5 text-left transition-colors", b.id === build ? "bg-raised" : "hover:bg-raised/60")}>
+                  <span className={cx("mt-1 size-3.5 shrink-0 rounded-full border", b.id === build ? "border-4 border-text" : "border-faint")} />
+                  <span className="flex-1"><span className="font-medium">{b.label}</span>{b.recommended && <span className="ml-2 text-sm text-faint">Suggested</span>}<span className="block text-sm text-muted">{b.why}</span></span>
                   <span className="tnum text-sm text-muted">{bytes(b.size)}</span>
                 </button>
               ))}
@@ -66,7 +66,7 @@ export function LlamaInstall({ open, onClose }: { open: boolean; onClose: () => 
 function OllamaGuide({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Modal open={open} onClose={onClose} title="Set up Ollama" footer={<><Button onClick={() => { void refreshEngines(); onClose(); }}>I installed it</Button><Button variant="primary" onClick={() => attempt(api.openLink("https://ollama.com/download"))}><ExternalLink size={14} />Open the official download page</Button></>}>
-      <div className="space-y-3 px-5 py-4 text-muted">
+      <div className="space-y-3 px-7 py-2 text-muted">
         <p>Ollama is a separate, free program that runs models on this computer. Muse AI never installs it for you.</p>
         <ol className="list-decimal space-y-1.5 pl-5"><li>Open the official page and download the installer for your system.</li><li>Run it. Ollama starts by itself afterwards.</li><li>Return here. Muse AI finds it within a few seconds.</li></ol>
       </div>
@@ -81,10 +81,10 @@ export function Engines() {
   const act = async (id: string, p: Promise<void>, ok: string) => { setBusy(id); await attempt(p, ok); setBusy(null); void refreshEngines(); };
   return (
     <Panel title="Engines" action={<Button variant="ghost" onClick={() => void refreshEngines()}>Check again</Button>}>
-      {!runtimes ? <Skeleton className="m-4 h-24" /> : (
+      {!runtimes ? <Skeleton className="mt-4 h-24" /> : (
         <ul className="divide-y divide-line">
           {runtimes.map((r) => (
-            <li key={r.id} className="flex items-center gap-4 px-4 py-3">
+            <li key={r.id} className="flex items-center gap-4 py-3.5">
               <span className={cx("size-2 shrink-0 rounded-full", r.running || (r.id === "llamacpp" && r.installed) ? "bg-great" : r.installed ? "bg-limited" : "bg-faint")} />
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{r.name} <span className="font-normal text-faint">{r.version}</span></p>
@@ -115,10 +115,10 @@ function ModelRow({ m, onRemove }: { m: LocalModel; onRemove: () => void }) {
   const update = async () => { setBusy(true); const r = await attempt(api.checkModelUpdate(m.reference)); setBusy(false); if (r != null) toast(r ? `A newer build of ${m.name} is available. Open its page to download it.` : `${m.name} is up to date`, r ? "info" : "good"); };
   const canUnload = m.runtime === "ollama" || m.runtime === "llamacpp";
   return (
-    <li className="flex items-center gap-3.5 py-3 pr-3 pl-4">
+    <li className="flex items-center gap-4 py-4">
       <Glyph seed={m.architecture ?? m.name} size={40} />
       <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-2"><button type="button" disabled={!m.key} onClick={() => openModel(m.key)} className="truncate font-medium enabled:hover:text-accent" title={m.path ?? m.id}>{m.name}</button>{isDefault && <Tag>Default</Tag>}{m.vision && <Tag>Sees images</Tag>}{!m.chat && <Tag>Not a chat model</Tag>}</p>
+        <p className="flex items-center gap-2"><button type="button" disabled={!m.key} onClick={() => openModel(m.key)} className="truncate font-medium text-lg tracking-tight enabled:hover:underline underline-offset-4" title={m.path ?? m.id}>{plain(m.name)}</button>{isDefault && <Tag>Default</Tag>}{m.vision && <Tag>Sees images</Tag>}{!m.chat && <Tag>Not a chat model</Tag>}</p>
         <p className="tnum truncate text-sm text-muted">{[bytes(m.size), m.quant, m.params && `${m.params} parameters`, m.contextLength && `${tokens(m.contextLength)} context`, m.license ?? "unknown licence", m.modifiedAt && `added ${ago(m.modifiedAt)}`].filter(Boolean).join(", ")}</p>
         {loaded && <p className="tnum flex items-center gap-1.5 text-sm text-great"><span className="size-2 rounded-full bg-great" />In memory{loaded.memory ? `, ${bytes(loaded.memory)}` : ""}{loaded.vram ? `, ${bytes(loaded.vram)} on the GPU` : ""}{loaded.detail ? `, ${loaded.detail}` : ""}</p>}
         {m.missing && <p className="text-sm text-bad">The file is no longer at {m.path}. Remove this entry or put the file back.</p>}
@@ -151,15 +151,11 @@ export function Models() {
   };
   const keeps = gone && gone.runtime === "llamacpp" && !gone.managed;
   return (
-    <div className="h-full overflow-y-auto px-8 pt-6 pb-16">
-      <div className="mx-auto max-w-6xl space-y-5">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="selectable min-w-0 flex-1 truncate text-sm text-muted" title={dir}>Saved in {dir}</p>
-          <Button onClick={() => attempt(api.openFolder("models"))}><FolderOpen size={14} />Open folder</Button>
-          <Button onClick={importFile}><Import size={14} />Import a GGUF file</Button>
-        </div>
+    <div className="h-full overflow-y-auto px-10 pt-8 pb-24">
+      <div className="space-y-12">
+        <Title sub={<span className="selectable" title={dir}>Saved in {dir}</span>} action={<><Button variant="ghost" onClick={() => attempt(api.openFolder("models"))}><FolderOpen size={14} />Open folder</Button><Button onClick={importFile}><Import size={14} />Import a GGUF file</Button></>}>Installed</Title>
         {local?.errors.map((e) => <Notice key={e} tone="warn">{e}</Notice>)}
-        {!local ? <Skeleton className="h-40" /> : groups.length === 0 ? <Panel><Empty title="No models on this computer" action={<Button variant="primary" onClick={() => go("explore")}>Explore models</Button>}>Download one, or import a GGUF file you already have. Imported files stay where they are.</Empty></Panel>
+        {!local ? <Skeleton className="h-40" /> : groups.length === 0 ? <Panel><Empty title="No models on this computer" action={<Button variant="primary" onClick={() => go("explore")}>See the Muse models</Button>}>Download one, or import a GGUF file you already have. Imported files stay where they are.</Empty></Panel>
           : groups.map(([rt, ms]) => <Panel key={rt} title={<>{engineName(rt)} <span className="tnum font-normal text-faint">{ms.length} {ms.length === 1 ? "model" : "models"}, {bytes(ms.reduce((a, m) => a + (m.size ?? 0), 0))}</span></>}><ul className="divide-y divide-line">{ms.map((m) => <ModelRow key={m.reference} m={m} onRemove={() => setGone(m)} />)}</ul></Panel>)}
         <Engines />
       </div>

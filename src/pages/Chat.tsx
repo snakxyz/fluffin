@@ -1,12 +1,14 @@
 import { listen } from "@tauri-apps/api/event";
 import { ArrowUp, ChevronRight, Download, ImagePlus, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, X } from "lucide-react";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { Glyph, Pulse } from "../components/brand";
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Pulse } from "../components/brand";
+import { Glide } from "../components/Glide";
+import { Voice } from "../components/Voice";
 import { CopyButton, LiveMarkdown, Markdown } from "../components/Markdown";
 import { Select } from "../components/Select";
 import { Button, Confirm, IconButton, Notice, cx } from "../components/ui";
 import { api, errorText } from "../lib/api";
-import { ago, ms, time, tokens } from "../lib/format";
+import { ago, ms, plain, time, tokens } from "../lib/format";
 import { attempt, go, modelName, startChat, toast, usableModels, useStore } from "../lib/store";
 import type { ChatParams, Conversation, Message, ModelStateName } from "../lib/types";
 import { engineName } from "./Models";
@@ -45,24 +47,24 @@ function List({ current, rev, onChanged }: { current: string | null; rev: number
     onChanged();
   };
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-line">
-      <div className="flex gap-1.5 p-2 pb-2.5">
-        <div className="relative min-w-0 flex-1"><Search size={14} className="absolute top-2.25 left-2.5 text-faint" /><input aria-label="Search conversations" placeholder="Search" className="field w-full pl-8" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        <IconButton label="New conversation (Ctrl+N)" className="border border-line" onClick={() => startChat(null)}><Plus size={16} /></IconButton>
+    <aside className="flex w-64 shrink-0 flex-col">
+      <div className="flex gap-1.5 px-4 pt-2 pb-3">
+        <div className="relative min-w-0 flex-1"><Search size={14} className="absolute top-2.75 left-3 text-faint" /><input aria-label="Search conversations" placeholder="Search" className="field w-full pl-9" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <IconButton label="New conversation (Ctrl+N)" className="bg-raised/60" onClick={() => startChat(null)}><Plus size={16} /></IconButton>
       </div>
-      <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4"><ul className="relative"><Glide />
         {rows.map((c) => (
-          <li key={c.id} className={cx("group relative rounded-md transition-colors", c.id === current ? "bg-raised" : "hover:bg-raised/60")}>
+          <li key={c.id} data-glide className={cx("group relative rounded-lg transition-colors", c.id === current && "bg-raised")}>
             {edit?.id === c.id ? <input autoFocus aria-label="Conversation name" className="field w-full" value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} onBlur={rename} onKeyDown={(e) => { if (e.key === "Enter") void rename(); if (e.key === "Escape") setEdit(null); }} /> : (
               <>
-                <button type="button" aria-current={c.id === current || undefined} onClick={() => useStore.setState({ conversationId: c.id })} onDoubleClick={() => setEdit({ id: c.id, title: c.title })} className="block w-full px-2.5 py-1.5 text-left"><span className="block truncate">{c.title}</span><span className="block truncate text-xs text-faint">{c.snippet ?? ago(c.updatedAt)}</span></button>
+                <button type="button" aria-current={c.id === current || undefined} onClick={() => useStore.setState({ conversationId: c.id })} onDoubleClick={() => setEdit({ id: c.id, title: c.title })} className="block w-full px-3 py-2 text-left"><span className="block truncate">{c.title}</span><span className="block truncate text-xs text-faint">{c.snippet ?? ago(c.updatedAt)}</span></button>
                 <span className="absolute top-1.5 right-1 flex rounded-md bg-raised opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"><IconButton label="Rename" className="size-7" onClick={() => setEdit({ id: c.id, title: c.title })}><Pencil size={13} /></IconButton><IconButton label="Delete" className="size-7" onClick={() => setGone(c)}><Trash2 size={13} /></IconButton></span>
               </>
             )}
           </li>
         ))}
-        {!rows.length && <li className="px-2.5 py-4 text-sm text-faint">{q ? "Nothing matches." : "Conversations appear here."}</li>}
-      </ul>
+        {!rows.length && <li className="px-3 py-4 text-sm text-faint">{q ? "Nothing matches." : "Conversations appear here."}</li>}
+      </ul></div>
       <Confirm open={!!gone} title="Delete this conversation?" action="Delete conversation" danger onConfirm={remove} onClose={() => setGone(null)}>“{gone?.title}” is deleted from this computer. This cannot be undone.</Confirm>
     </aside>
   );
@@ -87,8 +89,8 @@ function Params({ c, onSave, onClose }: { c: Conversation; onSave: (p: ChatParam
   useEffect(() => setSys(c.params.systemPrompt), [c.id]);
   const set = (p: Partial<ChatParams>) => onSave({ ...c.params, systemPrompt: sys, ...p });
   return (
-    <aside aria-label="Conversation settings" className="appear w-72 shrink-0 space-y-4 overflow-y-auto border-l border-line p-4">
-      <div className="flex items-center justify-between"><h2 className="font-semibold">Conversation settings</h2><IconButton label="Close settings" onClick={onClose}><X size={15} /></IconButton></div>
+    <aside aria-label="Conversation settings" className="page w-76 shrink-0 space-y-5 overflow-y-auto px-6 py-3" style={{ "--dir": 1 } as CSSProperties}>
+      <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Conversation settings</h2><IconButton label="Close settings" onClick={onClose}><X size={15} /></IconButton></div>
       <label className="block"><span className="text-sm">System prompt</span><textarea className="field mt-1 h-32 w-full resize-y" placeholder="How the model should behave" value={sys} onChange={(e) => setSys(e.target.value)} onBlur={() => sys !== c.params.systemPrompt && set({ systemPrompt: sys })} /></label>
       <Num label="Temperature" hint="Lower is more predictable, higher more varied." placeholder="Model default" min={0} max={2} step={0.1} value={c.params.temperature} onChange={(temperature) => set({ temperature })} />
       <Num label="Top-p" hint="Limits choices to the most likely words." placeholder="Model default" min={0} max={1} step={0.05} value={c.params.topP} onChange={(topP) => set({ topP })} />
@@ -108,22 +110,22 @@ const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Mes
   const st = m.stats;
   if (m.role === "user")
     return (
-      <article aria-label="You" className="rise group flex flex-col items-end">
-        {m.images.length > 0 && <div className="mb-1.5 flex flex-wrap justify-end gap-2">{m.images.map((i, n) => <img key={n} alt={`Attached image ${n + 1}`} src={`data:image/${i.startsWith("iVBOR") ? "png" : i.startsWith("UklG") ? "webp" : "jpeg"};base64,${i}`} className="max-h-48 rounded-lg border border-line" />)}</div>}
+      <article aria-label="You" className="sent group flex flex-col items-end">
+        {m.images.length > 0 && <div className="mb-1.5 flex flex-wrap justify-end gap-2">{m.images.map((i, n) => <img key={n} alt={`Attached image ${n + 1}`} src={`data:image/${i.startsWith("iVBOR") ? "png" : i.startsWith("UklG") ? "webp" : "jpeg"};base64,${i}`} className="max-h-48 rounded-lg " />)}</div>}
         {edit != null ? (
           <div className="w-full max-w-[85%]"><textarea autoFocus aria-label="Edit message" className="field w-full resize-y text-base" rows={Math.min(12, edit.split("\n").length + 1)} value={edit} onChange={(e) => setEdit(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setEdit(null)} /><div className="mt-2 flex items-center justify-end gap-2"><span className="flex-1 text-sm text-faint">Later messages are replaced.</span><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" disabled={!edit.trim()} onClick={() => { onEdit(m.id, edit); setEdit(null); }}>Save and resend</Button></div></div>
-        ) : m.content && <div className="selectable max-w-[85%] rounded-lg bg-raised px-4 py-2.5 break-words whitespace-pre-wrap">{m.content}</div>}
+        ) : m.content && <div className="selectable max-w-[85%] rounded-xl rounded-br-sm bg-raised px-4.5 py-3 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap">{m.content}</div>}
         {edit == null && <div className="mt-0.5 flex items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"><span className="mr-1 text-xs text-faint">{time(m.createdAt)}</span><CopyButton text={() => m.content} /><button type="button" onClick={() => setEdit(m.content)} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted hover:bg-raised hover:text-text"><Pencil size={13} />Edit</button></div>}
       </article>
     );
   return (
     <article aria-label="Reply" className="rise group">
-      {m.reasoning && <div className="mb-2"><button type="button" aria-expanded={think} onClick={() => setThink(!think)} className="flex items-center gap-1 text-sm text-muted hover:text-text"><ChevronRight size={14} className={cx("transition-transform", think && "rotate-90")} />{live && !m.content ? "Thinking" : "Thoughts"}</button>{think && <div className="mt-1.5 border-l-2 border-line pl-3 text-sm text-muted"><Markdown text={m.reasoning} /></div>}</div>}
+      {m.reasoning && <div className="mb-2"><button type="button" aria-expanded={think} onClick={() => setThink(!think)} className="flex items-center gap-1 text-sm text-muted hover:text-text"><ChevronRight size={14} className={cx("transition-transform", think && "rotate-90")} />{live && !m.content ? "Thinking" : "Thoughts"}</button><div className="fold" data-open={think} inert={!think}><div><div className="mt-2 pl-5 text-sm text-muted">{think && <Markdown text={m.reasoning} />}</div></div></div></div>}
       {m.content ? (wrote ? <LiveMarkdown text={m.content} live={live} /> : <Markdown text={m.content} />) : live && !m.reasoning && <Pulse size={18} className="text-accent" />}
       {err && <div className="mt-2"><Notice tone="bad" action={last ? <Button onClick={onRetry}>Try again</Button> : undefined}>{err}</Notice></div>}
       {!live && (
         <footer className="appear tnum mt-2 flex flex-wrap items-center gap-x-1 text-xs text-faint">
-          <span className="mr-1">{[time(m.createdAt), modelName(m.model), st?.tokensPerSecond != null && `${st.tokensPerSecond.toFixed(1)} tokens/s`, st?.ttftMs != null && `first token ${ms(st.ttftMs)}`, m.status === "stopped" && "stopped", m.status === "interrupted" && "interrupted when the app closed", st?.finish === "length" && "cut at the length limit", !!st?.trimmed && `${st.trimmed} oldest messages left out to fit the context`].filter(Boolean).join(", ")}</span>
+          <span className="mr-1">{[time(m.createdAt), plain(modelName(m.model) ?? ""), st?.tokensPerSecond != null && `${st.tokensPerSecond.toFixed(1)} tokens/s`, st?.ttftMs != null && `first token ${ms(st.ttftMs)}`, m.status === "stopped" && "stopped", m.status === "interrupted" && "interrupted when the app closed", st?.finish === "length" && "cut at the length limit", !!st?.trimmed && `${st.trimmed} oldest messages left out to fit the context`].filter(Boolean).join(", ")}</span>
           <span className={cx("flex transition-opacity", !last && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100")}>{m.content && <CopyButton text={() => m.content} />}{last && !err && <button type="button" onClick={onRetry} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-muted hover:bg-raised hover:text-text"><RefreshCw size={13} />Regenerate</button>}</span>
         </footer>
       )}
@@ -148,6 +150,8 @@ export function Chat() {
   const [error, setError] = useState<string | null>(null);
   const cur = useRef(id);
   cur.current = id;
+  /** Rises with every piece of text that arrives; the bars above the message box follow it. */
+  const beat = useRef(0);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const file = useRef<HTMLInputElement>(null);
@@ -173,7 +177,9 @@ export function Chat() {
       listen<{ conversationId: string; messageId: string; text: string; reasoning: string }>("chat:delta", ({ payload: p }) => {
         const add = <M extends { content: string; reasoning: string | null }>(m: M): M => ({ ...m, content: m.content + p.text, reasoning: p.reasoning ? (m.reasoning ?? "") + p.reasoning : m.reasoning });
         early.current.set(p.messageId, add(early.current.get(p.messageId) ?? { content: "", reasoning: null }));
-        if (p.conversationId === cur.current) setMsgs((ms) => ms.map((m) => (m.id === p.messageId ? add(m) : m)));
+        if (p.conversationId !== cur.current) return;
+        beat.current = Math.min(1.2, beat.current + 0.25 + (p.text.length + p.reasoning.length) / 40);
+        setMsgs((ms) => ms.map((m) => (m.id === p.messageId ? add(m) : m)));
       }),
       listen<Message>("chat:done", ({ payload: p }) => { early.current.clear(); early.current.set(p.id, p); if (p.conversationId === cur.current) { setMsgs((ms) => ms.map((m) => (m.id === p.id ? p : m))); setLive(false); } changed(); }),
     ];
@@ -235,9 +241,9 @@ export function Chat() {
       <List current={id} rev={rev} onChanged={changed} />
       <section className="flex min-w-0 flex-1 flex-col">
         {conv && (
-          <div className="flex h-12 shrink-0 items-center gap-3 border-b border-line pr-3 pl-2.5">
-            <Select label="Model" className="max-w-96 min-w-0 border-transparent bg-transparent text-base font-medium hover:bg-raised" disabled={live} value={conv.model ?? ""} onChange={(m) => patch({ model: m })}
-              options={[...(usable ? [] : [{ value: conv.model ?? "", label: conv.model ? `${modelName(conv.model)} (not available)` : "Choose a model" }]), ...models.map((m) => ({ value: m.reference, label: m.name, hint: [m.quant, engineName(m.runtime)].filter(Boolean).join(", ") }))]} />
+          <div className="flex h-13 shrink-0 items-center gap-3 px-6">
+            <Select label="Model" className="max-w-96 min-w-0 bg-transparent text-lg font-semibold tracking-tight -ml-3" disabled={live} value={conv.model ?? ""} onChange={(m) => patch({ model: m })}
+              options={[...(usable ? [] : [{ value: conv.model ?? "", label: conv.model ? `${modelName(conv.model)} (not available)` : "Choose a model" }]), ...models.map((m) => ({ value: m.reference, label: plain(m.name), hint: [m.quant, engineName(m.runtime)].filter(Boolean).join(", ") }))]} />
             <StateDot model={conv.model} />
             <span className="flex-1" />
             {!saveHistory && <span className="text-sm text-limited">New conversations are not kept</span>}
@@ -246,27 +252,27 @@ export function Chat() {
           </div>
         )}
         <div ref={scroller} onScroll={(e) => { const t = e.currentTarget; stick.current = t.scrollHeight - t.scrollTop - t.clientHeight < 60; }} className="min-h-0 flex-1 overflow-y-auto">
-          {msgs.length ? <div className="mx-auto max-w-3xl space-y-6 px-6 py-6">{msgs.map((m, i) => <Bubble key={m.id} m={m} live={live && i === msgs.length - 1} last={i === msgs.length - 1} onEdit={editMsg} onRetry={again} />)}</div> : (
+          {msgs.length ? <div className="mx-auto max-w-3xl space-y-9 px-6 pt-6 pb-10">{msgs.map((m, i) => <Bubble key={m.id} m={m} live={live && i === msgs.length - 1} last={i === msgs.length - 1} onEdit={editMsg} onRetry={again} />)}</div> : (
             <div className="appear mx-auto flex h-full max-w-3xl flex-col justify-end px-6 pb-7">
-              {model && usable && <Glyph seed={model.architecture ?? model.name} size={48} />}
-              <h2 className="mt-5 text-2xl font-semibold tracking-tight">{local && !models.length ? "No model to chat with" : model && usable ? model.name : conv ? "Choose a model above" : "Start a conversation"}</h2>
-              <p className="mt-1 max-w-lg text-muted">{local && !models.length ? "Download a model that fits this computer, or import one you already have." : "It runs on this computer. Nothing you write here leaves it."}</p>
+              <h2 className="display text-4xl text-balance">{local && !models.length ? "No model to chat with" : model && usable ? plain(model.name) : conv ? "Choose a model above" : "Start a conversation"}</h2>
+              <p className="mt-4 max-w-lg text-lg text-muted">{local && !models.length ? "Download a model that fits this computer, or import one you already have." : "It runs on this computer. Nothing you write here leaves it."}</p>
               {local && !models.length && <div className="mt-5"><Button variant="primary" onClick={() => go("explore")}>Explore models</Button></div>}
             </div>
           )}
         </div>
-        <div className="mx-auto w-full max-w-3xl px-6 pb-5">
+        <div className="mx-auto w-full max-w-3xl px-6 pb-6">
           {error && <div className="mb-2"><Notice tone="bad" action={msgs.at(-1)?.role === "user" ? <Button onClick={again}>Try again</Button> : undefined}>{error}</Notice></div>}
-          <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files.length) void attach(e.dataTransfer.files); }} className="rounded-xl border border-line bg-panel shadow-[inset_0_1px_0_var(--edge)] transition-colors focus-within:border-faint/70">
+          <Voice active={live} beat={beat} height={34} className="mb-2" />
+          <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files.length) void attach(e.dataTransfer.files); }} className="rounded-xl bg-raised/70 transition-colors focus-within:bg-raised">
             {imgs.length > 0 && <div className="flex flex-wrap gap-2 px-3 pt-3">{imgs.map((i, n) => <button key={n} type="button" aria-label={`Remove image ${n + 1}`} title="Remove" onClick={() => setImgs(imgs.filter((_, k) => k !== n))} className="group relative size-14 overflow-hidden rounded-md border border-line"><img alt="" src={`data:image/png;base64,${i}`} className="size-full object-cover" /><span className="absolute inset-0 flex items-center justify-center bg-[#0009] text-[#fff] opacity-0 group-hover:opacity-100"><X size={16} /></span></button>)}</div>}
-            <textarea ref={box} aria-label="Message" rows={1} value={text} disabled={!models.length} placeholder={models.length ? "Write a message" : "Install a model to start chatting"} className="block max-h-56 w-full resize-none bg-transparent px-4 pt-3 pb-1 outline-none! [field-sizing:content] placeholder:text-faint" onChange={(e) => { setText(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }}
+            <textarea ref={box} aria-label="Message" rows={1} value={text} disabled={!models.length} placeholder={models.length ? "Write a message" : "Install a model to start chatting"} className="block max-h-56 w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[0.9375rem] outline-none! [field-sizing:content] placeholder:text-faint" onChange={(e) => { setText(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }}
               onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length && model?.vision) { e.preventDefault(); void attach(f); } }}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
-            <div className="flex items-center gap-1 px-2 pb-2">
+            <div className="flex items-center gap-1 px-2.5 pb-2.5">
               <input ref={file} type="file" hidden multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => { if (e.target.files) void attach(e.target.files); e.target.value = ""; }} />
               <IconButton label={model?.vision ? "Attach images" : "This model cannot see images"} disabled={!model?.vision} onClick={() => file.current?.click()}><ImagePlus size={16} /></IconButton>
               <span className="flex-1 pr-2 text-right text-xs text-faint">Shift+Enter for a new line</span>
-              {live ? <button type="button" aria-label="Stop" data-tip="Stop" onClick={() => id && attempt(api.stop(id))} className="flex size-8 items-center justify-center rounded-md bg-text text-bg transition-transform active:scale-[0.92]"><Square size={12} fill="currentColor" /></button> : <button type="button" aria-label="Send" data-tip="Send" disabled={(!text.trim() && !imgs.length) || (!!conv && !usable)} onClick={send} className="flex size-8 items-center justify-center rounded-md bg-accent text-on-accent transition-[background-color,color,transform] active:scale-[0.92] disabled:bg-raised disabled:text-faint"><ArrowUp size={17} /></button>}
+              {live ? <button type="button" aria-label="Stop" data-tip="Stop" onClick={() => id && attempt(api.stop(id))} className="pop flex size-9 items-center justify-center rounded-lg bg-text text-bg transition-transform active:scale-[0.9]"><Square size={12} fill="currentColor" /></button> : <button type="button" aria-label="Send" data-tip="Send" disabled={(!text.trim() && !imgs.length) || (!!conv && !usable)} onClick={send} className="flex size-9 items-center justify-center rounded-lg bg-text text-bg transition-[background-color,color,transform] active:scale-[0.9] disabled:bg-line disabled:text-faint"><ArrowUp size={17} /></button>}
             </div>
           </div>
         </div>

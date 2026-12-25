@@ -95,6 +95,7 @@ export interface Compat {
 }
 
 export interface ModelEntry {
+  family: string;
   key: string;
   source: "huggingface" | "ollama";
   id: string;
@@ -151,7 +152,6 @@ export interface CatalogStatus {
   done: number;
   steps: number;
   models: number;
-  canLoadMore: boolean;
   refreshedAt: string | null;
   sources: { id: string; name: string; ok: boolean | null; error: string | null; checkedAt: string | null; models: number }[];
 }

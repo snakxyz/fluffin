@@ -26,12 +26,6 @@ impl OllamaLibrary {
     pub fn library_url(&self) -> String {
         format!("{}/library", self.site)
     }
-    pub fn search_url(&self, q: &str) -> String {
-        let mut u = url::Url::parse(&format!("{}/search", self.site)).expect("static base url");
-        u.query_pairs_mut().append_pair("q", q);
-        u.into()
-    }
-
     pub async fn page(&self, url: &str) -> Result<Page> {
         let body = read_capped(self.net.get_retry(url).await?, 16 << 20).await?;
         let html = String::from_utf8_lossy(&body);
@@ -164,7 +158,7 @@ pub fn parse_library(html: &str, site: &str) -> Vec<ModelEntry> {
                 categories,
                 capabilities: caps.into_iter().filter(|c| c != "cloud").collect(),
                 format: "ollama".into(),
-                family: format!("ollama-{id}"),
+                family: if id.starts_with("muse-") { super::classify::family_key(&id) } else { format!("ollama-{id}") },
                 url: format!("{site}/{}{id}", c.get(1).map(|m| m.as_str()).unwrap_or("")),
                 cloud,
                 quants: sizes,

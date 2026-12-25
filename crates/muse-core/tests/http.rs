@@ -41,11 +41,10 @@ fn gguf_file() -> Vec<u8> {
 async fn serve(w: Arc<World>) -> String {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
-    let b2 = base.clone();
     tokio::spawn(async move {
         loop {
             let (mut c, _) = l.accept().await.unwrap();
-            let (w, base) = (w.clone(), b2.clone());
+            let w = w.clone();
             tokio::spawn(async move {
                 let mut buf = vec![];
                 let mut t = [0u8; 65536];
@@ -67,7 +66,7 @@ async fn serve(w: Arc<World>) -> String {
                 let mut rl = head.lines().next().unwrap().split(' ');
                 let (method, path) = (rl.next().unwrap().to_string(), rl.next().unwrap().to_string());
                 w.bodies.lock().unwrap().push((path.clone(), body.clone()));
-                route(&w, &base, &method, &path, hdr("range"), body, &mut c).await;
+                route(&w, &method, &path, hdr("range"), body, &mut c).await;
                 let _ = c.shutdown().await;
             });
         }
@@ -80,7 +79,7 @@ async fn reply(c: &mut tokio::net::TcpStream, status: &str, extra: &str, body: &
     let _ = c.write_all(body).await;
 }
 
-async fn route(w: &World, base: &str, method: &str, path: &str, range: Option<String>, body: Value, c: &mut tokio::net::TcpStream) {
+async fn route(w: &World, method: &str, path: &str, range: Option<String>, body: Value, c: &mut tokio::net::TcpStream) {
     let ok = |v: Value| v.to_string().into_bytes();
     let model = |id: &str| json!({"id": id, "tags": ["gguf", "license:mit"], "pipeline_tag": "text-generation", "downloads": 5000, "gguf": {"total": 1_000_000_000u64, "architecture": "llama", "context_length": 8192}, "siblings": [{"rfilename": "m-Q4_K_M.gguf"}]});
     if path.starts_with("/api/models?") {
@@ -88,11 +87,7 @@ async fn route(w: &World, base: &str, method: &str, path: &str, range: Option<St
         if w.fail_listing.load(Ordering::SeqCst) {
             return reply(c, "404 Not Found", "", b"{\"error\":\"gone\"}").await;
         }
-        if path.contains("cursor=2") {
-            return reply(c, "200 OK", "", &ok(json!([model("org/second-1B-GGUF")]))).await;
-        }
-        let link = format!("Link: <{base}/api/models?cursor=2>; rel=\"next\"\r\n");
-        return reply(c, "200 OK", &link, &ok(json!([model("org/first-1B-GGUF"), {"bad": 1}]))).await;
+        return reply(c, "200 OK", "", &ok(json!([model("unsloth/Muse-First-1B-GGUF"), model("unsloth/Other-1B-GGUF"), model("someone/Muse-First-1B-GGUF"), {"bad": 1}]))).await;
     }
     if path.contains("/tree/main") {
         return reply(c, "200 OK", "", &ok(json!([
@@ -186,7 +181,7 @@ async fn env(f: impl FnOnce(&mut World)) -> Env {
     Env { w, m, ev, dir, base }
 }
 
-const KEY: &str = "hf:org/first-1B-GGUF";
+const KEY: &str = "hf:unsloth/Muse-First-1B-GGUF";
 const VAR: &str = "m-Q4_K_M.gguf";
 
 async fn start(e: &Env) -> Job {
@@ -213,16 +208,16 @@ async fn wait(m: &Muse, id: &str, want: State) -> Job {
 async fn catalogue_refresh_pages_and_caches() {
     let e = env(|_| {}).await;
     let s = e.m.catalog.refresh(24).await.unwrap();
-    assert_eq!(s.models, 1, "malformed entries are skipped, duplicates merged");
-    assert!(s.can_load_more && s.sources[0].ok == Some(true));
+    assert_eq!(s.models, 1, "malformed entries and models that are not Muse are skipped");
+    assert_eq!(s.sources[0].ok, Some(true));
+    assert!(e.m.detail("hf:unsloth/Other-1B-GGUF", None, false).await.is_err(), "nothing else can be opened or downloaded by its address");
     assert_eq!(s.sources[1].ok, Some(false), "a broken registry is reported, not hidden");
     let hits = e.w.listing_hits.load(Ordering::SeqCst);
     e.m.catalog.refresh(24).await.unwrap();
     assert_eq!(e.w.listing_hits.load(Ordering::SeqCst), hits, "fresh data is not fetched again");
-    assert_eq!(e.m.catalog.load_more().await.unwrap().models, 2);
     e.w.fail_listing.store(true, Ordering::SeqCst);
     let s = e.m.catalog.refresh(0).await.unwrap();
-    assert_eq!((s.models, s.sources[0].ok), (2, Some(false)), "cached models survive an outage");
+    assert_eq!((s.models, s.sources[0].ok), (1, Some(false)), "cached models survive an outage");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -248,7 +243,7 @@ async fn corrupted_download_is_rejected() {
     let j = wait(&e.m, &j.id, State::Failed).await;
     assert!(j.error.unwrap().contains("Checksum"));
     assert!(e.m.local_models().await.models.iter().all(|m| m.runtime != "llamacpp"));
-    assert!(!e.dir.path().join("models/org/first-1B-GGUF").join(format!("{VAR}.part")).exists());
+    assert!(!e.dir.path().join("models/unsloth/Muse-First-1B-GGUF").join(format!("{VAR}.part")).exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -260,7 +255,7 @@ async fn pause_restart_resume_and_cancel() {
     e.m.downloads.pause(&j.id).unwrap();
     let p = wait(&e.m, &j.id, State::Paused).await;
     assert!(p.downloaded > 0 && p.downloaded < p.total);
-    let tmp = e.dir.path().join("models/org/first-1B-GGUF").join(format!("{VAR}.part"));
+    let tmp = e.dir.path().join("models/unsloth/Muse-First-1B-GGUF").join(format!("{VAR}.part"));
     assert!(tmp.exists());
     e.m.shutdown();
     // "Restart" the app: the download is still there, paused, and continues.
@@ -291,7 +286,7 @@ async fn consent_and_local_only_are_enforced() {
     let s = Settings { local_only: true, ..e.m.settings.read().clone() };
     e.m.set_settings(s).unwrap();
     let hits = e.w.bodies.lock().unwrap().len();
-    assert!(e.m.catalog.search_online("llama").await.is_err());
+    assert!(e.m.catalog.refresh(0).await.unwrap().sources.iter().all(|s| s.ok == Some(false)));
     assert_eq!(e.w.bodies.lock().unwrap().len(), hits, "no request left the app");
 }
 

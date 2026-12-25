@@ -23,8 +23,6 @@
     "allow-catalog-query",
     "allow-catalog-status",
     "allow-catalog-refresh",
-    "allow-catalog-more",
-    "allow-catalog-search-online",
     "allow-catalog-clear",
     "allow-recommendations",
     "allow-model-detail",

@@ -22,30 +22,29 @@ test("first run asks before scanning and shows what was found", async () => {
   await user.click(screen.getByRole("button", { name: "Scan this computer" }));
   expect(await screen.findByText("Test CPU 9")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Open Muse AI" }));
-  expect(await screen.findByText("Welcome to Muse AI.")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Welcome to Muse AI." })).toBeTruthy();
   expect(of("set_settings").at(-1).settings.onboarded).toBe(true);
 });
 
-test("filters reach the catalogue query", async () => {
-  const { user, of } = await start();
-  await user.click(nav("Explore models"));
-  expect(await screen.findByText("Model 1")).toBeTruthy();
-  await user.click(screen.getByRole("combobox", { name: "Purpose" }));
-  await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Coding" }));
-  screen.getByRole("combobox", { name: "Source" }).focus();
-  await user.keyboard("{ArrowDown}oll{Enter}");
-  await user.type(screen.getByLabelText("Search the catalogue"), "qwen");
-  await waitFor(() => expect(of("catalog_query").at(-1).query).toMatchObject({ category: "coding", source: "ollama", text: "qwen", page: 0 }));
+test("each Muse model is listed once, with everyone who packages it", async () => {
+  const [a, b, other] = [card(1, { family: "muse-x", name: "Muse-X-30B", creator: "one" }), card(2, { family: "muse-x", name: "Muse-X-30B", creator: "two" }), card(3, { family: "muse-y", creator: "three" })];
+  const { user } = await start({ recommendations: () => [{ slot: "muse-x", title: "Best for this computer", card: a, why: ["Fits.", "Takes 5 GB."] }], catalog_query: () => ({ items: [a, b, other], total: 3, page: 0, pages: 1, licenses: [], quants: [] }) });
+  await user.click(nav("Muse models"));
+  expect(await screen.findByRole("heading", { name: "Muse X" })).toBeTruthy();
+  await user.click(await screen.findByRole("button", { name: "2 sources" }));
+  for (const n of ["one", "two"]) expect(screen.getByRole("button", { name: n })).toBeTruthy();
+  expect(screen.queryByText("three")).toBeNull();
 });
 
 test("a download starts only after the confirmation dialog", async () => {
   const plan = { key: "hf:maker/model-1", variant: "q4.gguf", name: "Model 1", license: "mit", url: "", folder: "C:\\m", files: 1, size: 4 * GB, free: 200 * GB, projectorSize: null, verifiable: true, compat: compat(), installed: false, downloading: false, blocked: null };
   const { user, of } = await start({
+    recommendations: () => [{ slot: "model-1", title: "Best for this computer", card: card(1), why: ["Fits.", "Takes 5 GB."] }],
     model_detail: () => ({ entry: card(1), variants: [{ id: "q4.gguf", label: "Q4_K_M", quant: "Q4_K_M", bits: 4.8, size: 4 * GB, sizeExact: true, files: [], params: 7e9, compat: compat() }], projector: null, header: null, summary: null, recommended: "q4.gguf", fetchedAt: "2026-01-01T00:00:00Z" }),
     plan_download: () => plan,
     start_download: () => ({ id: "j", key: plan.key, variant: plan.variant, name: "Model 1", creator: "", source: "", dir: "", ollama: null, total: 4 * GB, downloaded: 0, speed: 0, etaSeconds: null, state: "queued", error: null, verified: false, createdAt: "", finishedAt: null }),
   });
-  await user.click(nav("Explore models"));
+  await user.click(nav("Muse models"));
   await user.click(await screen.findByRole("button", { name: "Model 1" }));
   await user.click(await screen.findByRole("button", { name: "Download Q4_K_M" }));
   const d = await screen.findByRole("dialog", { name: "Download this model?" });
@@ -118,7 +117,7 @@ test("settings save, and roll back when refused", async () => {
 
 test("destructive actions ask first", async () => {
   const { user, of } = await start({ remove_model: () => 4 * GB });
-  await user.click(nav("My models"));
+  await user.click(nav("Installed"));
   await user.click(await screen.findByRole("button", { name: "Remove Test 7B" }));
   expect(of("remove_model")).toHaveLength(0);
   await user.click(await screen.findByRole("button", { name: "Delete model" }));

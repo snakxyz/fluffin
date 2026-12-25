@@ -1,6 +1,6 @@
 // Drives the real app with a real engine. No mocks.
 //   MUSE_E2E_GGUF  a small GGUF chat model to import
-//   MUSE_E2E_ONLINE=1 downloads a 100 MB model from Hugging Face
+//   MUSE_E2E_ONLINE=1 also reads the live catalogue and starts a real download
 //   MUSE_E2E_BIN   a folder holding llama-server (and ollama, optionally)
 //   xvfb-run -a -s "-screen 0 1400x900x24" npm run test:e2e
 import assert from "node:assert/strict";
@@ -45,7 +45,7 @@ await step("hardware report opens", async () => {
   await a.click("Close", "[role=dialog]");
 });
 await step("every page opens", async () => {
-  for (const [p, t, n] of [["Explore models", "Runs in Muse AI", "05-explore"], ["My models", "Engines", "06-models"], ["Performance", "Writing speed", "07-performance"], ["Benchmarks", "Run a benchmark", "08-benchmarks"], ["Settings", "Theme", "09-settings"]]) {
+  for (const [p, t, n] of [["Muse models", "Meta's open models", "05-explore"], ["Installed", "Engines", "06-models"], ["Performance", "Writing speed", "07-performance"], ["Benchmarks", "Run a benchmark", "08-benchmarks"], ["Settings", "Theme", "09-settings"]]) {
     await a.go(p);
     await a.see(t);
     await a.shot(n);
@@ -71,7 +71,7 @@ await step("settings change the app", async () => {
 
 if (gguf) {
   await step("imports a GGUF file through the system dialog", async () => {
-    await a.go("My models");
+    await a.go("Installed");
     await a.click("Import a GGUF file");
     const win = await a.until("the file dialog", () => execFileSync("xdotool", ["search", "--name", "Import a model"], { encoding: "utf8" }).trim().split("\n")[0]);
     await sleep(700);
@@ -86,32 +86,40 @@ if (gguf) {
   });
 }
 if (online) {
-  await step("finds, checks and downloads a real model from the live catalogue", async () => {
+  // The Muse models are 10 GB and more, so the transfer is started, watched, paused and cancelled.
+  await step("offers only Muse models, and downloads one after asking", async () => {
     await a.go("Home");
-    await a.until("recommendations", () => a.js(`return document.querySelectorAll('[aria-label="Recommended models"] [role=tab]').length>=6`), 60000);
+    await a.until("recommendations", () => a.js(`return document.querySelectorAll('[aria-label="Muse models"] [role=tab]').length>=3`), 60000);
     await sleep(900);
     await a.shot("20-home-live");
-    await a.go("Explore models");
-    await a.type("Search the catalogue", "bartowski SmolLM2-135M-Instruct");
-    await a.click("Search online");
-    await a.until("the model", () => a.js(`const b=document.querySelector('button[title="bartowski/SmolLM2-135M-Instruct-GGUF"]');b?.click();return !!b`), 30000);
-    await a.until("its versions", () => a.js(`const b=[...document.querySelectorAll('[role=radio]')].find(x=>x.innerText.startsWith('Q4_K_M'));b?.click();return !!b`), 30000);
-    await sleep(500);
-    await a.shot("21-detail-live");
-    await a.click("Download Q4_K_M");
+    await a.go("Muse models");
+    await a.until("the models", () => a.js(`return document.querySelectorAll('main h2').length>=3`), 30000);
+    const names = await a.js(`return [...document.querySelectorAll('main h2')].map(h=>h.innerText)`);
+    assert.ok(names.every((n) => n.startsWith("Muse ")), names.join());
+    await a.shot("21-explore-live");
+    await a.js(`document.querySelector('main h2 button').click()`);
+    await a.until("its versions", () => a.js(`const b=document.querySelector('[role=radio]');b?.click();return !!b`), 30000);
+    await sleep(700);
+    await a.shot("22-detail-live");
+    await a.js(`[...document.querySelectorAll('[role=dialog] button')].find(b=>b.innerText.startsWith('Download ')).click()`);
     await a.see("Estimated memory use");
     await sleep(500);
-    await a.shot("22-confirm-live");
+    await a.shot("23-confirm-live");
     await a.click("Download model");
-    await a.see("checksum verified", 90000);
-    await a.shot("23-downloaded");
+    await a.see(/[\d.]+ [MG]B of 1\d\.\d GB/, 60000);
+    await a.click("Pause");
+    await a.see("Paused");
+    await a.shot("24-paused");
+    await a.click("Resume");
+    await a.see(/Downloading|Waiting/);
+    await a.click("Cancel download");
+    await a.see("Cancelled");
     await a.js(`document.querySelector('.fixed.inset-0.z-30')?.click()`);
-    await a.go("My models");
-    await a.see("SmolLM2-135M-Instruct");
   });
 }
-if (gguf || online) {
+if (gguf) {
   await step("chats with real inference and streams", async () => {
+    await a.go("Installed");
     await a.click("Chat", "main");
     await a.find("Message");
     await a.type("Message", "Name three primary colours.");
@@ -160,7 +168,7 @@ await step("data survives a restart and nothing is left running", async () => {
   const home = a.home;
   await a.quit();
   let left = "";
-  try { left = execFileSync("pgrep", ["-af", "llama-server"], { encoding: "utf8" }); } catch {}
+  try { left = execFileSync("pgrep", ["-xa", "llama-server"], { encoding: "utf8" }); } catch {}
   assert.equal(left, "", "an engine process was left behind");
   assert.ok(existsSync(home));
   a = await launch({ home, bin: bin && resolve(bin) });
@@ -168,7 +176,7 @@ await step("data survives a restart and nothing is left running", async () => {
   await a.go("Settings");
   await a.click("Performance", "[role=tablist]");
   assert.equal(await a.js(`return document.querySelector('[aria-label="Processor threads"]').value`), "3");
-  if (gguf || online) {
+  if (gguf) {
     await a.go("Chat");
     await a.see("Say hello.");
     await a.go("Benchmarks");

@@ -24,7 +24,6 @@ interface State {
   recommendations: T.Recommendation[] | null;
   modelStates: Record<string, T.ModelState>;
   lastReply: T.Message | null;
-  exploreText: string;
   detailKey: string | null;
   compare: string[];
   comparing: boolean;
@@ -54,7 +53,6 @@ export const useStore = create<State>(() => ({
   recommendations: null,
   modelStates: {},
   lastReply: null,
-  exploreText: "",
   detailKey: null,
   compare: [],
   comparing: false,

@@ -7,7 +7,7 @@ import { attempt, useStore } from "../lib/store";
 import type { DownloadPlan, Job } from "../lib/types";
 import { CompatPanel } from "./ModelDetail";
 import { Facts } from "./ModelCard";
-import { Bar, Button, Empty, IconButton, Modal, Notice, Skeleton, cx } from "./ui";
+import { Bar, Button, IconButton, Modal, Notice, Skeleton, cx } from "./ui";
 
 /** Nothing downloads without passing through this dialog. */
 export function DownloadDialog() {
@@ -39,7 +39,7 @@ export function DownloadDialog() {
         <Button variant="primary" data-autofocus busy={busy} disabled={!plan || !!refuse} onClick={start}>{plan?.installed ? "Download again" : "Download model"}</Button>
       </>
     }>
-      <div className="space-y-4 px-5 py-4">
+      <div className="space-y-5 px-7 py-2">
         {error && <Notice tone="bad">{error}</Notice>}
         {!plan && !error && <Skeleton className="h-52" />}
         {plan && (
@@ -53,7 +53,7 @@ export function DownloadDialog() {
               ["Licence", plan.license ?? "Unknown licence"],
               ["Saved in", plan.folder],
             ]} />
-            {plan.compat && <div className="rounded-lg border border-line p-4"><CompatPanel compat={plan.compat} /></div>}
+            {plan.compat && <div className="border-t border-line pt-5"><CompatPanel compat={plan.compat} /></div>}
             {refuse && <Notice tone="warn">{refuse}</Notice>}
             {plan.installed && !refuse && <Notice>You already have this version.</Notice>}
             {!plan.verifiable && <Notice tone="warn">The registry publishes no checksum for this file, so only its size can be checked.</Notice>}
@@ -70,7 +70,7 @@ function Row({ j }: { j: Job }) {
   const pct = j.total ? (j.downloaded / j.total) * 100 : 0;
   const live = !["completed", "cancelled"].includes(j.state);
   return (
-    <motion.li layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="border-b border-line px-4 py-3 last:border-0">
+    <motion.li layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="px-5 py-3.5">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium" title={`${j.name} ${j.variant}`}>{j.name}</p>
@@ -103,9 +103,9 @@ export function DownloadsPanel() {
       {open && (
         <>
           <div className="fixed inset-0 z-30" onClick={() => useStore.setState({ downloadsOpen: false })} />
-          <motion.div role="dialog" aria-label="Downloads" initial={{ opacity: 0, transform: "translateY(-6px) scale(0.985)" }} animate={{ opacity: 1, transform: "translateY(0px) scale(1)" }} exit={{ opacity: 0, transition: { duration: 0.1 } }} transition={{ duration: 0.2, ease: [0.22, 0.8, 0.24, 1] }} onKeyDown={(e) => e.key === "Escape" && useStore.setState({ downloadsOpen: false })} className="fixed top-12 right-3 z-30 flex max-h-[70vh] w-96 flex-col origin-top-right rounded-xl border border-line bg-panel lift">
-            <h2 className="border-b border-line px-4 py-2.5 font-semibold">Downloads</h2>
-            {jobs.length ? <ul className="overflow-y-auto"><AnimatePresence initial={false}>{jobs.map((j) => <Row key={j.id} j={j} />)}</AnimatePresence></ul> : <Empty title="No downloads yet">Models you download appear here while they transfer.</Empty>}
+          <motion.div role="dialog" aria-label="Downloads" initial={{ opacity: 0, transform: "translateY(-10px) scale(0.92)" }} animate={{ opacity: 1, transform: "translateY(0px) scale(1)" }} exit={{ opacity: 0, transition: { duration: 0.1 } }} transition={{ type: "spring", duration: 0.4, bounce: 0.22 }} onKeyDown={(e) => e.key === "Escape" && useStore.setState({ downloadsOpen: false })} className="fixed top-14 right-6 z-30 flex max-h-[70vh] w-104 flex-col origin-top-right rounded-xl bg-raised lift">
+            <h2 className="px-5 pt-4 pb-1 text-lg font-semibold tracking-tight">Downloads</h2>
+            {jobs.length ? <ul className="overflow-y-auto"><AnimatePresence initial={false}>{jobs.map((j) => <Row key={j.id} j={j} />)}</AnimatePresence></ul> : <p className="px-5 pt-1 pb-5 text-muted">Models you download appear here while they transfer.</p>}
           </motion.div>
         </>
       )}

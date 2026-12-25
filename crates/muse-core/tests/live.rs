@@ -84,10 +84,10 @@ async fn ollama_download_and_chat() {
     m.ollama.start().await.unwrap();
     m.scan(Duration::ZERO).await.unwrap();
     m.catalog.refresh(0).await.unwrap();
-    let p = m.plan_download("ollama:smollm2", "135m", None).await.unwrap();
-    assert!(p.blocked.is_none(), "{p:?}");
-    let j = m.start_download("ollama:smollm2", "135m", p.size.unwrap()).await.unwrap();
-    finish(&m, &j.id).await;
+    // The Muse models are too large for a test, so a tiny one is added the way a user could: outside the app.
+    assert!(m.plan_download("ollama:smollm2", "135m", None).await.is_err(), "the app itself only offers Muse models");
+    assert!(m.plan_download("ollama:muse-glimmer-1.5", "30b", None).await.unwrap().size.unwrap() > 10 << 30);
+    assert!(std::process::Command::new("ollama").args(["pull", "smollm2:135m"]).status().unwrap().success());
     let r = "ollama:smollm2:135m";
     assert!(!m.has_update(r).await.unwrap());
     let a = ask(&m, r, "What is the capital of France?", 32).await;
@@ -107,12 +107,17 @@ async fn ollama_download_and_chat() {
 #[ignore = "needs internet"]
 async fn registries_real_catalogue() {
     let d = tempfile::tempdir().unwrap();
-    let m = open(d.path());
-    m.scan(Duration::ZERO).await.unwrap();
+    let dir = std::env::var("MUSE_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| d.path().into());
+    let m = open(&dir);
+    // A folder with a saved report shows the ratings another computer would get.
+    if m.hardware().is_none() {
+        m.scan(Duration::ZERO).await.unwrap();
+    }
     let s = m.catalog.refresh(0).await.unwrap();
     println!("{s:?}");
     assert!(s.sources.iter().all(|x| x.ok == Some(true) && x.error.is_none()), "{:?}", s.sources);
-    assert!(s.models > 500);
+    assert!((3..60).contains(&s.models), "{}", s.models);
+    assert!(m.recommendations().len() >= 3);
     let q = m.search(&Query { page_size: 8, runnable_only: true, ..Default::default() }, None);
     for c in &q.items {
         println!("{} | {:?} {:?} ctx {:?} {:?} dl {:?} | {:?}", c.entry.id, c.entry.params, c.entry.architecture, c.entry.context_length, c.entry.license, c.entry.downloads, c.pick.as_ref().map(|p| (&p.label, p.size, p.compat.level)));
@@ -120,7 +125,7 @@ async fn registries_real_catalogue() {
     for r in m.recommendations() {
         println!("{}: {} {:?} {:?}", r.title, r.card.entry.id, r.card.pick.as_ref().map(|p| (&p.label, p.compat.level)), r.why);
     }
-    for key in ["hf:bartowski/Llama-3.2-1B-Instruct-GGUF", "ollama:llama3.2"] {
+    for key in ["hf:meta-models/Muse-Glimmer-1.5-30B-GGUF", "ollama:muse-glimmer-1.5"] {
         let x = m.detail(key, None, false).await.unwrap();
         println!("{key}: {} versions, header {:?}, summary {:?}", x.variants.len(), x.header, x.summary);
         for v in x.variants.iter().take(4) {
@@ -128,7 +133,6 @@ async fn registries_real_catalogue() {
         }
         assert!(!x.variants.is_empty() && x.variants.iter().any(|v| v.size_exact));
     }
-    assert!(m.catalog.search_online("smollm2").await.is_ok());
     // MUSE_DUMP=/file.json saves real answers for looking at the interface in a browser.
     if let Some(f) = std::env::var_os("MUSE_DUMP") {
         let mut details = serde_json::Map::new();
@@ -136,7 +140,7 @@ async fn registries_real_catalogue() {
             let k = r.card.entry.key.clone();
             details.insert(k.clone(), serde_json::to_value(m.detail(&k, None, false).await.unwrap()).unwrap());
         }
-        let page = m.search(&Query { page_size: 24, runnable_only: true, free_only: true, ..Default::default() }, None);
+        let page = m.search(&Query { page_size: 60, show_duplicates: true, ..Default::default() }, None);
         let v = serde_json::json!({"hardware": m.hardware(), "catalog": m.catalog.status().unwrap(), "query": page, "recommendations": m.recommendations(), "details": details});
         std::fs::write(f, v.to_string()).unwrap();
     }
@@ -147,32 +151,38 @@ async fn registries_real_catalogue() {
 #[ignore = "needs internet and MUSE_LLAMA_SERVER"]
 async fn journey_download_and_chat() {
     let d = tempfile::tempdir().unwrap();
-    let (key, var) = ("hf:bartowski/SmolLM2-135M-Instruct-GGUF", "SmolLM2-135M-Instruct-Q4_K_M.gguf");
+    // MUSE_DIR keeps the 12 GB download for the next test.
+    let dir = std::env::var("MUSE_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| d.path().into());
+    let (key, var) = ("hf:unsloth/Muse-Glimmer-1.5-30B-GGUF", "Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf");
     let conv = {
-        let m = open(d.path());
+        let m = open(&dir);
         with_llama(&m);
         m.scan(Duration::ZERO).await.unwrap();
-        let p = m.plan_download(key, var, None).await.unwrap();
-        println!("{p:?}");
-        let j = m.start_download(key, var, p.size.unwrap()).await.unwrap();
-        // Interrupt it part way, then continue from the same byte.
-        while m.downloads.list()[0].downloaded < 4 << 20 {
-            tokio::time::sleep(Duration::from_millis(5)).await;
+        if m.local_models().await.models.is_empty() {
+            let p = m.plan_download(key, var, None).await.unwrap();
+            println!("{p:?}");
+            let j = m.start_download(key, var, p.size.unwrap()).await.unwrap();
+            // Interrupt it part way, then continue from the same byte.
+            while m.downloads.list()[0].downloaded < 4 << 20 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            m.downloads.pause(&j.id).unwrap();
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            let half = m.downloads.list()[0].clone();
+            println!("paused at {} of {}", half.downloaded, half.total);
+            assert!(half.state == State::Paused && half.downloaded > 0 && half.downloaded < half.total);
+            m.downloads.resume(&j.id).unwrap();
+            finish(&m, &j.id).await;
         }
-        m.downloads.pause(&j.id).unwrap();
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        let half = m.downloads.list()[0].clone();
-        println!("paused at {} of {}", half.downloaded, half.total);
-        assert!(half.state == State::Paused && half.downloaded > 0 && half.downloaded < half.total);
-        m.downloads.resume(&j.id).unwrap();
-        finish(&m, &j.id).await;
         let r = m.local_models().await.models.into_iter().find(|x| x.runtime == "llamacpp").unwrap().reference;
         assert!(!m.has_update(&r).await.unwrap());
-        let a = ask(&m, &r, "What is the capital of France?", 48).await;
-        assert!(a.content.contains("Paris"), "{}", a.content);
+        let a = ask(&m, &r, "What is the capital of France? Answer in one word.", 60).await;
+        // The model thinks first, and a computer without a large graphics card may not get further.
+        assert!(a.content.contains("Paris") || a.reasoning.as_ref().is_some_and(|r| r.contains("Paris")), "{a:?}");
         m.shutdown();
         a.conversation_id
     };
-    let m = open(d.path());
-    assert!(m.chats.messages(&conv).unwrap()[1].content.contains("Paris"), "history survives a restart");
+    let m = open(&dir);
+    let kept = m.chats.messages(&conv).unwrap().remove(1);
+    assert!(kept.content.contains("Paris") || kept.reasoning.is_some_and(|r| r.contains("Paris")), "history survives a restart");
 }

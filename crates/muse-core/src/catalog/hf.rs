@@ -136,9 +136,14 @@ pub fn first_paragraph(md: &str) -> Option<String> {
         if code || t.contains("```") || t.starts_with(['#', '|', '-', '*', '>', '=']) && !t.starts_with("**") {
             continue;
         }
+        // A row of links is navigation, not a description.
+        if para.matches("](").count() + para.matches("<a ").count() > 2 {
+            continue;
+        }
+        let t = t.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'");
         let t = t.replace(['*', '`', '\\'], "").split_whitespace().collect::<Vec<_>>().join(" ");
         // How the files were made says nothing about what the model is for.
-        let about_files = ["imatrix", "quants made", "quantized using", "quantized with"].iter().any(|w| t.to_lowercase().contains(w));
+        let about_files = ["authors:", "imatrix", "quants made", "quantized using", "quantized with"].iter().any(|w| t.to_lowercase().contains(w));
         if !about_files && t.split(' ').count() >= 8 {
             let mut out: String = t.chars().take(420).collect();
             if out.len() < t.len() {

@@ -24,6 +24,7 @@ export function params(n: number | null | undefined): string {
 }
 export function tokens(n: number | null | undefined): string {
   if (n == null) return UNKNOWN;
+  if (n >= 1024 ** 2) return `${+(n / 1024 ** 2).toFixed(1)}M`;
   return n >= 1024 ? `${+(n / 1024).toFixed(n % 1024 ? 1 : 0)}K` : String(n);
 }
 export function ghz(mhz: number | null | undefined): string {
@@ -83,3 +84,9 @@ export const CATEGORY: Record<string, string> = {
   specialised: "Specialised",
   image: "Image and video",
 };
+
+/** "Muse-Glimmer-1.5-30B" and "muse-glimmer-1.5" are the same model: Muse Glimmer 1.5. */
+export function plain(name: string): string {
+  if (!/^muse-/i.test(name)) return name;
+  return name.replace(/:.*$/, "").replace(/-\d+B(-A\d+B)?$/i, "").split("-").map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ");
+}

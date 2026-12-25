@@ -11,8 +11,8 @@
     "test:e2e": "node tests/e2e/run.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/hanken-grotesk": "^5.3.1",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/mona-sans": "^5.3.1",
     "@tauri-apps/api": "^2.13.0",
     "highlight.js": "^11.13.0",
     "lucide-react": "^1.96.0",

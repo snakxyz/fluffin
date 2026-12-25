@@ -95,7 +95,9 @@ pub fn family_key(id: &str) -> String {
             }
         }
         if n.len() == before {
-            return n;
+            // Registries disagree on whether a Muse name includes its size.
+            static SIZE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(muse-.+?)-\d+b(?:-a\d+b)?$").unwrap());
+            return SIZE.captures(&n).map_or(n.clone(), |c| c[1].to_string());
         }
     }
 }
@@ -126,6 +128,9 @@ mod tests {
     }
     #[test]
     fn families() {
+        assert_eq!(family_key("meta-models/Muse-Glimmer-1.5-30B-GGUF"), family_key("muse-glimmer-1.5"));
+        assert_eq!(family_key("ggml-org/Muse-Spark-Open-816B-A42B-GGUF"), "muse-spark-open");
+        assert_ne!(family_key("muse-glimmer"), family_key("muse-glimmer-1.5"));
         assert_eq!(family_key("bartowski/Llama-3.2-1B-Instruct-GGUF"), family_key("unsloth/Llama-3.2-1B-Instruct-GGUF"));
         assert_eq!(family_key("bartowski/Meta-Llama-3.1-8B-Instruct-GGUF"), family_key("x/Llama-3.1-8B-Instruct-i1-GGUF"));
         assert_eq!(family_key("bartowski/google_gemma-3-4b-it-GGUF"), family_key("unsloth/gemma-3-4b-it-GGUF"));

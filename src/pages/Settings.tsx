@@ -13,7 +13,7 @@ import { engineName } from "./Models";
 const TABS = [["appearance", "Appearance"], ["models", "Models"], ["performance", "Performance"], ["privacy", "Privacy"], ["application", "Application"], ["hardware", "Hardware"]] as const;
 
 const Row = ({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) => (
-  <div className="flex min-h-14 items-center justify-between gap-8 px-4 py-3"><div className="min-w-0"><p className="font-medium">{title}</p>{hint && <p className="selectable max-w-xl text-sm break-words text-muted">{hint}</p>}</div><div className="flex shrink-0 items-center gap-2">{children}</div></div>
+  <div className="flex min-h-14 items-center justify-between gap-8 py-3.5"><div className="min-w-0"><p className="font-medium">{title}</p>{hint && <p className="selectable max-w-xl text-sm break-words text-muted">{hint}</p>}</div><div className="flex shrink-0 items-center gap-2">{children}</div></div>
 );
 const Group = ({ title, children }: { title: string; children: ReactNode }) => <Panel title={title}><div className="divide-y divide-line">{children}</div></Panel>;
 
@@ -51,7 +51,7 @@ function ModelsTab({ s }: { s: S }) {
         <Row title="Preferred engine" hint="Breaks the tie when no default model is set."><Select label="Preferred engine" className="min-w-44" value={s.defaultRuntime} options={[{ value: "auto", label: "Automatic" }, { value: "ollama", label: "Ollama" }, { value: "llamacpp", label: "llama.cpp" }]} onChange={(v) => updateSettings({ defaultRuntime: v as S["defaultRuntime"] })} /></Row>
       </Group>
       <Group title="Catalogue and downloads">
-        <Row title="Refresh the catalogue" hint={`${cat?.models ?? 0} models saved, last updated ${cat?.refreshedAt ? ago(cat.refreshedAt) : "never"}.`}><Select label="Refresh the catalogue" className="min-w-44" value={String(s.autoRefreshHours)} options={[...([[0, "Only when I ask"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Every day"], [168, "Every week"]] as const).map(([v, l]) => ({ value: String(v), label: l }))]} onChange={(v) => updateSettings({ autoRefreshHours: +v })} /></Row>
+        <Row title="Refresh the catalogue" hint={`${cat?.models ?? 0} Muse sources saved, last checked ${cat?.refreshedAt ? ago(cat.refreshedAt) : "never"}.`}><Select label="Refresh the catalogue" className="min-w-44" value={String(s.autoRefreshHours)} options={[...([[0, "Only when I ask"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Every day"], [168, "Every week"]] as const).map(([v, l]) => ({ value: String(v), label: l }))]} onChange={(v) => updateSettings({ autoRefreshHours: +v })} /></Row>
         <Row title="Saved catalogue" hint="Clears the saved list. Installed models are not touched."><Button onClick={async () => { await attempt(api.catalogClear(), "Saved catalogue cleared"); useStore.setState({ catalog: await api.catalogStatus() }); void refreshRecommendations(true); }}>Clear</Button></Row>
         <Row title="Downloads at the same time"><Segmented label="Downloads at the same time" value={String(s.maxParallelDownloads)} onChange={(v) => updateSettings({ maxParallelDownloads: +v })} options={[["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]]} /></Row>
         <Row title="Notify when a download ends"><Toggle label="Notify when a download ends" checked={s.notifyDownloads} onChange={(notifyDownloads) => updateSettings({ notifyDownloads })} /></Row>
@@ -100,7 +100,7 @@ function Privacy({ s, info }: { s: S; info: AppInfo | null }) {
         <Row title="Delete all conversations"><Button variant="danger" onClick={() => setWipe(true)}>Delete all</Button></Row>
         <Row title="Where your data is" hint={<>Conversations, settings and results: {info?.dataFolder}<br />Models: {s.modelsDir}</>}><Button onClick={() => attempt(api.openFolder("data"))}><FolderOpen size={14} />Open</Button></Row>
       </Group>
-      <Group title="What Muse AI connects to">{info?.hosts.map(([h, why]) => <div key={h} className="flex justify-between gap-6 px-4 py-2.5 text-sm"><span className="selectable font-medium">{h}</span><span className="text-right text-muted">{why}</span></div>)}</Group>
+      <Group title="What Muse AI connects to">{info?.hosts.map(([h, why]) => <div key={h} className="flex justify-between gap-6 py-3 text-sm"><span className="selectable font-medium">{h}</span><span className="text-right text-muted">{why}</span></div>)}</Group>
       <Confirm open={wipe} title="Delete all conversations?" action="Delete all conversations" danger onClose={() => setWipe(false)} onConfirm={async () => { const n = await attempt(api.deleteAllConversations()); setWipe(false); if (n != null) { useStore.setState({ conversationId: null, lastReply: null }); toast(`Deleted ${n} ${n === 1 ? "conversation" : "conversations"}`, "good"); } }}>Every conversation is deleted from this computer. This cannot be undone. Export them first if you may need them.</Confirm>
     </>
   );
@@ -119,9 +119,9 @@ function Application({ s, info }: { s: S; info: AppInfo | null }) {
       <Group title="Support">
         <Row title="Diagnostics" hint="Saves versions, hardware, settings and recent logs to a file you choose. Conversations are never included."><Button onClick={async () => { const p = await attempt(api.exportDiagnostics()); if (p) toast(`Saved to ${p}`, "good"); }}>Save report</Button></Row>
         <Row title="Logs"><Button variant="ghost" onClick={() => attempt(api.openFolder("logs"))}>Open folder</Button><Button onClick={async () => setLogs(logs ? null : ((await attempt(api.logs())) ?? null))}>{logs ? "Hide" : "Show recent"}</Button></Row>
-        {logs && <pre className="selectable max-h-72 overflow-auto bg-(--code) p-4 font-mono text-xs leading-relaxed text-muted">{logs.length ? logs.join("\n") : "The log is empty."}</pre>}
+        {logs && <pre className="selectable max-h-72 overflow-auto rounded-lg bg-(--code) p-4 font-mono text-xs leading-relaxed text-muted">{logs.length ? logs.join("\n") : "The log is empty."}</pre>}
       </Group>
-      <Panel title="Components"><div className="p-4"><Facts rows={[["WebView", info?.webview ?? UNKNOWN], ["Data folder", info?.dataFolder ?? UNKNOWN]]} /></div></Panel>
+      <Panel title="Components"><div className="py-4"><Facts rows={[["WebView", info?.webview ?? UNKNOWN], ["Data folder", info?.dataFolder ?? UNKNOWN]]} /></div></Panel>
     </>
   );
 }
@@ -134,17 +134,20 @@ export function SettingsPage() {
   useEffect(() => void api.appInfo().then(setInfo, () => {}), []);
   return (
     <div className="flex h-full">
-      <div role="tablist" aria-label="Settings sections" aria-orientation="vertical" className="relative w-48 shrink-0 border-r border-line p-2">
-        <span aria-hidden className="absolute inset-x-2 top-2 h-9 rounded-md bg-raised transition-transform duration-260 ease-(--ease)" style={{ transform: `translate3d(0, ${TABS.findIndex(([id]) => id === tab) * 36}px, 0)` }} />
-        {TABS.map(([id, l]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => useStore.setState({ settingsTab: id })} className={cx("relative block h-9 w-full rounded-md px-3 text-left transition-colors", tab === id ? "font-medium" : "text-muted hover:text-text")}>{l}</button>)}
+      <div className="w-60 shrink-0 px-7 pt-8">
+      <h1 className="display mb-7 pl-3 text-3xl">Settings</h1>
+      <div role="tablist" aria-label="Settings sections" aria-orientation="vertical" className="relative">
+        <span aria-hidden className="absolute inset-x-0 top-0 h-10 rounded-lg bg-raised transition-transform duration-420 ease-(--spring)" style={{ transform: `translate3d(0, ${TABS.findIndex(([id]) => id === tab) * 40}px, 0)` }} />
+        {TABS.map(([id, l]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => useStore.setState({ settingsTab: id })} className={cx("relative block h-10 w-full rounded-lg px-3 text-left transition-colors", tab === id ? "font-medium" : "text-muted hover:text-text")}>{l}</button>)}
       </div>
-      <div role="tabpanel" className="min-w-0 flex-1 overflow-y-auto px-8 pt-6 pb-16"><div key={tab} className={cx("appear space-y-6", tab === "hardware" ? "max-w-5xl" : "max-w-3xl")}>
+      </div>
+      <div role="tabpanel" className="min-w-0 flex-1 overflow-y-auto px-10 pt-8 pb-24"><div key={tab} className={cx("rise space-y-11", tab === "hardware" ? "max-w-5xl" : "max-w-3xl")}>
         {tab === "appearance" && <Appearance s={s} />}
         {tab === "models" && <ModelsTab s={s} />}
         {tab === "performance" && <PerformanceTab s={s} />}
         {tab === "privacy" && <Privacy s={s} info={info} />}
         {tab === "application" && <Application s={s} info={info} />}
-        {tab === "hardware" && (scanning ? <Panel><div className="p-5"><ScanProgress /></div></Panel> : h ? <HardwareReport h={h} /> : <Panel><Empty title="Hardware has not been scanned" action={<Button variant="primary" onClick={() => scan()}>Scan this computer</Button>} /></Panel>)}
+        {tab === "hardware" && (scanning ? <ScanProgress /> : h ? <HardwareReport h={h} /> : <Panel><Empty title="Hardware has not been scanned" action={<Button variant="primary" onClick={() => scan()}>Scan this computer</Button>} /></Panel>)}
       </div></div>
     </div>
   );

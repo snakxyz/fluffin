@@ -31,6 +31,10 @@ Context memory uses the layer and head counts from the file header when it is kn
 
 The registry's parameter count describes one file, which can be a helper or the first part of a split model. `catalog/hf.rs` believes it only when it can be the whole model. Otherwise the size comes from the name, or stays unknown.
 
+## Only Muse
+
+`is_muse` in `catalog/mod.rs` is the one gate. Every entry passes it when it is read from a registry, from the saved catalogue, and before a detail page or a download is opened by its address. `MAKERS` lists the accepted publishers. Installed and imported models are not filtered.
+
 ## Adding a source or an engine
 
 - Source: add a file in `catalog/` that turns the registry's answer into `ModelEntry`, call it from `refresh`, and add its host to `HOSTS`.
@@ -39,6 +43,10 @@ The registry's parameter count describes one file, which can be a helper or the 
 ## Interface
 
 - One shape carries the identity: five upright bars. As an M it is the mark, at rest a maker's badge, moving it means a model is at work (`brand.tsx`).
-- Memory is always drawn as cells to scale (`MemoryField.tsx`, `FitBar.tsx`).
+- Memory is always drawn as upright bars to scale (`MemoryField.tsx`, `FitBar.tsx`): short is free, grey is in use, yellow is the model, red does not fit.
+- Yellow means "the model" and nothing else: its memory, its speed, its writing. Buttons and selections are black and white.
+- The bars above the message box (`Voice.tsx`) rise with each piece of text that arrives. They show real activity, not a loop.
+- Pages have open sections on a rule instead of boxes. Only dialogs, menus and fields have a surface.
+- One typeface, Mona Sans, with its width axis for titles. JetBrains Mono is for code.
 - Entrances and transitions change only `opacity` and `transform`. Charts and the memory picture are drawn on a canvas and stop their loop when nothing moves (`paint.ts`). The Animation setting and the system's reduced-motion setting switch them off.
 - Colours, spacing and motion curves are defined once in `styles.css`.

@@ -14,8 +14,8 @@ export function CompareBar() {
   return (
     <AnimatePresence>
       {n > 0 && (
-        <motion.div initial={{ transform: "translateY(24px) scale(0.98)", opacity: 0 }} animate={{ transform: "translateY(0px) scale(1)", opacity: 1 }} exit={{ transform: "translateY(16px) scale(0.99)", opacity: 0, transition: { duration: 0.12 } }} transition={{ duration: 0.24, ease: [0.22, 0.8, 0.24, 1] }} className="absolute inset-x-0 bottom-4 z-20 mx-auto flex w-fit items-center gap-3 rounded-lg border lift border-line bg-panel py-2 pr-2 pl-4">
-          <span className="text-sm">{n} {n === 1 ? "model" : "models"} to compare</span>
+        <motion.div initial={{ transform: "translateY(40px) scale(0.92)", opacity: 0 }} animate={{ transform: "translateY(0px) scale(1)", opacity: 1 }} exit={{ transform: "translateY(16px) scale(0.99)", opacity: 0, transition: { duration: 0.12 } }} transition={{ type: "spring", duration: 0.45, bounce: 0.25 }} className="absolute inset-x-0 bottom-4 z-20 mx-auto flex w-fit items-center gap-3 rounded-xl lift bg-raised py-2 pr-2 pl-5">
+          <span className="text-sm">{n} {n === 1 ? "source" : "sources"} to compare</span>
           <Button variant="ghost" onClick={() => useStore.setState({ compare: [] })}>Clear</Button>
           <Button variant="primary" disabled={n < 2} onClick={() => useStore.setState({ comparing: true })}>{n < 2 ? "Pick one more" : "Compare"}</Button>
         </motion.div>
@@ -62,8 +62,8 @@ export function Compare() {
     ["Updated", (d) => ago(d.entry.updatedAt)],
   ];
   return (
-    <Modal open={open} onClose={close} title="Compare models" width="max-w-5xl">
-      <div className="overflow-x-auto p-5">
+    <Modal open={open} onClose={close} title="Compare" width="max-w-5xl">
+      <div className="overflow-x-auto px-7 pb-7">
         <table className="w-full table-fixed text-left text-sm">
           <thead>
             <tr>
@@ -71,9 +71,9 @@ export function Compare() {
               {keys.map((k) => {
                 const d = data[k];
                 return (
-                  <th key={k} className="px-3 pb-3 align-top font-normal">
+                  <th key={k} className="pr-6 pb-4 align-top font-normal">
                     <Glyph seed={typeof d === "object" ? d.entry.creator : (k.split(/[:/]/)[1] ?? k)} size={36} />
-                    <button type="button" className="mt-2 block text-left text-base font-semibold break-words hover:text-accent" onClick={() => { close(); openModel(k); }}>{typeof d === "object" ? d.entry.name : k.split("/").pop()}</button>
+                    <button type="button" className="mt-2 block text-left text-base font-semibold break-words hover:underline" onClick={() => { close(); openModel(k); }}>{typeof d === "object" ? d.entry.name : k.split("/").pop()}</button>
                     <span className="block text-faint">{typeof d === "object" && `${d.entry.creator}, ${SOURCE[d.entry.source]}`}</span>
                     <button type="button" className="mt-1 text-xs text-muted underline underline-offset-2 hover:text-text" onClick={() => { toggleCompare(k); if (keys.length <= 2) close(); }}>Remove</button>
                     {typeof d === "string" && <span className="mt-1 block text-bad">{d}</span>}
@@ -87,7 +87,7 @@ export function Compare() {
             {rows.map(([name, cell]) => (
               <tr key={name} className="border-t border-line align-top">
                 <th scope="row" className="py-2.5 pr-3 font-normal text-faint">{name}</th>
-                {keys.map((k) => { const d = data[k]; return <td key={k} className="tnum px-3 py-2.5 break-words">{typeof d === "object" ? cell(d, k) : ""}</td>; })}
+                {keys.map((k) => { const d = data[k]; return <td key={k} className="tnum py-3 pr-6 break-words">{typeof d === "object" ? cell(d, k) : ""}</td>; })}
               </tr>
             ))}
           </tbody>

@@ -9,12 +9,11 @@ pub mod recommend;
 use crate::{compat::*, db::Db, error::*, events::Events, gguf::GgufMeta, net::Net, util::now_iso};
 use classify::LicenseClass;
 use futures_util::{stream, StreamExt};
-use parking_lot::{Mutex, RwLock};
+use parking_lot::RwLock;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{atomic::*, Arc};
-use std::time::Instant;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -173,29 +172,22 @@ pub struct Status {
     pub done: usize,
     pub steps: usize,
     pub models: usize,
-    pub can_load_more: bool,
     pub refreshed_at: Option<String>,
     pub sources: Vec<SourceStatus>,
 }
 
-/// (id, query, page size). GGUF feeds are what the app can run; the rest are for discovery.
-const HF_FEEDS: &[(&str, &[(&str, &str)], u32)] = &[
-    ("gguf-popular", &[("filter", "gguf"), ("sort", "downloads"), ("direction", "-1")], 200),
-    ("gguf-trending", &[("filter", "gguf"), ("sort", "trendingScore"), ("direction", "-1")], 100),
-    ("gguf-recent", &[("filter", "gguf"), ("sort", "lastModified"), ("direction", "-1")], 60),
-    ("gguf-chat", &[("filter", "gguf"), ("pipeline_tag", "text-generation"), ("sort", "downloads"), ("direction", "-1")], 100),
-    ("gguf-vision", &[("filter", "gguf"), ("pipeline_tag", "image-text-to-text"), ("sort", "downloads"), ("direction", "-1")], 100),
-    ("gguf-coding", &[("filter", "gguf"), ("search", "coder"), ("sort", "downloads"), ("direction", "-1")], 60),
-    ("gguf-reasoning", &[("filter", "gguf"), ("search", "reasoning"), ("sort", "downloads"), ("direction", "-1")], 60),
-    ("gguf-math", &[("filter", "gguf"), ("search", "math"), ("sort", "downloads"), ("direction", "-1")], 30),
-    ("embedding", &[("pipeline_tag", "feature-extraction"), ("sort", "downloads"), ("direction", "-1")], 50),
-    ("similarity", &[("pipeline_tag", "sentence-similarity"), ("sort", "downloads"), ("direction", "-1")], 50),
-    ("speech", &[("pipeline_tag", "automatic-speech-recognition"), ("sort", "downloads"), ("direction", "-1")], 50),
-    ("tts", &[("pipeline_tag", "text-to-speech"), ("sort", "downloads"), ("direction", "-1")], 50),
-    ("translation", &[("pipeline_tag", "translation"), ("sort", "downloads"), ("direction", "-1")], 40),
-    ("image", &[("pipeline_tag", "text-to-image"), ("sort", "downloads"), ("direction", "-1")], 40),
-    ("video", &[("pipeline_tag", "text-to-video"), ("sort", "downloads"), ("direction", "-1")], 20),
-];
+/// Who may publish what the catalogue shows: Meta itself, and packagers known for unmodified GGUF builds.
+const MAKERS: &[&str] = &["meta-models", "unsloth", "ggml-org", "bartowski", "lmstudio-community"];
+
+/// Muse AI offers Meta's Muse models and nothing else. Edited copies and unrelated models
+/// that happen to be called "Muse" do not pass, whichever feed or link they come from.
+pub fn is_muse(source: &str, id: &str) -> bool {
+    let id = id.to_lowercase();
+    match source {
+        "ollama" => id.starts_with("muse-"),
+        _ => id.split_once('/').is_some_and(|(maker, name)| MAKERS.contains(&maker) && name.starts_with("muse-") && !["abliterated", "uncensored", "heretic"].iter().any(|w| name.contains(w))),
+    }
+}
 
 pub struct Catalog {
     db: Arc<Db>,
@@ -205,7 +197,6 @@ pub struct Catalog {
     cache: RwLock<HashMap<String, Arc<ModelEntry>>>,
     refreshing: AtomicBool,
     progress: (AtomicUsize, AtomicUsize),
-    searched: Mutex<HashMap<String, Instant>>,
 }
 
 pub struct Endpoints {
@@ -221,7 +212,8 @@ impl Default for Endpoints {
 
 impl Catalog {
     pub fn new(db: Arc<Db>, net: Net, events: Events, e: Endpoints) -> Result<Self> {
-        let rows: Vec<ModelEntry> = db.json_rows("SELECT json FROM catalog", [])?;
+        let mut rows: Vec<ModelEntry> = db.json_rows("SELECT json FROM catalog", [])?;
+        rows.retain(|e| is_muse(&e.source, &e.id)); // lists saved by earlier versions held everything
         Ok(Self {
             db,
             hf: hf::Hf { net: net.clone(), base: e.hf },
@@ -230,7 +222,6 @@ impl Catalog {
             cache: RwLock::new(rows.into_iter().map(|m| (m.key.clone(), Arc::new(m))).collect()),
             refreshing: AtomicBool::new(false),
             progress: Default::default(),
-            searched: Default::default(),
         })
     }
 
@@ -268,7 +259,7 @@ impl Catalog {
     // ---- feeds -----------------------------------------------------------------
 
     fn feeds(&self) -> Vec<(String, String)> {
-        let mut f: Vec<_> = HF_FEEDS.iter().map(|(id, q, n)| (format!("hf:{id}"), self.hf.feed_url(q, *n))).collect();
+        let mut f: Vec<_> = MAKERS.iter().map(|m| (format!("hf:{m}"), self.hf.feed_url(&[("author", m), ("search", "muse-"), ("filter", "gguf"), ("sort", "downloads"), ("direction", "-1")], 50))).collect();
         f.push(("ollama:library".into(), self.ollama.library_url()));
         f
     }
@@ -276,7 +267,8 @@ impl Catalog {
     async fn fetch(&self, id: &str, url: &str) -> Result<usize> {
         let r = if id.starts_with("ollama") { self.ollama.page(url).await } else { self.hf.page(url).await };
         let (next, err, out) = match r {
-            Ok(p) => {
+            Ok(mut p) => {
+                p.items.retain(|e| is_muse(&e.source, &e.id));
                 let n = p.items.len();
                 self.upsert(p.items)?;
                 (p.next, None, Ok(n))
@@ -342,52 +334,6 @@ impl Catalog {
         r
     }
 
-    /// Continue every feed from where it stopped.
-    pub async fn load_more(&self) -> Result<Status> {
-        let jobs: Vec<(String, String)> = {
-            let c = self.db.lock();
-            let mut st = c.prepare("SELECT id, next_cursor FROM catalog_feeds WHERE next_cursor IS NOT NULL")?;
-            let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<std::result::Result<_, _>>()?;
-            v
-        };
-        self.run(jobs).await
-    }
-
-    /// Ask the registries themselves, so results are not limited to what is cached.
-    pub async fn search_online(&self, text: &str) -> Result<usize> {
-        let q: String = text.trim().chars().take(100).collect();
-        if q.len() < 2 {
-            return Ok(0);
-        }
-        let key = q.to_lowercase();
-        if self.searched.lock().get(&key).is_some_and(|t| t.elapsed().as_secs() < 900) {
-            return Ok(0);
-        }
-        let g = self.hf.feed_url(&[("search", &q), ("filter", "gguf"), ("sort", "downloads"), ("direction", "-1")], 100);
-        let a = self.hf.feed_url(&[("search", &q), ("sort", "downloads"), ("direction", "-1")], 30);
-        let o = self.ollama.search_url(&q);
-        let (g, a, o) = tokio::join!(self.hf.page(&g), self.hf.page(&a), self.ollama.page(&o));
-        let mut added = 0;
-        let mut err = None;
-        let mut ok = false;
-        for r in [g, a, o] {
-            match r {
-                Ok(p) => {
-                    ok = true;
-                    added += self.upsert(p.items)?;
-                }
-                Err(e) => err = Some(e),
-            }
-        }
-        match err {
-            Some(e) if !ok => Err(e),
-            _ => {
-                self.searched.lock().insert(key, Instant::now());
-                Ok(added)
-            }
-        }
-    }
-
     /// Forget entries that no registry has returned for three months.
     fn prune(&self) -> Result<()> {
         let cut = (chrono::Utc::now() - chrono::Duration::days(90)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
@@ -410,7 +356,6 @@ impl Catalog {
     pub fn clear(&self) -> Result<()> {
         self.db.lock().execute_batch("DELETE FROM catalog; DELETE FROM catalog_details; DELETE FROM catalog_feeds;")?;
         self.cache.write().clear();
-        self.searched.lock().clear();
         Ok(())
     }
 
@@ -442,7 +387,6 @@ impl Catalog {
             done: self.progress.0.load(Ordering::SeqCst),
             steps: self.progress.1.load(Ordering::SeqCst),
             models: self.len(),
-            can_load_more: rows.iter().any(|r| r.1.is_some()),
             refreshed_at: rows.iter().filter_map(|r| r.2.clone()).max(),
             sources: vec![src("hf:", "huggingface", "Hugging Face Hub"), src("ollama:", "ollama", "Ollama library")],
         })
@@ -542,6 +486,9 @@ impl Catalog {
     }
 
     pub async fn detail(&self, key: &str, m: &Machine, ctx: u32, force: bool) -> Result<ModelDetail> {
+        if !key.split_once(':').is_some_and(|(s, id)| is_muse(s, id)) {
+            return Err(Error::Invalid("Muse AI only offers Meta's Muse models.".into()));
+        }
         let mut entry = match self.get(key) {
             Some(e) => e,
             None => {
@@ -688,7 +635,7 @@ pub fn pick(e: &ModelEntry, m: &Machine, ctx: u32, quant_filter: Option<&str>) -
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::events::NullSink;
 
@@ -706,6 +653,14 @@ mod tests {
         let c = Catalog::new(Arc::new(Db::open_in_memory().unwrap()), Net::new(false).unwrap(), Events(Arc::new(NullSink)), Endpoints::default()).unwrap();
         c.upsert(vec![entry("a/Small-3B-GGUF", 3.0, 100, "chat"), entry("b/Small-3B-GGUF", 3.0, 900, "chat"), entry("a/Coder-14B-GGUF", 14.0, 500, "coding"), entry("a/Huge-400B-GGUF", 400.0, 9000, "chat"),
             ModelEntry { cloud: true, runtimes: vec![], family: "x".into(), ..entry("a/Hosted", 1.0, 1, "chat") }]).unwrap();
+        c
+    }
+    pub fn muse() -> Catalog {
+        let c = cat();
+        c.clear().unwrap();
+        let at = |mut e: ModelEntry, d: &str| { e.created_at = Some(d.into()); e };
+        c.upsert(vec![at(entry("unsloth/Muse-Glimmer-30B-GGUF", 27.9, 9, "chat"), "2026-08-10"), at(entry("unsloth/Muse-Glimmer-1.5-30B-GGUF", 27.9, 9, "chat"), "2026-12-18"),
+            at(entry("meta-models/Muse-Glimmer-1.5-30B-GGUF", 27.9, 5, "chat"), "2026-12-10"), at(entry("ggml-org/Muse-Spark-Open-816B-A42B-GGUF", 820.0, 99, "chat"), "2026-10-14")]).unwrap();
         c
     }
     fn ids(c: &Catalog, q: Query) -> Vec<String> {
@@ -746,12 +701,23 @@ mod tests {
     }
 
     #[test]
+    fn only_muse_models_pass() {
+        for ok in ["meta-models/Muse-Glimmer-1.5-30B-GGUF", "unsloth/Muse-Spark-Open-816B-A42B-GGUF"] {
+            assert!(is_muse("hf", ok), "{ok}");
+        }
+        for no in ["AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF", "LatitudeGames/Muse-12B-GGUF", "bartowski/darkc0de_Muse-Glimmer-30B-heretic-GGUF", "unsloth/Qwen3.5-2B-GGUF", "Muse-Glimmer"] {
+            assert!(!is_muse("hf", no), "{no}");
+        }
+        assert!(is_muse("ollama", "muse-glimmer-1.5") && !is_muse("ollama", "gemma4") && !is_muse("ollama", "someone/muse-glimmer"));
+    }
+
+    #[test]
     fn survives_restart() {
         let db = Arc::new(Db::open_in_memory().unwrap());
         let mk = || Catalog::new(db.clone(), Net::new(false).unwrap(), Events(Arc::new(NullSink)), Endpoints::default()).unwrap();
-        mk().upsert(vec![entry("a/b", 1.0, 1, "chat")]).unwrap();
+        mk().upsert(vec![entry("unsloth/Muse-b", 1.0, 1, "chat"), entry("a/other", 1.0, 1, "chat")]).unwrap();
         assert_eq!(mk().len(), 1);
-        mk().upsert(vec![entry("a/b", 1.0, 2, "chat")]).unwrap();
-        assert_eq!((mk().len(), mk().get("hf:a/b").unwrap().downloads), (1, Some(2)));
+        mk().upsert(vec![entry("unsloth/Muse-b", 1.0, 2, "chat")]).unwrap();
+        assert_eq!((mk().len(), mk().get("hf:unsloth/Muse-b").unwrap().downloads), (1, Some(2)));
     }
 }
