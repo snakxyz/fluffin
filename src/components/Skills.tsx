@@ -16,7 +16,7 @@ const KNOWN = [
 function Found({ f, prefer, onClose, onProgram }: { f: FoundSkills | null; prefer: string; onClose: () => void; onProgram: (config: string) => void }) {
   const [at, setAt] = useState<string | null>(null);
   const [added, setAdded] = useState<string[]>([]);
-  useEffect(() => { setAt(f?.skills.find((s) => s.name === prefer)?.id ?? f?.skills[0]?.id ?? null); setAdded(f?.skills.filter((s) => s.added).map((s) => s.id) ?? []); }, [f]);
+  useEffect(() => { const main = prefer || f?.source.split("/").pop(); setAt(f?.skills.find((s) => s.name.toLowerCase() === main?.toLowerCase())?.id ?? f?.skills[0]?.id ?? null); setAdded(f?.skills.filter((s) => s.added).map((s) => s.id) ?? []); }, [f]);
   const s = f?.skills.find((x) => x.id === at);
   const context = useStore((x) => x.settings.defaultContext);
   return (
