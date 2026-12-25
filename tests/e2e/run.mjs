@@ -244,12 +244,10 @@ if (tools && files) {
 await step("data survives a restart and nothing is left running", async () => {
   const home = a.home;
   await a.quit();
-  let left = "";
-  try { left = execFileSync("pgrep", ["-xa", "llama-server"], { encoding: "utf8" }); } catch {}
-  assert.equal(left, "", "an engine process was left behind");
-  let ext = "";
-  try { ext = execFileSync("pgrep", ["-f", "^[^ ]*node .*server-filesystem"], { encoding: "utf8" }); } catch {}
-  assert.equal(ext, "", "an extension was left running");
+  // A process in state Z has ended and only waits for the system to clear its entry.
+  const alive = execFileSync("ps", ["-eo", "stat,comm,args"], { encoding: "utf8" }).split("\n").filter((l) => !l.startsWith("Z"));
+  assert.deepEqual(alive.filter((l) => /^\S+\s+llama-server\s/.test(l)), [], "an engine process was left behind");
+  assert.deepEqual(alive.filter((l) => /^\S+\s+\S+\s+\S*node .*server-filesystem/.test(l)), [], "an extension was left running");
   assert.ok(existsSync(home));
   a = await launch({ home, bin: bin && resolve(bin) });
   await a.see("Welcome to Muse AI.");
