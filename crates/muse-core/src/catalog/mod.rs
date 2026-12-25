@@ -507,7 +507,7 @@ impl Catalog {
                 "trending" => b.entry.trending.unwrap_or(-1.0).total_cmp(&a.entry.trending.unwrap_or(-1.0)).then(pop),
                 "smallest" => size(a).unwrap_or(u64::MAX).cmp(&size(b).unwrap_or(u64::MAX)),
                 "largest" => size(b).unwrap_or(0).cmp(&size(a).unwrap_or(0)),
-                _ => level(b).cmp(&level(a)).then(pop),
+                _ => level(b).cmp(&level(a)).then_with(|| recommend::original(&b.entry).cmp(&recommend::original(&a.entry))).then(pop),
             }
             .then_with(|| a.entry.key.cmp(&b.entry.key))
         });

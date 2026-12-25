@@ -53,7 +53,7 @@ const LABS: &[&str] = &[
     "moonshotai", "minimaxai", "tencent", "baidu", "bytedance-seed", "allenai", "cohereforai", "coherelabs", "tiiuae", "openbmb", "opengvlab", "lgai-exaone", "internlm", "stepfun-ai", "inclusionai",
 ];
 
-fn original(e: &ModelEntry) -> bool {
+pub(super) fn original(e: &ModelEntry) -> bool {
     if e.source == "ollama" {
         return !e.id.contains('/');
     }

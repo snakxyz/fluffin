@@ -10,7 +10,7 @@ pub enum Error {
     LocalOnly(String),
     #[error("Could not reach {host}: {reason}")]
     Network { host: String, reason: String },
-    #[error("{host} answered with HTTP {status}{detail}")]
+    #[error("{}", http_text(host, *status, detail))]
     Http { host: String, status: u16, detail: String },
     #[error("{0}")]
     Runtime(String),
@@ -62,4 +62,19 @@ impl Serialize for Error {
         st.serialize_field("message", &self.to_string())?;
         st.end()
     }
+}
+
+fn http_text(host: &str, status: u16, detail: &str) -> String {
+    match status {
+        429 => format!("{host} is limiting requests from your network for now. Wait a few minutes, then try again."),
+        500..=599 if detail.is_empty() => format!("{host} has a problem right now (HTTP {status}). Try again later."),
+        _ => format!("{host} answered with HTTP {status}{detail}"),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_limit_is_explained() {
+    let e = Error::Http { host: "huggingface.co".into(), status: 429, detail: ": We had to rate limit your IP".into() };
+    assert_eq!(e.to_string(), "huggingface.co is limiting requests from your network for now. Wait a few minutes, then try again.");
 }

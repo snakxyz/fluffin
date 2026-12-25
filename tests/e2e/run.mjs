@@ -7,6 +7,7 @@ import { launch, sleep } from "./driver.mjs";
 
 const { MUSE_E2E_GGUF: gguf, MUSE_E2E_BIN: bin } = process.env;
 const online = !!process.env.MUSE_E2E_ONLINE;
+const registry = online && process.env.MUSE_E2E_ONLINE !== "github";
 let a = await launch({ bin: bin && resolve(bin) });
 let failed = 0;
 async function step(name, fn) {
@@ -16,7 +17,8 @@ async function step(name, fn) {
     failed++;
     console.log(`FAIL  ${name}: ${e.message}`);
     await a.shot(`fail-${failed}`).catch(() => {});
-    await a.js(`dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))`).catch(() => {});
+    await a.js(`document.querySelectorAll('[role=dialog] [aria-label=Close]').forEach((b)=>b.click())`).catch(() => {});
+    await sleep(500);
   }
 }
 
@@ -100,7 +102,7 @@ if (gguf) {
     await a.shot("13-imported");
   });
 }
-if (online) {
+if (registry) {
   await step("finds the best model for a purpose, and downloads one after asking", async () => {
     await a.go("Home");
     await a.until("recommendations", () => a.js(`return document.querySelectorAll('[aria-label="Suggested models"] [role=tab]').length>=3`), 90000);
@@ -143,6 +145,8 @@ if (online) {
     await a.see("Cancelled");
     await a.js(`document.querySelector('.fixed.inset-0.z-30')?.click()`);
   });
+}
+if (online) {
   await step("adds a skill from GitHub after showing it", async () => {
     await a.go("Settings");
     await a.click("Extensions", "[role=tablist]");
