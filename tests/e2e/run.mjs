@@ -142,9 +142,9 @@ if (gguf) {
     await a.type("Maximum reply length", "5\n");
     await a.click("Close settings");
     await a.click("Edit", "article[aria-label=You]");
-    await a.type("Edit message", "Say hello.");
+    await a.type("Edit message", "Write a long story about the sea.");
     await a.click("Save and resend");
-    await a.until("the edit", async () => (await a.js(`return [...document.querySelectorAll('article[aria-label=You]')].map(e=>e.innerText).join()`)).includes("Say hello."));
+    await a.until("the edit", async () => (await a.js(`return [...document.querySelectorAll('article[aria-label=You]')].map(e=>e.innerText).join()`)).includes("Write a long story about the sea."));
     await a.until("the reply", () => a.js(`return !document.querySelector('[aria-label="Stop"]') && document.querySelectorAll('article').length===4`), 60000);
     await a.see("cut at the length limit");
   });
@@ -178,7 +178,7 @@ await step("data survives a restart and nothing is left running", async () => {
   assert.equal(await a.js(`return document.querySelector('[aria-label="Processor threads"]').value`), "3");
   if (gguf) {
     await a.go("Chat");
-    await a.see("Say hello.");
+    await a.see("Write a long story about the sea.");
     await a.go("Benchmarks");
     await a.see("Comparison");
   }
