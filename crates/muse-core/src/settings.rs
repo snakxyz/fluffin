@@ -45,6 +45,8 @@ pub struct Settings {
     // Application
     /// Install the engine without asking when it is missing.
     pub auto_setup: bool,
+    /// Show the furry companion.
+    pub companion: bool,
     pub update_repo: String,
     pub onboarded: bool,
 }
@@ -76,6 +78,7 @@ impl Default for Settings {
             local_only: false,
             save_history: true,
             auto_setup: true,
+            companion: true,
             update_repo: option_env!("MUSE_UPDATE_REPO").unwrap_or("").into(),
             onboarded: false,
         }

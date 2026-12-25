@@ -35,6 +35,8 @@ Files come from Meta (`meta-models`), from packagers that leave the models uncha
 3. **Choose a model** on *Home* or *Muse models*. Before anything is downloaded you see the size, free space, estimated memory and how well it fits.
 4. **Chat.** Replies are made on your computer. You can attach pictures, or a video (MP4 with H.264, or WebM): Muse AI takes 8 pictures from it and shows the model those, without sound.
 
+The ball of fur on *Home* and in chats is the companion. It thinks, bounces and sleeps with the model. Switch it off under *Settings > Appearance*.
+
 You can also import a GGUF file you already have under *Installed*. It stays where it is.
 
 ## What the ratings mean

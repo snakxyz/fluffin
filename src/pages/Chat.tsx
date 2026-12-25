@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { ArrowUp, ChevronRight, Download, ImagePlus, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, X } from "lucide-react";
 import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Pulse } from "../components/brand";
+import { Fluff } from "../components/Fluff";
 import { Glide } from "../components/Glide";
 import { Voice } from "../components/Voice";
 import { CopyButton, LiveMarkdown, Markdown } from "../components/Markdown";
@@ -249,6 +250,7 @@ export function Chat() {
     const b: string[] | undefined = await attempt(Promise.all(ok.map(toBase64)));
     if (b) setImgs((x) => [...x, ...b].slice(0, 4));
   };
+  const companion = useStore((s) => s.settings.companion);
   const model = local?.models.find((m) => m.reference === conv?.model);
   const usable = !!conv?.model && models.some((m) => m.reference === conv.model);
   return (
@@ -267,17 +269,19 @@ export function Chat() {
           </div>
         )}
         <div ref={scroller} onScroll={(e) => { const t = e.currentTarget; stick.current = t.scrollHeight - t.scrollTop - t.clientHeight < 60; }} className="min-h-0 flex-1 overflow-y-auto">
-          {msgs.length ? <div className="mx-auto max-w-3xl space-y-9 px-6 pt-6 pb-10">{msgs.map((m, i) => <Bubble key={m.id} m={m} live={live && i === msgs.length - 1} last={i === msgs.length - 1} onEdit={editMsg} onRetry={again} />)}</div> : (
+          {msgs.length ? <div className="mx-auto max-w-3xl space-y-9 px-6 pt-6 pb-14">{msgs.map((m, i) => <Bubble key={m.id} m={m} live={live && i === msgs.length - 1} last={i === msgs.length - 1} onEdit={editMsg} onRetry={again} />)}</div> : (
             <div className="appear mx-auto flex h-full max-w-3xl flex-col justify-end px-6 pb-7">
+              {companion && <Fluff size={168} mood={local && !models.length ? "sleep" : "idle"} className="pop mb-6 -ml-5" />}
               <h2 className="display text-4xl text-balance">{local && !models.length ? "No model to chat with" : model && usable ? plain(model.name) : conv ? "Choose a model above" : "Start a conversation"}</h2>
               <p className="mt-4 max-w-lg text-lg text-muted">{local && !models.length ? "Download a model that fits this computer, or import one you already have." : "It runs on this computer. Nothing you write here leaves it."}</p>
               {local && !models.length && <div className="mt-5"><Button variant="primary" onClick={() => go("explore")}>Explore models</Button></div>}
             </div>
           )}
         </div>
-        <div className="mx-auto w-full max-w-3xl px-6 pb-6">
+        <div className="relative mx-auto w-full max-w-3xl px-6 pb-6">
           {error && <div className="mb-2"><Notice tone="bad" action={msgs.at(-1)?.role === "user" ? <Button onClick={again}>Try again</Button> : undefined}>{error}</Notice></div>}
           <Voice active={live} beat={beat} height={34} className="mb-2" />
+          <div className="relative">{companion && msgs.length > 0 && <Fluff size={76} beat={beat} mood={live ? (msgs.at(-1)?.role === "assistant" && msgs.at(-1)?.content ? "write" : "think") : "idle"} className="absolute right-3 bottom-[-7px] z-10" />}</div>
           <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files.length) void attach(e.dataTransfer.files); }} className="rounded-xl bg-raised/70 transition-colors focus-within:bg-raised">
             {clip && <div className="flex items-center gap-3 px-3 pt-3">
               {clip === "reading" ? <p className="flex items-center gap-2 px-2 text-sm text-muted"><Pulse size={14} />Reading the video</p> : <>

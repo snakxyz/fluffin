@@ -35,6 +35,7 @@ function Appearance({ s }: { s: S }) {
     <Group title="Appearance">
       <Row title="Theme"><Segmented label="Theme" value={s.theme} onChange={(theme) => updateSettings({ theme })} options={[["dark", "Dark"], ["light", "Light"], ["system", "System"]]} /></Row>
       <Row title="Animation" hint="Windows' own reduced-motion setting always wins."><Segmented label="Animation" value={s.animation} onChange={(animation) => updateSettings({ animation })} options={[["full", "Full"], ["reduced", "Reduced"], ["off", "Off"]]} /></Row>
+      <Row title="Companion" hint="The ball of fur on Home and in chats. It shows what the model is doing."><Toggle label="Companion" checked={s.companion} onChange={(companion) => updateSettings({ companion })} /></Row>
       <Row title="Interface size" hint="Also Ctrl and plus or minus."><Select label="Interface size" className="min-w-44" value={String(s.uiScale)} options={[...[0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5].map((v) => ({ value: String(v), label: `${Math.round(v * 100)}%` }))]} onChange={(v) => updateSettings({ uiScale: +v })} /></Row>
     </Group>
   );

@@ -177,3 +177,13 @@ test("official files that cannot run here are listed with the reason", async () 
   expect(await screen.findByText("Muse-X-assistant")).toBeTruthy();
   expect(screen.getByText(/It cannot chat by itself/)).toBeTruthy();
 });
+
+test("the companion sleeps without an engine and can be switched off", async () => {
+  const { user, of } = await start({ runtime_status: () => none });
+  await waitFor(() => expect(document.querySelector("[data-fluff=sleep]")).toBeTruthy());
+  await user.click(nav("Settings"));
+  await user.click(await screen.findByRole("switch", { name: "Companion" }));
+  await waitFor(() => expect(of("set_settings").at(-1).settings.companion).toBe(false));
+  await user.click(nav("Home"));
+  expect(document.querySelector("[data-fluff]")).toBeNull();
+});

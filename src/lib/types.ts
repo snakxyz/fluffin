@@ -68,6 +68,7 @@ export interface Settings {
   localOnly: boolean;
   saveHistory: boolean;
   autoSetup: boolean;
+  companion: boolean;
   updateRepo: string;
   onboarded: boolean;
 }

@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { Download, MessageSquare } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { Fluff } from "../components/Fluff";
 import { Glide } from "../components/Glide";
 import { HardwareReport, ScanProgress } from "../components/Hardware";
 import { MemoryField, regions } from "../components/MemoryField";
@@ -93,7 +94,8 @@ export function Home() {
             <h1 className="display text-4xl" aria-label="Welcome to Muse AI.">{["Welcome", "to", "Muse", "AI."].map((w, i) => <span key={w} className="rise inline-block whitespace-pre" style={{ "--i": i } as CSSProperties}>{w}{i < 3 && " "}</span>)}</h1>
             <p className="mt-3 text-lg text-muted">Your local AI workspace.</p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-end gap-2">
+            {settings.companion && <Fluff size={132} mood={busy ? "write" : runtimes && !installed.length ? "sleep" : "idle"} className="pop mr-4 -mb-3" />}
             <Button onClick={() => go("explore")}>Explore models</Button>
             <Button variant="primary" onClick={() => (models.length ? startChat(null) : go("chat"))}><MessageSquare size={15} />Open chat</Button>
           </div>
