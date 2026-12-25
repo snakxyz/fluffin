@@ -145,7 +145,7 @@ if (online) {
   await step("adds a skill from GitHub after showing it", async () => {
     await a.go("Settings");
     await a.click("Extensions", "[role=tablist]");
-    await a.type("GitHub address", "https://github.com/JuliusBrussee/caveman\n");
+    await a.type("GitHub address", "https://github.com/JuliusBrussee/caveman\uE007");
     await a.see("Nothing from this project was run", 30000);
     await a.shot("25-skill");
     await a.click("Add caveman");
