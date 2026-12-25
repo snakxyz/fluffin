@@ -131,6 +131,8 @@ pub enum Chunk {
     Text(String),
     Reasoning(String),
     Call(Call),
+    /// How much of the conversation the engine has read before it starts to write, from 0 to 1.
+    Reading(f32),
 }
 
 /// Measurements for one reply. `engine_timed` says whether the engine reported token

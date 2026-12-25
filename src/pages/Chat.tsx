@@ -26,7 +26,7 @@ function StateDot({ model }: { model: string | null }) {
   // A remembered "ready" goes stale when the engine unloads by itself, so trust what is loaded.
   const name: ModelStateName = s && s.state !== "ready" && s.state !== "offline" ? s.state : loaded ? "ready" : "offline";
   const [label, dot] = STATE[name];
-  return <span data-tip={s?.detail ?? (name === "offline" ? "Not in memory. It loads with your next message." : undefined)} className="flex items-center gap-1.5 text-sm whitespace-nowrap text-muted">{name === "generating" || name === "loading" ? <Pulse size={12} className="text-accent" /> : <span className={cx("size-2 rounded-full transition-colors", dot)} />}{label}</span>;
+  return <span data-tip={s?.detail ?? (name === "offline" ? "Not in memory. It loads with your next message." : undefined)} className="flex items-center gap-1.5 text-sm whitespace-nowrap text-muted">{name === "generating" || name === "loading" ? <Pulse size={12} className="text-accent" /> : <span className={cx("size-2 rounded-full transition-colors", dot)} />}<span className="tnum">{(name === "generating" && s?.detail) || label}</span></span>;
 }
 
 function List({ current, rev, onChanged }: { current: string | null; rev: number; onChanged: () => void }) {

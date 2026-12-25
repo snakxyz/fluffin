@@ -462,12 +462,21 @@ impl Chats {
             state("generating", None);
             let (from, mut calls) = (out.text.len(), vec![]);
             let r = {
+                let mut reading = false;
                 let mut on = |c: Chunk| {
+                    if let Chunk::Reading(p) = c {
+                        reading = p < 1.0;
+                        return state("generating", reading.then(|| format!("Reading, {:.0}%", p * 100.0)));
+                    }
+                    if std::mem::take(&mut reading) {
+                        state("generating", None);
+                    }
                     self.live.token();
                     match c {
                         Chunk::Text(t) => out.text += &t,
                         Chunk::Reasoning(t) => out.reasoning += &t,
                         Chunk::Call(c) => calls.push(c),
+                        Chunk::Reading(_) => {}
                     }
                     // About 30 updates a second is smooth and keeps the interface light.
                     if out.at.elapsed() > Duration::from_millis(33) {

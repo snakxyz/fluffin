@@ -95,7 +95,7 @@ if (gguf) {
   await step("imports a GGUF file through the system dialog", async () => {
     await a.go("Installed");
     await a.click("Import a GGUF file");
-    const win = await a.until("the file dialog", () => execFileSync("xdotool", ["search", "--name", "Import a model"], { encoding: "utf8" }).trim().split("\n")[0]);
+    const win = await a.until("the file dialog", () => execFileSync("xdotool", ["search", "--onlyvisible", "--name", "Import a model"], { encoding: "utf8" }).trim().split("\n").at(-1));
     await sleep(700);
     execFileSync("xdotool", ["windowfocus", win]);
     execFileSync("xdotool", ["key", "ctrl+l"]);
@@ -195,7 +195,7 @@ if (tools && files) {
     const conf = JSON.stringify({ mcpServers: { Notes: { command: "node", args: [resolve(files, "node_modules/@modelcontextprotocol/server-filesystem/dist/index.js"), dir] } } });
     await a.go("Installed");
     await a.click("Import a GGUF file");
-    const win = await a.until("the file dialog", () => execFileSync("xdotool", ["search", "--name", "Import a model"], { encoding: "utf8" }).trim().split("\n")[0]);
+    const win = await a.until("the file dialog", () => execFileSync("xdotool", ["search", "--onlyvisible", "--name", "Import a model"], { encoding: "utf8" }).trim().split("\n").at(-1));
     await sleep(700);
     execFileSync("xdotool", ["windowfocus", win]);
     execFileSync("xdotool", ["key", "ctrl+l"]);

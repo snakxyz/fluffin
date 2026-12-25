@@ -54,6 +54,9 @@ impl OpenAi {
                 body[k] = v;
             }
         }
+        if self.id == "llamacpp" {
+            body["return_progress"] = json!(true); // only llama.cpp knows this
+        }
         if !req.tools.is_empty() {
             body["tools"] = json!(req.tools);
         }
@@ -85,6 +88,10 @@ impl OpenAi {
             let v: Value = serde_json::from_str(d)?;
             if let Some(m) = v["error"]["message"].as_str().or(v["error"].as_str()) {
                 return Err(Error::Runtime(m.into()));
+            }
+            let pp = &v["prompt_progress"];
+            if let (Some(all), Some(done)) = (pp["total"].as_f64().filter(|t| *t > 0.0), pp["processed"].as_f64()) {
+                on(Chunk::Reading((done / all).clamp(0.0, 1.0) as f32));
             }
             let c = &v["choices"][0];
             let delta = &c["delta"];
