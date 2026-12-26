@@ -65,8 +65,9 @@ fn pressed(app: &AppHandle, key: &Shortcut, e: ShortcutEvent) {
     let keys = app.state::<Keys>();
     let mut s = keys.0.lock();
     let down = e.state() == ShortcutState::Pressed;
-    if *key == stop_key() {
-        if let Some(stop) = s.stop.clone().filter(|_| down) {
+    if let Some(stop) = s.stop.clone().filter(|_| *key == stop_key()) {
+        drop(s);
+        if down {
             stop();
         }
         return;
@@ -222,11 +223,19 @@ fn stop_key() -> Shortcut {
     Shortcut::new(None, Code::F9)
 }
 #[cfg(windows)]
+fn stop_key_is_ours(app: &AppHandle) -> bool {
+    let keys = app.state::<Keys>();
+    let s = keys.0.lock();
+    [s.little, s.talk, s.mark].contains(&Some(stop_key()))
+}
+#[cfg(windows)]
 pub struct Hands(pub AppHandle);
 #[cfg(windows)]
 impl muse_core::pc::Desk for Hands {
     fn begin(&self, stop: Arc<dyn Fn() + Send + Sync>) -> Result<()> {
-        self.0.global_shortcut().register(stop_key()).map_err(|_| Error::Invalid("F9 must be free so you can stop Pombo, but another program or one of Pombo's own keys uses it. He did not touch anything.".into()))?;
+        if !stop_key_is_ours(&self.0) {
+            self.0.global_shortcut().register(stop_key()).map_err(|_| Error::Invalid("F9 must be free so you can stop Pombo, but another program uses it. He did not touch anything.".into()))?;
+        }
         self.0.state::<Keys>().0.lock().stop = Some(stop);
         ear(&self.0, Some("using".into()));
         if let Some(w) = self.0.get_webview_window(EAR) {
@@ -247,7 +256,9 @@ impl muse_core::pc::Desk for Hands {
         reveal(&self.0);
     }
     fn end(&self) {
-        let _ = self.0.global_shortcut().unregister(stop_key());
+        if !stop_key_is_ours(&self.0) {
+            let _ = self.0.global_shortcut().unregister(stop_key());
+        }
         self.0.state::<Keys>().0.lock().stop = None;
         ear(&self.0, None);
         reveal(&self.0);

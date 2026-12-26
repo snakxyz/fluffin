@@ -312,6 +312,7 @@ if (tools && files) {
     await a.until("the reply", () => a.js(`return !document.querySelector('[aria-label="Stop"]')`), 90000);
     if (readFileSync(join(dir, "ship.txt"), "utf8") !== "speed = 8\nlives = 3\n") throw new Error("the file was not changed as shown");
     await a.click("Change: ship.txt");
+    await sleep(600);
     await a.click("Undo this change");
     await a.see("Change: ship.txt, undone");
     if (readFileSync(join(dir, "ship.txt"), "utf8") !== "speed = 4\nlives = 3\n") throw new Error("the change was not undone");
