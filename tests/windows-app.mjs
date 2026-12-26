@@ -117,7 +117,7 @@ await step("memory and looks are kept", async () => {
 await step("text marked in another program is read and replaced", async () => {
   const file = join(tmpdir(), "marked.txt"), script = join(tmpdir(), "marked.ps1");
   writeFileSync(script, `Add-Type -AssemblyName System.Windows.Forms
-$f=New-Object System.Windows.Forms.Form;$f.Text='Marked';$f.TopMost=$true;$f.Width=700;$f.Height=300
+$f=New-Object System.Windows.Forms.Form;$f.Text='Marked';$f.StartPosition='Manual';$f.Left=100;$f.Top=100;$f.TopMost=$true;$f.Width=700;$f.Height=300
 $t=New-Object System.Windows.Forms.TextBox;$t.Multiline=$true;$t.Dock='Fill';$t.HideSelection=$false;$t.Text='keep this. i has a mistake';$f.Controls.Add($t)
 $f.Add_Shown({$f.Activate();$t.Focus();$t.Select(11,15)})
 $c=New-Object System.Windows.Forms.Timer;$c.Interval=200;$c.Add_Tick({[IO.File]::WriteAllText('${file}',$t.Text)});$c.Start()
@@ -127,6 +127,8 @@ $c=New-Object System.Windows.Forms.Timer;$c.Interval=200;$c.Add_Tick({[IO.File]:
   try {
     await until("the other program", () => existsSync(file) && readFileSync(file, "utf8").includes("mistake"));
     await sleep(800);
+    pointer("click", 300, 114);
+    await sleep(300);
     press("^+e");
     const pombo = await windowNamed("pombo");
     await pombo.see("i has a mistake", 15000);
@@ -180,7 +182,7 @@ using System; using System.IO; using System.Windows.Forms; class P { [STAThread]
     await talk(["switch_window", { title: "Paper" }], ["look_at_screen", {}], ["type_text", { text: "Pombo was here" }]);
     const m = await until("the end", async () => { const m = await last(); return m.status !== "streaming" && m; }, 40000);
     console.log(`      ${m.status}: ${m.steps.map((x) => `${x.title} [${x.state}] ${x.state === "failed" ? x.result : ""}`).join("; ")}`);
-    const left = visible("after the task");
+    visible("after the task");
     screen("5a-after");
     await until("the typed text", () => paper() === "start Pombo was here", 5000).catch((e) => { throw new Error(`${e.message}: ${paper()}`); });
     visible("of every program after the task", true);
@@ -217,7 +219,8 @@ using System; using System.IO; using System.Windows.Forms; class P { [STAThread]
     wait = 0;
     queue.length = 0;
     const before = asked;
-    for (const [say, sign] of [["Open Google", /google|edge|chrome/i], ["bro open a new tab please", /new tab|google|edge|chrome/i], ["open calculator", /calculator/i]]) {
+    if (process.env.GITHUB_ACTIONS) shell("New-Item HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge -Force | Out-Null; Set-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge HideFirstRunExperience 1 -Type DWord");
+    for (const [say, sign] of [["Open Google", /google|edge|chrome/i], ["bro open a new tab please", /new tab/i], ["open calculator", /calculator/i]]) {
       await main.invoke("send_message", { request: { conversationId: c.id, content: say, images: [], documents: [] } });
       const d = await until(say, async () => { const m = await last(); return m.status !== "streaming" && m; }, 20000);
       await sleep(1500);
@@ -228,7 +231,8 @@ using System; using System.IO; using System.Windows.Forms; class P { [STAThread]
     }
     assert.equal(asked, before, "the model was asked");
     screen("5c-opened");
-    assert.ok(!/Pombo \[/.test(left), `Pombo's small window stayed: ${left}`);
+    pointer("move");
+    await until("his bar to leave", () => !/Pombo \[/.test(visible("a while later")), 14000);
     await main.invoke("set_settings", { settings: { ...(await main.invoke("get_settings")), usePc: false, customServers: [] } });
   } finally { queue.length = 0; other.kill(); server.close(); server.closeAllConnections(); }
 });

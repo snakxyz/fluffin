@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use tauri::{
     menu::{MenuBuilder, MenuItemBuilder},
     plugin::TauriPlugin,
+    window::Color,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent, Wry,
 };
@@ -159,20 +160,24 @@ fn floating(app: &AppHandle, label: &str, width: f64, height: f64, takes_focus: 
     if let Some(w) = app.get_webview_window(label) {
         return Ok(w);
     }
-    let hidden = app.try_state::<Arc<Muse>>().is_some_and(|m| m.settings.read().hide_from_capture);
-    WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("index.html#{label}").into()))
+    let (hidden, light) = app.try_state::<Arc<Muse>>().map(|m| m.settings.read().clone()).map_or((false, false), |s| (s.hide_from_capture, s.theme == "light"));
+    let back = if light { Color(255, 255, 255, 255) } else { Color(38, 38, 36, 255) };
+    let w = WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("index.html#{label}").into()))
         .title("Pombo")
         .inner_size(width, height)
         .resizable(false)
         .decorations(false)
-        .shadow(true)
+        .shadow(false)
+        .background_color(back)
         .always_on_top(true)
         .skip_taskbar(true)
         .focused(takes_focus)
         .focusable(takes_focus)
         .visible(false)
         .content_protected(hidden)
-        .build()
+        .build()?;
+    round(&w);
+    Ok(w)
 }
 fn place(w: &WebviewWindow, width: f64, height: f64, down: f64) {
     let screen = w.cursor_position().ok().and_then(|p| w.monitor_from_point(p.x, p.y).ok().flatten()).or_else(|| w.primary_monitor().ok().flatten());
@@ -284,7 +289,6 @@ pub fn ear(app: &AppHandle, state: Option<String>) {
         Ok(w) => {
             if new {
                 let _ = w.set_content_protected(true);
-                round(&w);
             }
             if !w.is_visible().unwrap_or(false) {
                 sit(&w, BAR.1);

@@ -31,6 +31,7 @@ export function Ear() {
     const change = (s: string | null) => {
       if (s === "using") { setSteps([]); setReply(""); }
       now.current = s;
+      setOver(false);
       setState(s);
     };
     const offs = [
@@ -65,7 +66,7 @@ export function Ear() {
     : state === "stopped" ? "Pombo does nothing more on your PC" : state === "done" ? (reply && reply !== "Done." ? reply : step?.title ?? "") : asks ? "May he do this?" : "Press Esc or move your mouse to stop him";
   const answer = (a: "once" | "chat" | "no") => { setBusy(true); void api.answerTool(step!.id, a).catch(() => setBusy(false)); };
   return (
-    <div className="h-full overflow-hidden border border-line bg-panel" onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
+    <div className="h-full overflow-hidden border border-line bg-panel" onPointerMove={() => setOver(true)} onPointerLeave={() => setOver(false)}>
       <div ref={box} role="status">
         <div className="flex h-[86px] items-center gap-2 pr-4 pl-2">
           <Companion size={78} live={using && !asks} typing={asks || state === "listening"} trouble={bad || state === "stopped"} reply={state === "done" ? "Great, all done!" : undefined} />
