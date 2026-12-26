@@ -121,7 +121,7 @@ impl LlamaCpp {
         let key = new_id();
         let ctx = m.meta.context_length.map(|c| o.context.min(c.min(u32::MAX as u64) as u32)).unwrap_or(o.context);
         let mut c = background_command(&bin);
-        c.env("LLAMA_API_KEY", &key).args(["--host", "127.0.0.1", "--port", &port.to_string(), "-c", &ctx.to_string(), "--parallel", "1", "--jinja", "--offline", "--no-ui", "--cache-reuse", "256"]).arg("-m").arg(&m.path);
+        c.env("LLAMA_API_KEY", &key).env("LLAMA_ARG_SWA_FULL", "1").args(["--host", "127.0.0.1", "--port", &port.to_string(), "-c", &ctx.to_string(), "--parallel", "1", "--jinja", "--offline", "--no-ui", "--cache-reuse", "256"]).arg("-m").arg(&m.path);
         let mut opts = o.clone();
         if cpu_only {
             opts.offload = "off".into();

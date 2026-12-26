@@ -11,6 +11,7 @@ const registry = online && process.env.MUSE_E2E_ONLINE !== "github";
 let a = await launch({ bin: bin && resolve(bin) });
 let failed = 0;
 async function step(name, fn) {
+  if (process.env.MUSE_E2E_ONLY && !new RegExp(process.env.MUSE_E2E_ONLY).test(name)) return;
   if (failed && !process.env.MUSE_E2E_KEEP_GOING) return console.log(`skip  ${name}`);
   const t = Date.now();
   try { await fn(); console.log(`ok    ${name} (${Date.now() - t} ms)`); } catch (e) {
@@ -274,8 +275,12 @@ if (tools && files) {
     execFileSync("xdotool", ["windowfocus", win]);
     execFileSync("xdotool", ["key", "ctrl+l"]);
     execFileSync("xdotool", ["type", "--delay", "8", dir]);
-    await sleep(500);
-    execFileSync("xdotool", ["key", "Return"]);
+    await a.until("the folder dialog to close", async () => {
+      await sleep(500);
+      try { execFileSync("xdotool", ["search", "--onlyvisible", "--name", "Choose a folder"]); } catch { return true; }
+      execFileSync("xdotool", ["key", "Return"]);
+      return false;
+    }, 8000);
     await a.see(dir, 20000);
     await a.click("Create workspace", "[role=dialog]");
     await a.find("New chat");
