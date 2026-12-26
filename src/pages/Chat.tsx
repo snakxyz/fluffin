@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
-import { ArrowUp, ChevronRight, Download, FileText, FolderOpen, Globe, MousePointer2, Paperclip, Pencil, Phone, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, Volume2, X } from "lucide-react";
+import { ArrowUp, ChevronRight, Download, FileText, FolderOpen, Globe, Paperclip, Pencil, Phone, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, Volume2, X } from "lucide-react";
 import { Fragment, memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { PcConfirm } from "../components/PcConfirm";
+import { mustAsk, PcConfirm } from "../components/PcConfirm";
 import { Pulse } from "../components/brand";
 import { ClearChats } from "../components/Cleanup";
 import { measure } from "../components/Snack";
@@ -284,19 +284,16 @@ export function Chat() {
   const [web, setWeb] = useState(false);
   const [askWeb, setAskWeb] = useState(false);
   const look = web && searchOn && !offline;
-  const pcOn = useStore((s) => s.settings.usePc);
   const [askPc, setAskPc] = useState(false);
-  const [nextPc, setNextPc] = useState(false);
-  const pc = pcOn && (conv ? !!conv.params.pc : nextPc);
-  const setPc = (on: boolean) => { if (conv) void patch({ params: { ...conv.params, pc: on } }); else setNextPc(on); };
-  const send = async (sure = false) => {
+  const send = async (sure = false, asked = false) => {
     if ((!text.trim() && !imgs.length && !clip && !docs.length) || live || clip === "reading" || opening) return;
     if (!imgs.length && !clip && !docs.length) {
       try { if (await remember(text)) return setText(""); } catch (e) { return void toast(errorText(e), "bad"); }
     }
+    if (!asked && (await mustAsk(text))) return setAskPc(true);
     if (model?.tooBig && !sure && !accepted.has(model.reference)) return setHeavy(true);
     let to = id;
-    if (!to) { const c = await attempt(api.createConversation(models[0]?.reference ?? null, { systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null, pc: nextPc })); if (!c) return; to = c.id; }
+    if (!to) { const c = await attempt(api.createConversation(models[0]?.reference ?? null, { systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null })); if (!c) return; to = c.id; }
     const [t, i, v, d] = [text, imgs, clip, docs];
     setText(""); setImgs([]); setDocs([]); setClip(null); setLive(true); setError(null);
     stopSpeaking();
@@ -421,7 +418,6 @@ export function Chat() {
               <IconButton label={model?.vision ? "Attach a document, images or a video" : "Attach a document or a photo of text"} disabled={!models.length} onClick={() => file.current?.click()}><Paperclip size={16} /></IconButton>
               <ExtensionsButton />
               <IconButton label={offline ? "Web search is off in local-only mode" : look ? "Look it up on the web: on" : "Look it up on the web"} aria-pressed={look} disabled={offline || !models.length} onClick={() => (searchOn ? setWeb(!web) : setAskWeb(true))} className={look ? "text-text" : undefined}><Globe size={16} />{look && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent" />}</IconButton>
-              <IconButton label={pc ? "Use my PC in this chat: on" : "Use my PC in this chat"} aria-pressed={pc} disabled={live || !models.length} onClick={() => (pcOn ? setPc(!pc) : setAskPc(true))} className={pc ? "text-text" : undefined}><MousePointer2 size={16} />{pc && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent" />}</IconButton>
               <span className="flex-1 pr-2 text-right text-xs text-faint">Shift+Enter for a new line</span>
               <button type="button" aria-label={live ? "Stop" : "Send"} data-tip={live ? "Stop" : "Send"} data-live={live} disabled={!live && ((!text.trim() && !imgs.length && !clip && !docs.length) || clip === "reading" || !!opening || (!!conv && !usable))} onClick={() => (live ? id && void attempt(api.stop(id)) : void send())} className="swap relative flex size-9 items-center justify-center overflow-hidden rounded-lg bg-text text-bg transition-[background-color,color,transform] active:scale-[0.9] disabled:bg-line disabled:text-faint"><ArrowUp size={17} /><Square size={12} fill="currentColor" /></button>
             </div>
@@ -433,7 +429,7 @@ export function Chat() {
         While the globe is on, the words of your message are sent to DuckDuckGo and Wikipedia. They see those words and your internet address. The rest of the conversation, pictures and documents stay here, and the answer is still written on this computer.
         <span className="mt-3 block">You see every source under the answer. Turn it off with the globe, or for good under Settings, Privacy.</span>
       </Confirm>
-      <PcConfirm open={askPc} onClose={() => setAskPc(false)} onDone={() => setPc(true)} />
+      <PcConfirm open={askPc} onClose={() => { setAskPc(false); void send(false, true); }} />
       {open && conv && <Params c={conv} onSave={(params) => patch({ params })} onClose={() => setOpen(false)} />}
     </div>
   );

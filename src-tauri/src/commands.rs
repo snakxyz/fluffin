@@ -29,7 +29,7 @@ expose![
     best_for, catalog_more, search_online, media_models, make_media, cancel_media, media_progress, list_creations, creation_file, creation_preview, save_creation, delete_creation,
     hearing_status, setup_hearing, start_hearing, stop_hearing, hear, list_skills, look_for_skills, add_skill, enable_skill, remove_skill, contacts, forget_contacts,
     check_update, logs, open_folder, export_diagnostics, open_link, pick_folder, list_workspaces, save_workspace, remove_workspace, open_workspace, undo_change, pick_llama_server,
-    list_reminders, add_reminder, remove_reminder, finish_reminder, delay_reminder, read_document, key_problems, hide_little, little_height, open_chat, show_ear, ear_state, ear_height, ear_level, stop_pc, show_main, type_text,
+    list_reminders, add_reminder, remove_reminder, finish_reminder, delay_reminder, read_document, key_problems, hide_little, little_height, open_chat, show_ear, ear_state, ear_shape, ear_level, hang_up, needs_pc, stop_pc, show_main, type_text,
     install_update, cancel_update, list_memories, add_memory, remove_memory, clear_memories, save_backup, pick_backup, restore_backup, marked_text, replace_text,
 ];
 
@@ -558,8 +558,16 @@ fn ear_state(app: AppHandle) -> Option<String> {
     keys::ear_state(&app)
 }
 #[tauri::command]
-fn ear_height(app: AppHandle, height: f64) {
-    keys::ear_height(&app, height);
+fn ear_shape(app: AppHandle, shape: [f64; 4]) {
+    keys::ear_shape(&app, shape);
+}
+#[tauri::command]
+fn hang_up(app: AppHandle) {
+    let _ = app.emit_to("main", "call:end", ());
+}
+#[tauri::command]
+fn needs_pc(text: String) -> bool {
+    muse_core::maker::asks_for_the_pc(&text)
 }
 #[tauri::command]
 fn ear_level(app: AppHandle, level: f32) {

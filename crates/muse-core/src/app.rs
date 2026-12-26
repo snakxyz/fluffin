@@ -177,6 +177,7 @@ impl Muse {
 
     pub fn shutdown(&self) {
         self.chats.stop_all();
+        crate::maker::end_all();
         self.downloads.shutdown();
         self.llama.kill_now();
         self.ollama.kill_now();

@@ -22,7 +22,8 @@
         "decorations": false,
         "shadow": true,
         "backgroundColor": "#1b1b1a",
-        "dragDropEnabled": false
+        "dragDropEnabled": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding"
       }
     ],
     "security": {

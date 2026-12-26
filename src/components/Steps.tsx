@@ -31,7 +31,16 @@ function Ask({ s }: { s: Step }) {
       <section ref={ref} role="group" aria-label={`Save this change to ${s.change.path}?`} className="pop my-3 rounded-xl bg-panel px-5 py-4">
         <p className="mb-3 text-lg font-semibold tracking-tight">{s.change.before == null ? "Create this file?" : "Save this change?"}</p>
         <ChangeView change={s.change} />
-        <div className="mt-4 flex flex-wrap gap-2"><Button variant="primary" disabled={busy} onClick={() => say("once")}>{s.change.before == null ? "Create file" : "Save change"}</Button><Button variant="ghost" disabled={busy} onClick={() => say("no")}>Don't save</Button></div>
+        <div className="mt-4 flex flex-wrap gap-2"><Button variant="primary" disabled={busy} onClick={() => say("once")}>{s.change.before == null ? "Create file" : "Save change"}</Button><Button disabled={busy} onClick={() => say("chat")}>Allow for this task</Button><Button variant="ghost" disabled={busy} onClick={() => say("no")}>Don't save</Button></div>
+      </section>
+    );
+  if (s.function === "run_program" || s.function === "open_file")
+    return (
+      <section ref={ref} role="group" aria-label={`Let Pombo do this? ${s.title}`} className="pop my-3 rounded-xl bg-panel px-5 py-4">
+        <p className="text-sm text-muted">Let Pombo do this?</p>
+        <p className="mt-0.5 text-lg font-semibold tracking-tight break-words">{s.title}</p>
+        <p className="mt-1.5 text-sm text-muted">{s.function === "open_file" ? "It opens in the program you use for such files." : "The program runs on this PC with your rights, so it can read and change your files. Commands that download packages or run loose code always ask."}</p>
+        <div className="mt-4 flex flex-wrap gap-2"><Button variant="primary" disabled={busy} onClick={() => say("once")}>Just this time</Button><Button disabled={busy} onClick={() => say("chat")}>Allow for this task</Button><Button variant="ghost" disabled={busy} onClick={() => say("no")}>Don't allow</Button></div>
       </section>
     );
   if (s.extension === "Your PC")

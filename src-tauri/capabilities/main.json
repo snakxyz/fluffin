@@ -132,6 +132,7 @@
     "allow-save-backup",
     "allow-pick-backup",
     "allow-restore-backup",
+    "allow-needs-pc",
     "allow-ear-level"
   ]
 }

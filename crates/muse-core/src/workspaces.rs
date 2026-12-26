@@ -110,7 +110,7 @@ impl Workspace {
         let more = if top.len() > 40 { " and more" } else { "" };
         top.truncate(40);
         let holds = if top.is_empty() { "The folder is empty.".into() } else { format!("The folder holds: {}{more}.", top.join(", ")) };
-        let rules = "You can read and change text files in this folder with your tools, and nothing outside it. Paths are relative to the folder, such as notes/plan.md. Read a file before you talk about it or change it. The user sees every change and decides whether it is saved, so call the tool instead of asking first. Never say that a file was changed unless the tool said that it was saved. You cannot run programs or delete files.";
+        let rules = "You can read and change text files in this folder with your tools, and nothing outside it. Paths are relative to the folder, such as notes/plan.md. Read a file before you talk about it or change it. The user sees every change and decides whether it is saved, so call the tool instead of asking first. Never say that a file was changed unless the tool said that it was saved. You cannot delete files.";
         [format!("You are working in the workspace \"{}\", a folder on this computer. {rules} {holds}", self.name), self.instructions.trim().into()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")
     }
 
@@ -266,11 +266,11 @@ impl Workspace {
         r
     }
 
-    fn root(&self) -> Result<PathBuf> {
+    pub fn root(&self) -> Result<PathBuf> {
         Path::new(&self.folder).canonicalize().ok().filter(|p| p.is_dir()).ok_or_else(|| Error::NotFound(format!("The folder of this workspace is not there: {}", self.folder)))
     }
 
-    fn at(&self, path: &str) -> Result<PathBuf> {
+    pub fn at(&self, path: &str) -> Result<PathBuf> {
         let root = self.root()?;
         let given = path.trim().replace('\\', "/");
         let own = self.folder.replace('\\', "/");
@@ -300,7 +300,7 @@ impl Workspace {
         Ok(to)
     }
 
-    fn shown(&self, file: &Path) -> Result<String> {
+    pub fn shown(&self, file: &Path) -> Result<String> {
         let root = self.root()?;
         Ok(file.strip_prefix(&root).map_err(|_| outside())?.to_string_lossy().replace('\\', "/"))
     }

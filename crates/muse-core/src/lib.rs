@@ -15,6 +15,7 @@ pub mod extensions;
 pub mod gguf;
 pub mod hardware;
 pub mod installed;
+pub mod maker;
 pub mod media;
 pub mod memory;
 pub mod hearing;

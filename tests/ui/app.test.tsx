@@ -343,13 +343,17 @@ test("using the PC is off until confirmed, and each step says what it does", asy
   expect(of("answer_tool")).toEqual([{ step: "p1", answer: "chat" }]);
 });
 
-test("the pointer button gives one chat the PC", async () => {
-  const { user, of } = await start({ list_conversations: () => [conv], get_messages: () => [], update_conversation: (x: { params: typeof conv.params }) => ({ ...conv, params: x.params }) });
+test("the PC is asked for once, when a message needs it", async () => {
+  const { user, of } = await start({ list_conversations: () => [conv], get_messages: () => [], needs_pc: (x: { text: string }) => x.text.includes("game"), send_message: () => [u, a] });
   await user.click(nav("Chat"));
-  await user.click(await screen.findByRole("button", { name: "Use my PC in this chat" }));
-  expect(of("update_conversation")).toHaveLength(0);
-  await user.click(within(await screen.findByRole("dialog", { name: "Let Pombo use your PC?" })).getByRole("button", { name: "Turn on" }));
-  await waitFor(() => expect(of("update_conversation").at(-1).params.pc).toBe(true));
-  await user.click(await screen.findByRole("button", { name: "Use my PC in this chat: on" }));
-  await waitFor(() => expect(of("update_conversation").at(-1).params.pc).toBe(false));
+  expect(screen.queryByRole("button", { name: /Use my PC/ })).toBeNull();
+  await user.type(await screen.findByRole("textbox", { name: "Message" }), "hello{Enter}");
+  await waitFor(() => expect(of("send_message")).toHaveLength(1));
+  await act(async () => emit("chat:done", { ...a, conversationId: "c1" }));
+  await user.type(screen.getByRole("textbox", { name: "Message" }), "make a game{Enter}");
+  const d = await screen.findByRole("dialog", { name: "Let Pombo use your PC?" });
+  expect(of("send_message")).toHaveLength(1);
+  await user.click(within(d).getByRole("button", { name: "Turn on" }));
+  await waitFor(() => expect(of("send_message")).toHaveLength(2));
+  expect(of("set_settings").at(-1).settings.usePc).toBe(true);
 });

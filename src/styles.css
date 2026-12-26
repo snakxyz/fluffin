@@ -524,3 +524,108 @@ main > * {
   border-radius: 1.5px;
   background: color-mix(in srgb, var(--raised) 60%, var(--text));
 }
+:root:has(.ear),
+:root:has(.ear) body,
+:root[data-glass],
+:root[data-glass] body {
+  background: transparent !important;
+}
+.bar-body {
+  border-radius: 31px;
+  box-shadow: inset 0 0 0 1px var(--line), 0 10px 26px -10px #0009;
+}
+.bar-run {
+  position: absolute;
+  right: 31px;
+  bottom: 0;
+  left: 31px;
+  height: 2px;
+  overflow: hidden;
+}
+.bar-run::after {
+  position: absolute;
+  inset: 0;
+  width: 34%;
+  border-radius: 2px;
+  background: var(--accent);
+  content: "";
+  animation: bar-run 1.5s cubic-bezier(0.6, 0, 0.35, 1) infinite;
+}
+@keyframes bar-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+.done-ring {
+  animation: done-ring 420ms var(--spring) backwards;
+}
+.done-ring svg path {
+  stroke-dasharray: 24;
+  animation: done-check 320ms 140ms ease-out backwards;
+}
+@keyframes done-ring {
+  from {
+    transform: scale(0.2);
+  }
+}
+@keyframes done-check {
+  from {
+    stroke-dashoffset: 24;
+  }
+}
+.mark {
+  position: fixed;
+  inset: 0;
+  animation: mark-in 320ms cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+}
+.mark i {
+  position: absolute;
+  inset: 54px;
+}
+.mark i::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 15px;
+  height: 15px;
+  border: 3px solid var(--accent);
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 7px 0 0;
+  filter: drop-shadow(0 0 1px #000c);
+  content: "";
+}
+.mark b {
+  position: absolute;
+  inset: 50px;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+}
+.mark[data-how="hit"] i {
+  opacity: 0;
+  transform: scale(0.6);
+  transition: transform 180ms ease-out, opacity 180ms ease-out;
+}
+.mark[data-how="hit"] b {
+  animation: mark-hit 460ms cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes mark-in {
+  from {
+    opacity: 0;
+    transform: scale(2.1) rotate(24deg);
+  }
+}
+@keyframes mark-hit {
+  from {
+    opacity: 1;
+    transform: scale(0.25);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}

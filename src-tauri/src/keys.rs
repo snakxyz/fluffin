@@ -15,7 +15,10 @@ use tauri_plugin_global_shortcut::{Builder, Code, GlobalShortcutExt, Shortcut, S
 
 pub const LITTLE: &str = "pombo";
 pub const EAR: &str = "ear";
-const BAR: (f64, f64) = (470.0, 88.0);
+pub const HAND: &str = "hand";
+const STAGE: (f64, f64) = (620.0, 300.0);
+const MARK: f64 = 160.0;
+const BROWSER: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding";
 const WIDTH: f64 = 600.0;
 const BLINK: Duration = Duration::from_millis(400);
 const PERMIT: Duration = Duration::from_secs(120);
@@ -39,6 +42,9 @@ struct State {
     left: Option<Instant>,
     stop: Option<Arc<dyn Fn() + Send + Sync>>,
     sign: Option<String>,
+    shape: Option<[f64; 4]>,
+    watching: bool,
+    away: bool,
 }
 
 #[derive(Clone, Default, serde::Serialize)]
@@ -169,6 +175,7 @@ fn floating(app: &AppHandle, label: &str, width: f64, height: f64, takes_focus: 
         .decorations(false)
         .shadow(false)
         .background_color(back)
+        .additional_browser_args(BROWSER)
         .always_on_top(true)
         .skip_taskbar(true)
         .focused(takes_focus)
@@ -178,6 +185,30 @@ fn floating(app: &AppHandle, label: &str, width: f64, height: f64, takes_focus: 
         .build()?;
     round(&w);
     Ok(w)
+}
+fn glass(app: &AppHandle, label: &str, width: f64, height: f64) -> tauri::Result<(WebviewWindow, bool)> {
+    if let Some(w) = app.get_webview_window(label) {
+        return Ok((w, false));
+    }
+    let w = WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("index.html#{label}").into()))
+        .title("Pombo")
+        .inner_size(width, height)
+        .resizable(false)
+        .decorations(false)
+        .shadow(false)
+        .transparent(true)
+        .additional_browser_args(BROWSER)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .focusable(false)
+        .visible(false)
+        .content_protected(secret(app))
+        .build()?;
+    Ok((w, true))
+}
+fn secret(app: &AppHandle) -> bool {
+    app.try_state::<Arc<Muse>>().is_some_and(|m| m.settings.read().hide_from_capture)
 }
 fn place(w: &WebviewWindow, width: f64, height: f64, down: f64) {
     let screen = w.cursor_position().ok().and_then(|p| w.monitor_from_point(p.x, p.y).ok().flatten()).or_else(|| w.primary_monitor().ok().flatten());
@@ -266,10 +297,31 @@ impl muse_core::pc::Desk for Hands {
         }
     }
     fn look(&self, picture: bool) -> Result<muse_core::pc::Look> {
-        muse_core::pc::windows::look(picture)
+        if !picture {
+            return muse_core::pc::windows::look(false);
+        }
+        let mine: Vec<_> = [EAR, HAND].iter().filter_map(|l| self.0.get_webview_window(l)).collect();
+        mine.iter().for_each(|w| drop(w.set_content_protected(true)));
+        std::thread::sleep(Duration::from_millis(80));
+        let r = muse_core::pc::windows::look(true);
+        let hidden = secret(&self.0);
+        mine.iter().for_each(|w| drop(w.set_content_protected(hidden)));
+        r
     }
     fn act(&self, a: &muse_core::pc::Act, stopped: &dyn Fn() -> bool) -> Result<()> {
-        muse_core::pc::windows::act(a, stopped)
+        let aimed = if let muse_core::pc::Act::Click { x, y, .. } = a { aim(&self.0, *x, *y) } else { false };
+        let r = muse_core::pc::windows::act(a, stopped);
+        if aimed {
+            let _ = self.0.emit_to(HAND, "hand", if r.is_ok() { "hit" } else { "off" });
+            let app = self.0.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(650));
+                if let Some(w) = app.get_webview_window(HAND) {
+                    let _ = w.hide();
+                }
+            });
+        }
+        r
     }
 }
 
@@ -279,41 +331,107 @@ pub fn ear_state(app: &AppHandle) -> Option<String> {
 pub fn ear(app: &AppHandle, state: Option<String>) {
     app.state::<Keys>().0.lock().sign = state.clone();
     let Some(s) = state else {
-        if let Some(w) = app.get_webview_window(EAR) {
-            let _ = w.hide();
-        }
+        let _ = app.emit_to(EAR, "ear:state", "");
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(420));
+            if app.state::<Keys>().0.lock().sign.is_none() {
+                if let Some(w) = app.get_webview_window(EAR) {
+                    let _ = w.hide();
+                }
+            }
+        });
         return;
     };
-    let new = app.get_webview_window(EAR).is_none();
-    match floating(app, EAR, BAR.0, BAR.1, false) {
-        Ok(w) => {
-            if new {
-                let _ = w.set_content_protected(true);
-            }
+    match glass(app, EAR, STAGE.0, STAGE.1) {
+        Ok((w, _)) => {
             if !w.is_visible().unwrap_or(false) {
-                sit(&w, BAR.1);
+                sit(&w);
                 let _ = w.show();
+                let _ = w.set_ignore_cursor_events(true);
             }
             let _ = w.emit_to(EAR, "ear:state", s);
+            watch_pointer(app);
         }
         Err(e) => tracing::error!("Pombo's bar did not open: {e}"),
     }
 }
-pub fn ear_height(app: &AppHandle, height: f64) {
-    if let (Some(w), true) = (app.get_webview_window(EAR), height.is_finite()) {
-        sit(&w, height.clamp(BAR.1, 260.0));
+pub fn ear_shape(app: &AppHandle, shape: [f64; 4]) {
+    if shape.iter().all(|v| v.is_finite()) {
+        app.state::<Keys>().0.lock().shape = Some(shape);
     }
 }
-fn sit(w: &WebviewWindow, height: f64) {
-    let _ = w.set_size(LogicalSize::new(BAR.0, height));
-    let screen = if w.is_visible().unwrap_or(false) { w.current_monitor().ok().flatten() } else { w.cursor_position().ok().and_then(|p| w.monitor_from_point(p.x, p.y).ok().flatten()) };
+fn watch_pointer(app: &AppHandle) {
+    if std::mem::replace(&mut app.state::<Keys>().0.lock().watching, true) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut passes = true;
+        loop {
+            std::thread::sleep(Duration::from_millis(30));
+            let shape = {
+                let keys = app.state::<Keys>();
+                let mut s = keys.0.lock();
+                if s.sign.is_none() {
+                    s.watching = false;
+                    break;
+                }
+                s.shape
+            };
+            let Some(w) = app.get_webview_window(EAR) else { continue };
+            let (Some([x, y, width, height]), Ok(p), Ok(at), Ok(scale)) = (shape, w.cursor_position(), w.outer_position(), w.scale_factor()) else { continue };
+            let (px, py) = ((p.x - at.x as f64) / scale, (p.y - at.y as f64) / scale);
+            let over = px >= x && py >= y && px < x + width && py < y + height;
+            if over == passes && w.set_ignore_cursor_events(!over).is_ok() {
+                passes = !over;
+            }
+        }
+        if let Some(w) = app.get_webview_window(EAR) {
+            let _ = w.set_ignore_cursor_events(true);
+        }
+    });
+}
+fn sit(w: &WebviewWindow) {
+    let screen = w.cursor_position().ok().and_then(|p| w.monitor_from_point(p.x, p.y).ok().flatten());
     if let Some(m) = screen.or_else(|| w.primary_monitor().ok().flatten()) {
         let (area, scale) = (m.work_area(), m.scale_factor());
-        let x = area.position.x + ((area.size.width as f64 - BAR.0 * scale) / 2.0) as i32;
-        let y = area.position.y + (area.size.height as f64 - (height + 24.0) * scale) as i32;
+        let x = area.position.x + ((area.size.width as f64 - STAGE.0 * scale) / 2.0) as i32;
+        let y = area.position.y + (area.size.height as f64 - STAGE.1 * scale) as i32;
         let _ = w.set_position(PhysicalPosition::new(x, y));
+        let _ = w.set_size(LogicalSize::new(STAGE.0, STAGE.1));
     }
 }
+#[cfg(windows)]
+fn aim(app: &AppHandle, x: i32, y: i32) -> bool {
+    match glass(app, HAND, MARK, MARK) {
+        Ok((w, new)) => {
+            let scale = w.monitor_from_point(x as f64, y as f64).ok().flatten().map_or(1.0, |m| m.scale_factor());
+            let half = (MARK * scale / 2.0) as i32;
+            let _ = w.set_position(PhysicalPosition::new(x - half, y - half));
+            let _ = w.set_size(LogicalSize::new(MARK, MARK));
+            let _ = w.show();
+            let _ = w.set_ignore_cursor_events(true);
+            if new {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            let _ = w.emit_to(HAND, "hand", "aim");
+            true
+        }
+        Err(e) => {
+            tracing::warn!("the mark for his click did not open: {e}");
+            false
+        }
+    }
+}
+fn tell_away(w: &Window) {
+    let away = w.is_minimized().unwrap_or(false) || !w.is_visible().unwrap_or(true);
+    let app = w.app_handle();
+    if std::mem::replace(&mut app.state::<Keys>().0.lock().away, away) != away {
+        let _ = app.emit_to("main", "main:away", away);
+    }
+}
+
 #[cfg(windows)]
 fn round(w: &WebviewWindow) {
     use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
@@ -565,12 +683,14 @@ pub fn window_event(w: &Window, e: &WindowEvent) {
             }
             let _ = w.hide();
         }
+        ("main", WindowEvent::Resized(_) | WindowEvent::Focused(_)) => tell_away(w),
         ("main", WindowEvent::CloseRequested { api, .. }) => {
             let app = w.app_handle();
             let stays = app.try_state::<Arc<Muse>>().is_some_and(|m| m.settings.read().stay) && app.tray_by_id("muse").is_some();
             api.prevent_close();
             if stays {
                 let _ = w.hide();
+                tell_away(w);
             } else {
                 app.exit(0);
             }

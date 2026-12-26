@@ -1,4 +1,4 @@
-use crate::{pc, skills::Skills, db::Db, memory::Memories, web::{self, Source, Web}, documents::{self, Document, DocumentInfo}, error::*, events::Events, extensions::{self, Extensions, Offer}, perf::Live, runtime::*, settings::Settings, util::*, workspaces::{self, Change, Workspace, Workspaces}};
+use crate::{pc, skills::Skills, db::Db, memory::Memories, web::{self, Source, Web}, maker, documents::{self, Document, DocumentInfo}, error::*, events::Events, extensions::{self, Extensions, Offer}, perf::Live, runtime::*, settings::Settings, util::*, workspaces::{self, Change, Workspace, Workspaces}};
 use parking_lot::{Mutex, RwLock};
 use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -109,6 +109,7 @@ struct Drive {
     desk: Option<Arc<dyn pc::Desk>>,
     started: bool,
     task: bool,
+    making: bool,
     seen: Option<pc::Look>,
     pictures: bool,
     fresh: Option<String>,
@@ -471,6 +472,7 @@ impl Chats {
         let s = self.settings.read().clone();
         let load = LoadOptions::new(&s, c.params.context);
         let system = self.system("", &c.params, "", s.memory);
+        let load = if s.use_pc && c.params.context.is_none() { LoadOptions { context: load.context.max(PC_ROOM).min(s.max_context.max(load.context)), ..load } } else { load };
         let msgs = [("system", system.as_str()), ("user", "Hi")].into_iter().filter(|m| !m.1.is_empty()).map(|(r, t)| Msg { role: r.into(), content: t.into(), ..Default::default() }).collect();
         let req = ChatRequest { model: split_ref(model)?.1.into(), messages: msgs, max_tokens: Some(1), thinking: c.params.thinking.unwrap_or(s.thinking), load, ..Default::default() };
         rt.load(&req.model, &req.load, &CancellationToken::new()).await?;
@@ -490,9 +492,19 @@ impl Chats {
             return Err(Error::NotFound(format!("The folder of this workspace is not there: {}. Put it back, or choose another folder for the workspace.", w.folder)));
         }
         let mut offers = if plain { vec![] } else { self.extensions.offers() };
-        let place = space.as_ref().map(|w| w.prompt()).unwrap_or_default();
-        offers.splice(0..0, space.iter().flat_map(|w| w.offers()));
-        if s.use_pc && c.params.pc && !plain && self.desk.get().is_some() {
+        let history = self.messages(conv)?;
+        let recent: Vec<&Message> = history.iter().rev().take(3).collect();
+        let lately = |f: &dyn Fn(&str) -> bool, tool: &dyn Fn(&Step) -> bool| recent.iter().any(|m| if m.role == "user" { f(&m.content) } else { m.steps.iter().any(tool) });
+        let files = s.use_pc && lately(&maker::wants_files, &|x| x.extension == maker::NAME);
+        let own = space.is_none() && files;
+        let space = if own { Some(maker::bench()?) } else { space };
+        let mut place = space.as_ref().filter(|_| !own).map(|w| w.prompt()).unwrap_or_default();
+        if let Some(w) = space.as_ref().filter(|_| s.use_pc) {
+            place = [place, maker::prompt(w, own)].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n\n");
+        }
+        let making = s.use_pc && space.is_some();
+        offers.splice(0..0, space.iter().flat_map(|w| w.offers().into_iter().chain(if making { maker::offers(&w.name) } else { vec![] })));
+        if s.use_pc && self.desk.get().is_some() && (c.params.pc || lately(&maker::wants_pc, &|x| x.extension == pc::NAME)) {
             offers.extend(pc::offers());
         }
         let hands = offers.iter().any(|o| o.extension == pc::ID);
@@ -505,13 +517,16 @@ impl Chats {
         if tools + 1500 > load.context as usize {
             return Err(Error::Invalid(format!("The extensions and skills that are on need about {tools} tokens, but this conversation has room for {}. Turn one off, or raise the context length in the conversation settings.", load.context)));
         }
+        if s.use_pc && (plain || tools > 0) && c.params.context.is_none() {
+            load.context = load.context.max(if making { MAKE_ROOM } else { PC_ROOM }).min(s.max_context.max(load.context));
+        }
+        let most = c.params.max_tokens.map(|m| if making { m.max(6000) } else if hands { m.max(700) } else { m });
         let docs = self.documents(conv)?;
-        let reserve = c.params.max_tokens.unwrap_or(1024);
+        let reserve = most.unwrap_or(if making { 4096 } else { 1024 });
         if !docs.is_empty() && c.params.context.is_none() {
             let wanted = (documents::whole_cost(&docs) + tools + reserve as usize + 2048).min(DOCUMENT_ROOM as usize) as u32;
             load.context = load.context.max(wanted.next_multiple_of(1024)).min(s.max_context.max(load.context));
         }
-        let history = self.messages(conv)?;
         if history.last().map(|m| m.role.as_str()) != Some("user") {
             return Err(Error::Invalid("There is no message to answer.".into()));
         }
@@ -548,7 +563,7 @@ impl Chats {
                 return Err(e);
             }
         };
-        let req = ChatRequest { model: split_ref(model)?.1.into(), messages: msgs, temperature: c.params.temperature, top_p: c.params.top_p, max_tokens: c.params.max_tokens, seed: None, thinking: c.params.thinking.clone().unwrap_or(s.thinking), load, tools: offers.iter().map(Offer::definition).collect() };
+        let req = ChatRequest { model: split_ref(model)?.1.into(), messages: msgs, temperature: c.params.temperature, top_p: c.params.top_p, max_tokens: most, seed: None, thinking: c.params.thinking.clone().unwrap_or(s.thinking), load, tools: offers.iter().map(Offer::definition).collect() };
         let (me, model, first) = (self.clone(), model.to_string(), m.clone());
         tokio::spawn(async move { me.run(rt, req, offers, space, model, first, token, (trimmed, parts), web).await });
         Ok(m)
@@ -567,9 +582,9 @@ impl Chats {
         let (conv, id) = (m.conversation_id.clone(), m.id.clone());
         let mut total: Option<ChatStats> = None;
         let mut round = 0;
-        let mut drive = Drive { desk: self.desk.get().cloned(), started: false, task: false, seen: None, pictures: false, fresh: None, direct: false, small: false, left: 0, acted: false, token: token.clone(), past: vec![] };
+        let mut drive = Drive { desk: self.desk.get().cloned(), started: false, task: false, making: false, seen: None, pictures: false, fresh: None, direct: false, small: false, left: 0, acted: false, token: token.clone(), past: vec![] };
         let hands = offers.iter().any(|o| o.extension == pc::ID);
-        let rounds = if hands { PC_ROUNDS } else { ROUNDS };
+        let rounds = if hands || offers.iter().any(|o| o.function == maker::RUN) { PC_ROUNDS } else { ROUNDS };
         let asked = self.messages(&conv).ok().and_then(|all| all.into_iter().rfind(|x| x.role == "user")).map(|x| x.content).unwrap_or_default();
         let direct = pc::direct(&asked).filter(|_| self.settings.read().use_pc && drive.desk.is_some());
         if let Some((tool, args)) = &direct {
@@ -625,7 +640,7 @@ impl Chats {
                 rt.chat(&req, &mut on, &token).await
             };
             match r {
-                Err(Error::Http { detail, .. }) if !req.tools.is_empty() && detail.contains("does not support tools") => break Err(Error::Invalid(if space.is_some() { "This model cannot work with files. Choose another model for this workspace." } else { "This model cannot use extensions. Turn them off, or choose another model." }.into())),
+                Err(Error::Http { detail, .. }) if !req.tools.is_empty() && detail.contains("does not support tools") => break Err(Error::Invalid(if hands || space.is_some() { "This model cannot use the PC or work with files. Choose another model." } else { "This model cannot use extensions. Turn them off, or choose another model." }.into())),
                 Err(e) => break Err(e),
                 Ok(mut s) => {
                     s.load_ms = load_ms.or(s.load_ms);
@@ -816,7 +831,10 @@ impl Chats {
         if self.is_active(&m.conversation_id) {
             return Err(Error::Invalid("Wait for the current reply, or stop it first.".into()));
         }
-        let space = self.workspaces.get(&self.get(&m.conversation_id)?.workspace.ok_or_else(gone)?)?;
+        let space = match self.get(&m.conversation_id)?.workspace {
+            Some(w) => self.workspaces.get(&w)?,
+            None => maker::bench()?,
+        };
         let s = m.steps.iter_mut().find(|s| s.id == step && s.state == "done").ok_or_else(gone)?;
         let p = s.change.as_mut().filter(|p| !p.undone).ok_or_else(gone)?;
         space.undo(p)?;
@@ -859,9 +877,21 @@ impl Chats {
             }
         };
         let space = space.filter(|_| offer.extension == workspaces::ID);
+        let (mut run, mut show) = (None, None);
         if let Some(w) = space.filter(|_| !offer.tool.reads) {
-            match w.plan(&offer.tool.name, &args) {
-                Ok(p) => m.steps[i].change = Some(p),
+            let planned = match offer.tool.name.as_str() {
+                maker::RUN => maker::plan(w, &args).map(|r| {
+                    m.steps[i].title = r.title.clone();
+                    run = Some(r);
+                }),
+                maker::SHOW => maker::file_to_show(w, &args).map(|(title, file)| {
+                    m.steps[i].title = title;
+                    show = Some(file);
+                }),
+                t => w.plan(t, &args).map(|p| m.steps[i].change = Some(p)),
+            };
+            match planned {
+                Ok(()) => {}
                 Err(e) => {
                     (m.steps[i].state, m.steps[i].result) = ("failed".into(), Some(e.to_string()));
                     self.show_steps(m);
@@ -869,7 +899,7 @@ impl Chats {
                 }
             }
         }
-        if let Some(what) = space.and_then(|_| ["path", "text", "folder"].into_iter().find_map(|k| args.get(k)?.as_str())).filter(|w| !w.trim().is_empty()) {
+        if let Some(what) = space.filter(|_| run.is_none() && show.is_none()).and_then(|_| ["path", "text", "folder"].into_iter().find_map(|k| args.get(k)?.as_str())).filter(|w| !w.trim().is_empty()) {
             let word = match offer.tool.name.as_str() { "read_file" => "Read", "search_files" => "Search for", "list_files" => "List files in", _ => "Change" };
             m.steps[i].title = format!("{word} {}", what.trim().chars().take(120).collect::<String>());
         }
@@ -892,6 +922,7 @@ impl Chats {
         let key = (m.conversation_id.clone(), format!("{}/{}", offer.extension, offer.tool.name));
         let allowed = match &plan {
             Some(p) => !p.careful && (drive.direct || (drive.task && drive.left > 0)),
+            None if space.is_some() && !offer.tool.reads => drive.making && !run.as_ref().is_some_and(|r| r.careful),
             None => offer.tool.reads && (space.is_some() || self.allowed.lock().contains(&key)),
         };
         if !allowed {
@@ -904,6 +935,7 @@ impl Chats {
             match a {
                 Some(Answer::Once) => {}
                 Some(Answer::Chat) if hands => (drive.task, drive.left) = (true, if drive.small { 3 } else { 10 }),
+                Some(Answer::Chat) if space.is_some() => drive.making = true,
                 Some(Answer::Chat) if offer.tool.reads => {
                     self.allowed.lock().insert(key);
                 }
@@ -926,6 +958,14 @@ impl Chats {
         self.show_steps(m);
         let r = match (space, m.steps[i].change.as_ref()) {
             _ if plan.is_some() => self.use_pc(plan.expect("checked"), drive, token).await.map(|t| (t, false)),
+            _ if run.is_some() => maker::run(run.expect("checked"), token).await,
+            _ if show.is_some() => match drive.desk.clone() {
+                Some(d) => {
+                    let (file, t) = (show.expect("checked"), token.clone());
+                    tokio::task::spawn_blocking(move || d.act(&pc::Act::Open(file), &|| t.is_cancelled())).await.map_err(|e| Error::Runtime(e.to_string())).and_then(|r| r).map(|_| ("It is open on the user's screen.".into(), false))
+                }
+                None => Err(Error::Invalid("Files can be opened only on Windows.".into())),
+            },
             (Some(w), Some(p)) => w.apply(p).map(|_| (format!("Saved {}.", p.path), false)),
             (Some(w), None) => {
                 let (w, tool) = (w.clone(), offer.tool.name.clone());
@@ -954,6 +994,8 @@ impl Chats {
 
 const ROUNDS: usize = 15;
 const PC_ROUNDS: usize = 25;
+const PC_ROOM: u32 = 8192;
+const MAKE_ROOM: u32 = 12288;
 const SCREEN: &str = "This is a picture of the screen you just looked at.";
 const EXACT: &str = "Follow the user's words exactly. Do all of what they ask and nothing they did not ask for. Keep to the form, length, language and order they name. Do not add warnings, opinions, advice or closing questions. If one part cannot be done, do the rest and say in one short sentence which part and why. Never say something was done when it was not.";
 
@@ -1415,6 +1457,48 @@ mod tests {
         let m = c.messages(&conv).unwrap().into_iter().find(|m| m.id == id).unwrap();
         assert_eq!((m.content.as_str(), m.steps[0].title.as_str(), m.status.as_str(), rt.seen.lock().len()), ("Done.", "Open Google", "done", 0));
         assert_eq!(*desk.log.lock(), ["begin", "Open(\"https://www.google.com/\")", "Done"]);
+    }
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn code_is_written_run_and_corrected_after_one_yes() {
+        let d = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open_in_memory().unwrap());
+        let ext = Arc::new(Extensions::new(db.clone(), crate::net::Net::new(false).unwrap(), Events(Arc::new(NullSink)), "no-extensions".into()));
+        let spaces = Arc::new(Workspaces::new(db.clone(), ext.clone()));
+        let settings = Arc::new(RwLock::new(Settings { use_pc: true, ..Default::default() }));
+        let c = Arc::new(Chats::new(db.clone(), Events(Arc::new(NullSink)), settings.clone(), Default::default(), ext, no_skills(), spaces.clone(), no_web()).unwrap());
+        let w = spaces.save(Workspace { name: "Code".into(), folder: d.path().to_string_lossy().into_owned(), ..Default::default() }).unwrap();
+        let conv = c.create(Some("script:m".into()), Default::default()).unwrap().id;
+        db.lock().execute("UPDATE conversations SET workspace=?2 WHERE id=?1", params![conv, w.id]).unwrap();
+        let play = |rounds: Vec<(&'static str, &'static str)>, mut answers: Vec<Answer>| {
+            let (c, conv) = (c.clone(), conv.clone());
+            async move {
+                let rt = Arc::new(Script { rounds: Mutex::new(rounds.into_iter().rev().collect()), seen: Default::default() });
+                c.add_user(&conv, "Make a script", vec![]).unwrap();
+                let id = c.generate(&conv, rt.clone(), "script:m", None).unwrap().id;
+                let mut asked = 0;
+                while c.is_active(&conv) {
+                    let open = c.asking.lock().keys().next().cloned();
+                    if let Some(s) = open {
+                        asked += 1;
+                        c.answer(&s, answers.remove(0)).unwrap();
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                let seen = rt.seen.lock().clone();
+                (c.messages(&conv).unwrap().into_iter().find(|m| m.id == id).unwrap(), asked, seen)
+            }
+        };
+        let (m, asked, seen) = play(vec![("write_file", r#"{"path":"a/main.py","content":"print(1/0)"}"#), ("run_program", r#"{"command":"python main.py","folder":"a"}"#), ("edit_file", r#"{"path":"a/main.py","old_text":"1/0","new_text":"40+2"}"#), ("run_program", r#"{"command":"python main.py","folder":"a"}"#), ("run_program", r#"{"command":"python -c print(1)"}"#)], vec![Answer::Chat, Answer::No]).await;
+        assert_eq!((asked, m.steps.iter().map(|s| s.state.as_str()).collect::<Vec<_>>()), (2, vec!["done", "failed", "done", "done", "refused"]));
+        assert!(m.steps[1].result.as_ref().unwrap().contains("ZeroDivisionError") && m.steps[3].result.as_ref().unwrap().contains("42"));
+        assert_eq!(m.steps[1].title, "Run python main.py");
+        assert!(seen[0].messages[0].content.contains("really make it") && seen[0].load.context >= MAKE_ROOM);
+        c.undo_change(&m.id, &m.steps[2].id).unwrap();
+        assert_eq!(std::fs::read_to_string(d.path().join("a/main.py")).unwrap(), "print(1/0)");
+        settings.write().use_pc = false;
+        let (m, asked, _) = play(vec![("run_program", r#"{"command":"python main.py","folder":"a"}"#)], vec![]).await;
+        assert_eq!((asked, m.steps[0].state.as_str()), (0, "failed"));
     }
     #[test]
     fn small_models_are_known() {

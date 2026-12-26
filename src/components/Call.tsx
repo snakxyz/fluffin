@@ -5,17 +5,19 @@ import { api, errorText } from "../lib/api";
 import { bytes, plain } from "../lib/format";
 import { openMicrophone, Turns, wav, type Microphone } from "../lib/listen";
 import { promise, readWish } from "../lib/remind";
-import { beginSpeaking, hear, MOODS, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
+import { beginSpeaking, hear, MOODS, mouthNow, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
 import { callModel, emptyParams, go, installVoice, usableModels, useStore } from "../lib/store";
-import type { HearingStatus, Message } from "../lib/types";
+import { PC, question, readAnswer } from "../lib/answer";
+import type { HearingStatus, Message, Step } from "../lib/types";
 import { Companion } from "./Companion";
+import { mustAsk, PcConfirm } from "./PcConfirm";
 import { Voice } from "./Voice";
 import { Bar, Button, Notice, cx } from "./ui";
 
 const MANNER = "You are Pombo, a small, round, fluffy creature who lives in this computer, and a warm, playful friend. You are on a voice call. Everything you write is spoken aloud, so answer the way people talk: one to three short sentences. Never use lists, code, emoji, symbols or stage directions. Answer in the language the other person speaks.";
 const HELLO = ["Hey! I can hear you. What's up?", "Hi there! Good to hear from you. What's on your mind?", "Hello! I'm all ears."];
-type Phase = "connecting" | "listening" | "hearing" | "thinking" | "talking";
-const SAY: Record<Phase, string> = { connecting: "Connecting", listening: "Listening", hearing: "I hear you", thinking: "Thinking", talking: "Talking" };
+type Phase = "connecting" | "listening" | "hearing" | "thinking" | "talking" | "asking" | "working";
+const SAY: Record<Phase, string> = { connecting: "Connecting", listening: "Listening", hearing: "I hear you", thinking: "Thinking", talking: "Talking", asking: "Say yes or no", working: "Working on it. Say stop to end it" };
 const SLOW = 6000;
 const close = () => useStore.setState({ calling: false });
 
@@ -79,7 +81,13 @@ function Live() {
   const speaking = useSpeech((s) => s.id != null);
   const beat = useRef(0);
   const mic = useRef<Microphone | null>(null);
-  const state = useRef({ conv: "", reply: "", over: false, busy: false, turn: 0, used: false, since: 0 });
+  const state = useRef({ conv: "", reply: "", over: false, busy: false, turn: 0, used: false, since: 0, ask: null as Step | null, acting: false, away: false, asked: false, frames: 0 });
+  const [steps, setSteps] = useState<Step[]>([]);
+  const [away, setAway] = useState(false);
+  const [wish, setWish] = useState<string | null>(null);
+  const again = useRef<(text: string) => Promise<void>>(async () => {});
+  const job = steps.at(-1), hands = steps.some((x) => x.extension === PC);
+  const rest = (): Phase => (state.current.ask ? "asking" : state.current.acting ? "working" : "listening");
   const [reference] = useState(callModel);
   const model = useStore((s) => s.local?.models.find((m) => m.reference === reference)?.name);
   const [warming, setWarming] = useState(true);
@@ -98,18 +106,35 @@ function Live() {
     const turns = new Turns({
       onPause: (audio) => { early = listenTo(audio); },
       onResume: () => { early = null; },
-      onStart: () => { early = null; interrupt(); setPhase("hearing"); },
-      onDrop: () => setPhase("listening"),
+      onStart: () => { early = null; if (s.ask || s.acting) stopSpeaking(); else interrupt(); setPhase("hearing"); },
+      onDrop: () => setPhase(rest()),
       onEnd: async (audio) => {
         const turn = ++s.turn, first = early;
         early = null;
-        s.since = performance.now();
         setPhase("thinking");
         try {
           const { text } = await (first ?? listenTo(audio));
           if (s.over || turn !== s.turn) return;
-          if (!text) return setPhase("listening");
+          if (!text) return setPhase(rest());
           setHeard(text);
+          const a = readAnswer(text);
+          if (a === "stop") {
+            const did = s.acting || s.busy;
+            if (s.busy) await api.stop(s.conv).catch(() => {});
+            if (!did) return setPhase("listening");
+            return say("Okay, I stopped.");
+          }
+          if (s.ask && a) {
+            const step = s.ask;
+            s.ask = null;
+            await api.answerTool(step.id, a === "yes" ? "chat" : "no");
+            return setPhase("working");
+          }
+          if ((s.ask || s.acting) && text.trim().split(/\s+/).length < 3) {
+            if (s.ask) return say(`Yes or no? ${question(s.ask)}`);
+            return setPhase("working");
+          }
+          if (s.busy) await api.stop(s.conv).catch(() => {});
           setSaid("");
           const w = readWish(text);
           if (w) {
@@ -119,19 +144,32 @@ function Live() {
             setPhase("talking");
             return speakText("call", say);
           }
-          for (let i = 0; s.busy && i < 60; i++) await new Promise((r) => setTimeout(r, 50));
-          if (s.over || turn !== s.turn) return;
-          s.busy = s.used = true;
-          s.reply = "";
-          const [, reply] = await api.send(s.conv, text, []);
-          s.reply = reply.id;
-          setError(null);
+          if (!s.asked && (await mustAsk(text))) {
+            s.asked = true;
+            setWish(text);
+            return say("I can do that. First I need your okay on the screen.");
+          }
+          await submit(text, turn);
         } catch (e) {
           s.busy = false;
           if (!s.over) { setError(errorText(e)); setPhase("listening"); }
         }
       },
     });
+    const say = (t: string) => { setSaid(t); setPhase("talking"); speakText("call", t); };
+    const submit = async (text: string, turn: number) => {
+      for (let i = 0; s.busy && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
+      if (s.over || turn !== s.turn) return;
+      s.busy = s.used = true;
+      s.reply = "";
+      s.since = performance.now();
+      setSteps([]);
+      setPhase("thinking");
+      const [, reply] = await api.send(s.conv, text, []);
+      s.reply = reply.id;
+      setError(null);
+    };
+    again.current = (text) => submit(text, s.turn).catch((e) => { s.busy = false; if (!s.over) { setError(errorText(e)); setPhase("listening"); } });
     const start = async () => {
       try {
         offs.push(
@@ -145,11 +183,25 @@ function Live() {
             setPhase("talking");
             hear(p.messageId, all, false);
           }),
+          await listen<{ conversationId: string; steps: Step[] }>("chat:steps", ({ payload: p }) => {
+            if (p.conversationId !== s.conv) return;
+            setSteps(p.steps);
+            const step = p.steps.at(-1), was = s.ask?.id;
+            s.acting = true;
+            s.since = 0;
+            s.ask = step?.state === "asking" ? step : null;
+            if (s.ask && s.ask.id !== was) { if (!turns.talking) say(question(s.ask)); }
+            else if (!s.ask && !useSpeech.getState().id && !turns.talking) setPhase("working");
+          }),
+          await listen<boolean>("main:away", ({ payload }) => { s.away = payload; setAway(payload); }),
+          await listen("call:end", close),
           await listen<Message>("chat:done", ({ payload: m }) => {
             if (m.conversationId !== s.conv) return;
-            s.busy = false;
+            s.busy = s.acting = false;
+            s.ask = null;
+            setSteps([]);
             if (m.status.startsWith("error: ")) { setError(m.status.slice(7)); setPhase("listening"); return; }
-            if (m.status === "done" && m.content.trim() && useSpeech.getState().id === m.id) hear(m.id, m.content, true);
+            if (m.status === "done" && m.content.trim() && useSpeech.getState().id === m.id) hear(m.id, texts.get(m.id) ?? m.content, true);
             else if (!useSpeech.getState().id && !turns.talking) setPhase("listening");
           }),
         );
@@ -160,7 +212,7 @@ function Live() {
           void api.warmCall(c.id).catch((e) => !s.over && setError(errorText(e))).finally(() => setWarming(false));
         });
         const [m] = await Promise.all([
-          openMicrophone((f) => { if (s.over) return; turns.push(f, !!useSpeech.getState().id); beat.current = Math.max(beat.current, turns.loudness); }),
+          openMicrophone((f) => { if (s.over) return; turns.push(f, !!useSpeech.getState().id); beat.current = Math.max(beat.current, turns.loudness); if (s.away && ++s.frames % 3 === 0) void api.earLevel(useSpeech.getState().id ? mouthNow()?.open ?? 0 : turns.loudness).catch(() => {}); }),
           ready,
           api.startHearing(),
         ]);
@@ -187,17 +239,23 @@ function Live() {
       else if (s.conv) void api.updateConversation(s.conv, { title: `Call, ${new Date().toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` }).catch(() => {});
     };
   }, []);
-  useEffect(() => { if (!speaking) setPhase((p) => (p === "talking" ? "listening" : p)); }, [speaking]);
+  useEffect(() => { if (!speaking) setPhase((p) => (p === "talking" ? rest() : p)); }, [speaking]);
+  useEffect(() => { if (away && !hands) void api.showEar(`call-${phase}`).catch(() => {}); }, [away, hands, phase]);
+  useEffect(() => { if (!away) return; return () => void api.showEar(null).catch(() => {}); }, [away]);
+  const reply = (yes: boolean) => { const step = state.current.ask; if (!step) return; state.current.ask = null; stopSpeaking(); setPhase("working"); void api.answerTool(step.id, yes ? "chat" : "no").catch(() => {}); };
   const mute = () => { mic.current?.mute(!muted); setMuted(!muted); };
   return (
     <>
       <p className="flex items-center gap-3 text-muted"><Clock />{model && <span className="max-w-80 truncate text-faint">{plain(model)}</span>}</p>
-      <Companion size={360} live={phase === "thinking" || phase === "talking"} reply={said} typing={phase === "hearing"} trouble={!!error} className="pop -mt-6" />
+      <Companion size={360} live={phase === "thinking" || phase === "talking" || phase === "working"} reply={said} typing={phase === "hearing" || phase === "asking"} trouble={!!error} className="pop -mt-6" />
       <div className="mt-1 w-full max-w-2xl text-center" aria-live="polite">
         <p key={phase} className="appear text-sm text-faint">{muted && phase === "listening" ? "Your microphone is off" : warming && phase === "thinking" ? "Waking up, the first answer takes longer" : SAY[phase]}</p>
         <p className="mt-3 min-h-14 text-xl leading-snug tracking-tight text-balance">{said.length > 260 ? `…${said.slice(-240)}` : said}</p>
         {heard && <p className="appear mt-3 truncate text-muted" key={heard}>You: {heard}</p>}
       </div>
+      {job && <p key={job.id} className="appear mt-4 max-w-lg truncate text-sm text-muted">{job.title}{job.state === "failed" ? ", that did not work" : ""}</p>}
+      {job?.state === "asking" && <div role="group" aria-label={question(job)} className="pop mt-4 flex gap-2"><Button variant="primary" onClick={() => reply(true)}>Yes, go on</Button><Button onClick={() => reply(false)}>No</Button></div>}
+      <PcConfirm open={!!wish} onClose={(yes) => { const text = wish!; setWish(null); if (yes) void again.current(text); else setPhase("listening"); }} />
       <Voice active={phase === "hearing" || phase === "talking"} beat={beat} height={46} className="mt-6 max-w-lg" />
       {error && <div className="mt-4 w-full max-w-lg"><Notice tone="bad">{error}</Notice></div>}
       {!error && slow > SLOW && <div className="mt-4 flex w-full max-w-lg items-center gap-4 text-left text-sm text-muted"><p className="flex-1">{plain(model ?? "This model")} took {Math.round(slow / 1000)} seconds to answer. A smaller model answers much sooner in calls.</p><Button onClick={() => { close(); useStore.setState({ finder: "fast" }); }}>Find a quick one</Button></div>}

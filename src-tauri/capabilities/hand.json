@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "hand",
+  "description": "The mark that shows where Pombo is about to click.",
+  "windows": [
+    "hand"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-settings"
+  ]
+}

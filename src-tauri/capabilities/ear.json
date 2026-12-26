@@ -10,10 +10,11 @@
     "core:event:allow-unlisten",
     "allow-get-settings",
     "allow-ear-state",
-    "allow-ear-height",
+    "allow-ear-shape",
     "allow-show-ear",
     "allow-stop-pc",
     "allow-show-main",
-    "allow-answer-tool"
+    "allow-answer-tool",
+    "allow-hang-up"
   ]
 }

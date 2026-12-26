@@ -518,3 +518,42 @@ async fn a_real_model_uses_a_simulated_pc() {
     m.shutdown();
     assert!(good.iter().all(|g| *g));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MUSE_LLAMA_SERVER and MUSE_GGUF"]
+async fn a_real_model_writes_and_runs_code_in_a_call() {
+    let d = tempfile::tempdir().unwrap();
+    std::env::set_var("HOME", d.path());
+    let m = open(d.path());
+    with_llama(&m);
+    m.set_settings(Settings { use_pc: true, ..m.settings.read().clone() }).unwrap();
+    let i = m.import_model(Path::new(&std::env::var("MUSE_GGUF").unwrap())).unwrap();
+    let manner = "You are Pombo, a small, warm, playful friend on a voice call. Answer in one to three short sentences, without lists, code or symbols.";
+    let c = m.chats.create(Some(format!("llamacpp:{}", i.id)), ChatParams { system_prompt: manner.into(), temperature: Some(0.0), max_tokens: Some(260), thinking: Some("none".into()), plain: true, ..Default::default() }).unwrap();
+    let t = Instant::now();
+    m.warm(&c.id).await.unwrap();
+    println!("ready after {:?}", t.elapsed());
+    let mut said = vec![];
+    for q in ["Hello, how are you?", "Make a Python program in the folder primes that prints the first ten prime numbers, and run it."] {
+        let t = Instant::now();
+        m.send(SendRequest { conversation_id: c.id.clone(), content: q.into(), ..Default::default() }).unwrap();
+        while m.chats.is_active(&c.id) {
+            if let Some(s) = m.chats.messages(&c.id).unwrap().pop().unwrap().steps.into_iter().find(|s| s.state == "asking") {
+                let _ = m.chats.answer(&s.id, Answer::Chat);
+            }
+            if t.elapsed() > Duration::from_secs(400) {
+                m.chats.stop(&c.id);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let r = m.chats.messages(&c.id).unwrap().pop().unwrap();
+        println!("## {q} ({:?}) {}\n{}", t.elapsed(), r.status, r.content);
+        for s in &r.steps {
+            println!("- {} [{}] {:?}", s.title, s.state, s.result);
+        }
+        said.push(r);
+    }
+    m.shutdown();
+    assert!(said[0].steps.is_empty() && said[0].status == "done");
+    assert!(said[1].steps.iter().any(|s| s.function == "run_program" && s.state == "done" && s.result.as_deref().is_some_and(|r| r.contains("29"))));
+}

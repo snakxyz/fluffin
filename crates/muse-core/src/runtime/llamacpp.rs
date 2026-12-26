@@ -327,7 +327,7 @@ impl Runtime for LlamaCpp {
 
     async fn load(&self, model: &str, o: &LoadOptions, cancel: &CancellationToken) -> Result<Option<f64>> {
         let _g = self.loading.lock().await;
-        let same = self.server.lock().as_ref().is_some_and(|s| s.model == model && s.opts == *o);
+        let same = self.server.lock().as_ref().is_some_and(|s| s.model == model && s.opts.context >= o.context && LoadOptions { context: o.context, ..s.opts.clone() } == *o);
         if same && self.alive() {
             return Ok(None);
         }
