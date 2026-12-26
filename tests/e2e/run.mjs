@@ -318,6 +318,78 @@ if (tools && files) {
     await a.shot("42-undone");
   });
 }
+const windowOf = (name) => { try { return execFileSync("xdotool", ["search", "--onlyvisible", "--name", name], { encoding: "utf8" }).trim().split("\n")[0]; } catch { return ""; } };
+const screenshot = (n) => execFileSync("import", ["-window", "root", `tests/e2e/shots/${n}.png`]);
+const invoke = (cmd, args = {}) => a.js(`return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])`, cmd, args);
+await step("a reminder is set from a sentence, and rings", async () => {
+  await a.click("Reminders", "header");
+  await a.type("Remind me", "in 4 seconds to check the oven");
+  await a.see("Check the oven, today at");
+  await a.click("Add", "[role=dialog]");
+  await a.js(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+  await a.see("Pombo reminds you", 15000);
+  await a.shot("50-reminder");
+  await a.click("Done", "[role=alertdialog]");
+  await a.until("the reminder to go", () => a.js(`return !document.querySelector('[role=alertdialog]')`));
+  assert.deepEqual(await invoke("list_reminders"), []);
+});
+await step("the talk key gives one permission to type, and only then", async () => {
+  const s = await invoke("get_settings");
+  await invoke("set_settings", { settings: { ...s, talkKey: "F9" } });
+  const refused = (t) => a.js(`return window.__TAURI_INTERNALS__.invoke('type_text',{text:arguments[0]}).then(()=>false,()=>true)`, t);
+  assert.equal(await refused("nobody asked"), true);
+  await a.click("Reminders", "header");
+  await a.find("Remind me");
+  await a.js(`document.querySelector('[aria-label="Remind me"]').focus()`);
+  execFileSync("xdotool", ["keydown", "F9"]);
+  await sleep(400);
+  execFileSync("xdotool", ["keyup", "F9"]);
+  await sleep(4200);
+  await a.js(`document.querySelector('[aria-label="Remind me"]').focus()`);
+  await invoke("type_text", { text: "Olá, at 6\ncall Zoë" });
+  await a.until("the words", () => a.js(`return document.querySelector('[aria-label="Remind me"]').value==='Olá, at 6 call Zoë'`), 5000).catch(async (e) => { throw new Error(`${e.message}: ${await a.js(`return document.querySelector('[aria-label="Remind me"]').value`)}`); });
+  assert.equal(await refused("twice"), true);
+  await a.js(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+  await invoke("set_settings", { settings: { ...s, talkKey: null } });
+});
+await step("two features cannot share a key", async () => {
+  const s = await invoke("get_settings");
+  assert.equal(await a.js(`return window.__TAURI_INTERNALS__.invoke('set_settings',{settings:arguments[0]}).then(()=>false,()=>true)`, { ...s, talkKey: s.pomboKey }), true);
+  assert.equal((await invoke("get_settings")).talkKey, null);
+});
+if (gguf) {
+  await step("Pombo's window opens with its keys, answers, and closes", async () => {
+    const before = (await invoke("list_conversations", { search: "" })).length;
+    execFileSync("xdotool", ["key", "ctrl+shift+space"]);
+    const win = await a.until("Pombo's window", () => windowOf("^Pombo$"), 10000);
+    await sleep(1800);
+    execFileSync("xdotool", ["windowfocus", win]);
+    execFileSync("xdotool", ["type", "--delay", "12", "Say hello"]);
+    await sleep(300);
+    screenshot("51-pombo");
+    execFileSync("xdotool", ["key", "Return"]);
+    await a.until("an answer", async () => { const l = await invoke("list_conversations", { search: "" }); if (l.length !== before + 1) return false; const m = await invoke("get_messages", { id: l[0].id }); return m.length === 2 && m[1].status === "done" && m[1].content.trim(); }, 90000);
+    await sleep(900);
+    screenshot("52-pombo-answer");
+    execFileSync("xdotool", ["key", "ctrl+shift+space"]);
+    await a.until("the window to close", () => !windowOf("^Pombo$"), 5000);
+  });
+  await step("a question about a PDF is answered from the right page", async () => {
+    await a.go("Installed");
+    await a.click("Chat", "main");
+    await a.find("Message");
+    const pdf = readFileSync("crates/muse-core/tests/files/harbour.pdf").toString("base64");
+    await a.js(`const f = new File([Uint8Array.from(atob(arguments[0]), c => c.charCodeAt(0))], 'harbour.pdf', { type: 'application/pdf' }); const t = new DataTransfer(); t.items.add(f); document.querySelector('[data-drop]').dispatchEvent(Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: t }))`, pdf);
+    await a.see("12 pages", 15000);
+    await a.type("Message", "What was the lighthouse keeper paid? /no_think");
+    await a.shot("53-document");
+    await a.click("Send");
+    await a.until("the reply", () => a.js(`return !document.querySelector('[aria-label="Stop"]') && document.querySelectorAll('article[aria-label=Reply]').length>0`), 110000);
+    await a.shot("54-document-answer");
+    const said = await a.js(`return [...document.querySelectorAll('article[aria-label=Reply]')].at(-1).innerText`);
+    if (!/412/.test(said)) throw new Error(`the answer did not have the fact: ${said.slice(0, 200)}`);
+  });
+}
 await step("data survives a restart and nothing is left running", async () => {
   const home = a.home;
   await a.quit();

@@ -53,6 +53,18 @@ Typed chats stay silent unless you turn on *Read chat replies aloud*.
 
 **Call Pombo** starts a voice call. It uses your usual model if that is quick on this computer, and otherwise the best quick one you have; you can choose one under *Settings > Pombo*. He listens with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), thinks with your chat model and answers aloud; talk over him to interrupt. The first call asks before it downloads his hearing (about 60 MB). Sound is worked out in memory on this computer and never stored; the text of a call is kept as a conversation.
 
+**Ask Pombo anywhere:** `Ctrl + Shift + Space` opens his small window over any program. Change or turn off the keys under *Settings > Pombo*.
+
+**Talk to type** is off until you choose keys for it. Hold them and speak; when you let go, your words are typed where the cursor is. The microphone is on only while you hold the keys, the speech is turned into text on this computer, and line breaks are never typed, so nothing is sent by accident. It uses the same hearing files as calls. It cannot type into programs that run as administrator, because Windows does not allow that.
+
+**Reminders:** write "remind me at 6 to call mom" in a chat, say it in a call, or use the bell. The sentences are understood in English. Reminders ring only while Muse AI runs; *Stay by the clock* keeps it running when you close the window.
+
+His colour, hat and the mood of his voice are under *Settings > Pombo*.
+
+## Documents
+
+Drop a PDF, a Word file (`.docx`) or a text file on a chat, or use the paper clip. The text is read on this computer and saved with the conversation. A short document is given to the model whole. From a long one, the model gets the passages that fit your question best, and the reply says how many of them it read, so a question about the whole of a long document can miss parts. Scanned pages are pictures without text and cannot be read this way.
+
 You can also import a GGUF file you already have under *Models > Installed*. It stays where it is.
 
 ## Extensions
