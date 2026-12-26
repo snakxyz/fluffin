@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Volume2 } from "lucide-react";
+import { Download, Volume2 } from "lucide-react";
 import { Mark } from "../src/components/brand";
 import { Snack } from "../src/components/Snack";
 import { css, FURS } from "../src/lib/fur";
@@ -15,6 +15,7 @@ import "./site.css";
 
 const HOME = import.meta.env.VITE_OWNER || (location.hostname.endsWith(".github.io") ? location.hostname.split(".")[0] : "");
 const REPO = `https://github.com/${HOME ? `${HOME}/fluffin` : "search?q=fluffin"}`;
+const GET = HOME ? `${REPO}/releases/latest/download/Fluffin-setup.exe` : REPO;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const pace = () => { document.documentElement.dataset.animation = calm.matches ? "off" : "full"; };
 pace();
@@ -51,7 +52,7 @@ function Header() {
   return (
     <header className={look.light ? "light" : ""} data-away={look.away} data-top={look.top}>
       <a href="#top" className="flex items-center gap-2.5 font-semibold"><Mark size={22} />Fluffin</a>
-      <nav aria-label="Main"><a href="#pc">What he does</a><a href="#privacy">Privacy</a><a href={REPO} className="solid">GitHub</a></nav>
+      <nav aria-label="Main"><a href="#pc">What he does</a><a href="#privacy">Privacy</a><a href={REPO}>GitHub</a><a href={GET} className="solid">Download</a></nav>
     </header>
   );
 }
@@ -79,7 +80,7 @@ function Site() {
             <h1>{["AI that lives", "on your own PC"].map((l, i) => <span key={l} className="clip"><span className="word" style={{ "--i": i } as never}>{l}</span></span>)}</h1>
             <p className="lead">Fluffin is a free Windows app for chatting, coding, making pictures and talking out loud. Everything runs on your computer, without an account.</p>
             <div className="hero-do">
-              <a href={REPO} className="btn solid"><span>See it on GitHub</span></a>
+              <a href={GET} className="btn solid"><Download size={18} /><span>Download for Windows</span></a>
               <button type="button" className="btn" onClick={() => void sayHello()}><Volume2 size={18} /><span>{speaking && room === "top" ? "Shh" : "Hear him talk"}</span></button>
             </div>
           </div>
@@ -133,10 +134,11 @@ function Site() {
         </div></section>
 
         <section id="get" data-room="dark" data-feel="love" className="last"><div className="in">
-          <Title>Come and look inside</Title>
-          <p className="lead mx-auto">For 64-bit Windows 10 and 11. There is no installer to download yet, so watch the repository to hear when there is one. You can read all of the code, but it is not open source.</p>
-          <a href={REPO} className="btn solid big"><span>Fluffin on GitHub</span></a>
-          <p className="ends"><a href={`${REPO}/blob/main/docs/GUIDE.md`}>Guide</a><a href={`${REPO}/blob/main/LICENSE`}>Licence</a><a href={`${REPO}/issues`}>Report a problem</a></p>
+          <Title>Bring him home</Title>
+          <p className="lead mx-auto">Free, for 64-bit Windows 10 and 11. The installer is 7 MB, and you pick the models afterwards.</p>
+          <a href={GET} className="btn solid big"><Download size={21} /><span>Download for Windows</span></a>
+          <p className="small mx-auto mt-5 max-w-[34em]">Windows may say “Windows protected your PC”, because the installer is not signed. Choose More info, then Run anyway. You can read all of the code on GitHub first. It is not open source.</p>
+          <p className="ends"><a href={REPO}>Fluffin on GitHub</a><a href={`${REPO}/blob/main/docs/GUIDE.md`}>Guide</a><a href={`${REPO}/blob/main/LICENSE`}>Licence</a><a href={`${REPO}/issues`}>Report a problem</a></p>
         </div><End /></section>
         <Traveller onSection={(el) => setRoom(el.id)} />
       </main>

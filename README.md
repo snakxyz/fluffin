@@ -2,7 +2,7 @@
 
 Fluffin runs AI models on your own Windows PC. You can chat, write code, make pictures and talk out loud with Pombo, who is small, yellow and lives in the app. There is no account and nothing to pay, and your chats stay on your computer.
 
-Meet him and try the demos: **[snakxyz.github.io/fluffin](https://snakxyz.github.io/fluffin/)**
+**[Download for Windows](../../releases/latest/download/Fluffin-setup.exe)** (64-bit Windows 10 or 11, 7 MB), or meet him first at **[snakxyz.github.io/fluffin](https://snakxyz.github.io/fluffin/)**.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/pictures/home-light.webp">
@@ -57,7 +57,7 @@ No telemetry, no crash reports. The [guide](docs/GUIDE.md#privacy) lists every p
 
 ## Building it
 
-There is no public download yet. You need Node 22, stable Rust and the Visual Studio C++ build tools.
+You need Node 22, stable Rust and the Visual Studio C++ build tools.
 
 ```bash
 npm install
