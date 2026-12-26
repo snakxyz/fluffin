@@ -149,7 +149,7 @@ $c=New-Object System.Windows.Forms.Timer;$c.Interval=200;$c.Add_Tick({[IO.File]:
     await until("the other program", () => existsSync(file) && paper().includes("start"));
     const s = await main.invoke("get_settings");
     await main.invoke("set_settings", { settings: { ...s, usePc: true, customServers: [{ id: "test", name: "Test", url: "http://127.0.0.1:9444" }] } });
-    const c = await main.invoke("create_conversation", { model: "test:scripted", workspace: null, params: { systemPrompt: "", pc: true } });
+    const c = await main.invoke("create_conversation", { model: "custom-test:scripted", workspace: null, params: { systemPrompt: "", pc: true } });
     const talk = async (...calls) => {
       queue.push(...calls);
       await main.invoke("send_message", { request: { conversationId: c.id, content: "Do it", images: [], documents: [] } });
