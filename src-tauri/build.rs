@@ -8,6 +8,7 @@ const COMMANDS: &[&str] = &[
     "best_for", "catalog_more", "search_online", "media_models", "make_media", "cancel_media", "media_progress", "list_creations", "creation_file", "creation_preview", "save_creation", "delete_creation", "hearing_status", "setup_hearing", "start_hearing", "stop_hearing", "hear", "list_skills", "look_for_skills", "add_skill", "enable_skill", "remove_skill", "contacts", "forget_contacts",
     "check_update", "logs", "open_folder", "export_diagnostics", "open_link", "pick_folder", "pick_llama_server",
     "list_reminders", "add_reminder", "remove_reminder", "finish_reminder", "delay_reminder", "read_document", "key_problems", "hide_little", "little_height", "open_chat", "show_ear", "type_text",
+    "install_update", "cancel_update", "list_memories", "add_memory", "remove_memory", "clear_memories", "save_backup", "pick_backup", "restore_backup", "marked_text", "replace_text",
 ];
 
 fn main() {

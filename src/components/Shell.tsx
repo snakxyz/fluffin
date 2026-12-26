@@ -8,6 +8,7 @@ import { go, openModel, scan, startChat, useStore, type Page } from "../lib/stor
 import type { Card, Conversation } from "../lib/types";
 import { useSetup } from "./Hardware";
 import { Glyph, Mark } from "./brand";
+import { UpdateButton } from "./Updates";
 import { IconButton, LevelBadge, Roll, Segmented, cx } from "./ui";
 
 export const NAV: { id: Page; label: string; parts?: [Page, string][] }[] = [
@@ -99,6 +100,7 @@ export function TopBar({ bare }: { bare?: boolean }) {
           <Nav />
           <div data-tauri-drag-region className="h-full flex-1" />
           {engine.text && <button type="button" onClick={() => go("models")} className="rise tnum mr-2 hidden text-sm whitespace-nowrap text-faint transition-colors hover:text-text lg:block" key={engine.key}>{engine.text}</button>}
+          <UpdateButton />
           <IconButton label="Search (Ctrl K)" onClick={() => useStore.setState({ palette: true })}><Search size={16} /></IconButton>
           <RemindersButton />
           <IconButton label={active.length ? `Downloads, ${pct}% done` : "Downloads"} active={downloadsOpen} className="mr-1 w-auto min-w-9 px-2.5" onClick={() => useStore.setState({ downloadsOpen: !downloadsOpen })}>

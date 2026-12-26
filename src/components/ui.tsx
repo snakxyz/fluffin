@@ -241,6 +241,7 @@ export function Toasts() {
           <motion.div key={t.id} layout initial={{ opacity: 0, transform: "translateY(24px) scale(0.94)" }} animate={{ opacity: 1, transform: "translateY(0px) scale(1)" }} exit={{ opacity: 0, transform: "translateY(4px) scale(0.98)", transition: { duration: 0.12 } }} transition={{ type: "spring", duration: 0.45, bounce: 0.25 }} className="lift pointer-events-auto flex items-start gap-2.5 rounded-lg bg-raised py-3 pr-2.5 pl-4 text-sm">
             <span className={cx("mt-1.5 size-2 shrink-0 rounded-full", { info: "bg-muted", good: "bg-great", bad: "bg-bad" }[t.tone])} />
             <p className="selectable min-w-0 flex-1 break-words">{t.text}</p>
+            {t.action && <button type="button" onClick={() => { t.action!.run(); dismissToast(t.id); }} className="px-1 font-medium underline underline-offset-3 hover:text-accent">{t.action.label}</button>}
             <button type="button" aria-label="Dismiss" onClick={() => dismissToast(t.id)} className="p-0.5 text-faint hover:text-text">
               <X size={14} />
             </button>

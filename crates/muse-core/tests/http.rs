@@ -16,6 +16,9 @@ struct World {
     listing_hits: AtomicUsize,
     fail_listing: AtomicBool,
     bodies: Mutex<Vec<(String, Value)>>,
+    base: Mutex<String>,
+    release: Mutex<Value>,
+    web_down: AtomicBool,
 }
 
 fn gguf_file() -> Vec<u8> {
@@ -109,6 +112,25 @@ async fn route(w: &World, method: &str, path: &str, range: Option<String>, body:
         }
         return;
     }
+    if path.starts_with("/html/?q=") {
+        if w.web_down.load(Ordering::SeqCst) {
+            return reply(c, "200 OK", "", b"<html>are you a robot</html>").await;
+        }
+        return reply(c, "200 OK", "", br#"<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fbridge.example%2F">Bridge <b>facts</b></a><a class="result__snippet" href="x">It opened in 1932.</a>"#).await;
+    }
+    if path.starts_with("/en/w/api.php") {
+        if w.web_down.load(Ordering::SeqCst) {
+            return reply(c, "403 Forbidden", "", b"").await;
+        }
+        return reply(c, "200 OK", "", &ok(json!({"query": {"pages": [{"index": 1, "title": "Bridge", "fullurl": "https://en.wikipedia.org/wiki/Bridge", "extract": "A bridge spans an obstacle."}]}}))).await;
+    }
+    if path == "/repos/Fluffin/fluffin-releases/releases/latest" {
+        let v = w.release.lock().unwrap().clone();
+        return if v.is_null() { reply(c, "404 Not Found", "", b"{}").await } else { reply(c, "200 OK", "", &ok(v)).await };
+    }
+    if path == "/setup.exe" {
+        return reply(c, "200 OK", "", b"new version").await;
+    }
     match (method, path) {
         (_, "/api/version") => reply(c, "200 OK", "", b"{\"version\":\"9.9.9\"}").await,
         (_, "/api/tags") => reply(c, "200 OK", "", &ok(json!({"models": [{"name": "tiny:1b", "size": 7, "digest": "d", "details": {"family": "llama", "families": ["llama"]}}]}))).await,
@@ -171,7 +193,7 @@ struct Env {
 }
 
 fn open(dir: &std::path::Path, base: &str, ev: Arc<Rec>) -> Arc<Muse> {
-    let e = Endpoints { hf: base.into(), ollama_site: format!("{base}/no-such-site"), ollama_registry: base.into() };
+    let e = Endpoints { hf: base.into(), ollama_site: format!("{base}/no-such-site"), ollama_registry: base.into(), github: base.into(), web: format!("{base}/html/"), wiki: format!("{base}/{{lang}}") };
     Muse::new(Paths { data: dir.join("data"), default_models: dir.join("models") }, ev, e, true).unwrap()
 }
 
@@ -181,6 +203,7 @@ async fn env(f: impl FnOnce(&mut World)) -> Env {
     f(&mut w);
     let w = Arc::new(w);
     let base = serve(w.clone()).await;
+    *w.base.lock().unwrap() = base.clone();
     let (dir, ev) = (tempfile::tempdir().unwrap(), Arc::new(Rec::default()));
     let m = open(dir.path(), &base, ev.clone());
     let s = Settings { ollama_url: base.clone(), lmstudio_url: base.clone(), ..m.settings.read().clone() };
@@ -410,7 +433,7 @@ async fn ollama_chat_streams_stops_and_reports_errors() {
     assert!(local.models.iter().any(|m| m.reference == "ollama:tiny:1b" && m.context_length == Some(4096)));
     assert!(local.models.iter().any(|m| m.reference == "lmstudio:lm-model"));
     let c = e.m.chats.create(Some("ollama:tiny:1b".into()), ChatParams { system_prompt: "Be brief".into(), temperature: Some(0.5), ..Default::default() }).unwrap();
-    let send = |t: &str| e.m.send(SendRequest { conversation_id: c.id.clone(), content: t.into(), images: vec![], documents: vec![] });
+    let send = |t: &str| e.m.send(SendRequest { conversation_id: c.id.clone(), content: t.into(), images: vec![], ..Default::default() });
     send("hello").unwrap();
     assert!(send("again").is_err(), "one reply at a time");
     let r = finish(&e, &c.id).await;
@@ -477,4 +500,72 @@ async fn a_call_skips_hidden_thoughts_where_the_model_always_writes_them() {
     assert!(api.answer_only(&ask("ordinary", "none"), &mut |_| {}, &never).await.unwrap().is_none());
     let err = api.stream(&ask("thinks too long", "quick"), &mut |_| {}, &never).await.unwrap_err().to_string();
     assert!(err.contains("hidden thoughts"), "{err}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn memory_is_shown_to_the_model_and_can_be_switched_off() {
+    let e = env(|_| {}).await;
+    let chat = || e.m.chats.create(Some("ollama:tiny:1b".into()), ChatParams { system_prompt: "Be brief".into(), ..Default::default() }).unwrap().id;
+    let system = || e.w.bodies.lock().unwrap().iter().rev().find(|b| b.0 == "/api/chat").unwrap().1["messages"][0]["content"].as_str().unwrap().to_string();
+    let say = |id: &str, t: &str, quoted: bool| e.m.send(SendRequest { conversation_id: id.into(), content: t.into(), quoted, ..Default::default() }).unwrap();
+    let a = chat();
+    say(&a, "I love chess.", false);
+    finish(&e, &a).await;
+    say(&a, "Explain this: I hate rain", true);
+    finish(&e, &a).await;
+    let b = chat();
+    say(&b, "hello", false);
+    finish(&e, &b).await;
+    assert!(system().starts_with("Be brief") && system().contains("- I love chess") && !system().contains("rain"));
+    assert!(e.ev.0.lock().unwrap().iter().any(|x| x.0 == "memories:learned"));
+    let s = Settings { memory: false, ..e.m.settings.read().clone() };
+    e.m.set_settings(s).unwrap();
+    say(&b, "I love tea", false);
+    finish(&e, &b).await;
+    assert_eq!(system(), "Be brief");
+    assert_eq!(e.m.chats.memories.list().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn web_search_is_asked_for_shows_sources_and_can_fail() {
+    let e = env(|_| {}).await;
+    let c = e.m.chats.create(Some("ollama:tiny:1b".into()), Default::default()).unwrap().id;
+    let ask = |t: &str| e.m.send(SendRequest { conversation_id: c.clone(), content: t.into(), web: Some("en-US".into()), ..Default::default() });
+    assert!(ask("When did the bridge open?").is_err(), "off until turned on");
+    let s = Settings { web_search: true, ..e.m.settings.read().clone() };
+    e.m.set_settings(s).unwrap();
+    ask("When did the bridge open?").unwrap();
+    let r = finish(&e, &c).await;
+    assert_eq!(r.status, "done");
+    assert_eq!((r.steps.len(), r.steps[0].state.as_str()), (1, "done"));
+    assert_eq!(r.steps[0].sources.iter().map(|s| s.url.as_str()).collect::<Vec<_>>(), ["https://en.wikipedia.org/wiki/Bridge", "https://bridge.example/"]);
+    let sent = || e.w.bodies.lock().unwrap().iter().rev().find(|b| b.0 == "/api/chat").unwrap().1["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_string();
+    assert!(sent().contains("It opened in 1932.") && sent().ends_with("When did the bridge open?"));
+    assert_eq!(e.m.chats.messages(&c).unwrap()[0].content, "When did the bridge open?");
+    e.w.web_down.store(true, Ordering::SeqCst);
+    e.m.regenerate(&c).unwrap();
+    let r = finish(&e, &c).await;
+    assert_eq!((r.status.as_str(), r.steps[0].state.as_str()), ("done", "failed"), "searches again, and answers without it");
+    assert!(sent().contains("did not work"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn updates_are_offered_checked_and_downloaded() {
+    let e = env(|_| {}).await;
+    let u = e.m.check_update().await.unwrap();
+    assert!(!u.newer && u.latest.is_none(), "nothing published yet");
+    let release = |tag: &str, sha: String| json!({"tag_name": tag, "html_url": "https://github.com/x/y/releases/1", "body": "Better.", "assets": [{"name": "Fluffin-setup.exe", "size": 11, "digest": format!("sha256:{sha}"), "browser_download_url": format!("{}/setup.exe", e.base)}]});
+    let good = hex::encode(Sha256::digest(b"new version"));
+    *e.w.release.lock().unwrap() = release("v0.9.0", good.clone());
+    assert!(!e.m.check_update().await.unwrap().newer && e.m.download_update().await.is_err());
+    *e.w.release.lock().unwrap() = release("v99.0.0", "0".repeat(64));
+    let u = e.m.check_update().await.unwrap();
+    assert!(u.newer && u.size == Some(11) && u.notes == "Better.");
+    assert!(matches!(e.m.download_update().await, Err(muse_core::error::Error::Checksum(_))));
+    let dir = e.dir.path().join("data/updates");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "a wrong file is not kept");
+    *e.w.release.lock().unwrap() = release("v99.0.0", good);
+    let f = e.m.download_update().await.unwrap();
+    assert_eq!(std::fs::read(&f).unwrap(), b"new version");
+    assert!(e.ev.0.lock().unwrap().iter().any(|x| x.0 == "update:progress"));
 }

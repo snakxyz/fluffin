@@ -3,7 +3,7 @@ import { Bell, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errorText } from "../lib/api";
 import { chime } from "../lib/chime";
-import { readWish, when } from "../lib/remind";
+import { promise, readWish, when } from "../lib/remind";
 import { speakText } from "../lib/speaker";
 import { toast, updateSettings, useStore } from "../lib/store";
 import type { Reminder } from "../lib/types";
@@ -16,7 +16,7 @@ export async function remember(said: string): Promise<Reminder | null> {
   const w = readWish(said);
   if (!w) return null;
   const r = await api.addReminder(w.text, w.at.toISOString(), w.repeat);
-  toast(`I will remind you ${when(r.at)}${r.repeat === "never" ? "" : `, ${EVERY[r.repeat]}`}: ${r.text}`, "good");
+  toast(`${promise(r.at, r.repeat, w.lang)}: ${r.text}`, "good");
   if (!useStore.getState().settings.stay) toast("Reminders ring while Fluffin is open. To close the window and still hear them, turn on \"Stay by the clock\" in Reminders.");
   return r;
 }
@@ -31,7 +31,7 @@ export function RemindersDialog() {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const close = () => useStore.setState({ remindersOpen: false });
-  const wish = readWish(/^\s*remind me\b/i.test(text) ? text : `remind me ${text}`);
+  const wish = readWish(text, new Date(), true);
   const add = async () => {
     if (!wish) return setError("Say when, for example \"at 6 call mom\" or \"in 20 minutes check the oven\".");
     try { await api.addReminder(wish.text, wish.at.toISOString(), wish.repeat); setText(""); setError(null); } catch (e) { setError(errorText(e)); }
@@ -43,7 +43,7 @@ export function RemindersDialog() {
         <input autoFocus aria-label="Remind me" className="field min-w-0 flex-1" placeholder="At 6 to call mom" value={text} onChange={(e) => { setText(e.target.value); setError(null); }} />
         <Button type="submit" variant="primary">Add</Button>
       </form>
-      <p className="mt-2 min-h-5 text-sm text-muted" aria-live="polite">{error ?? (text.trim() && wish ? `${wish.text}, ${when(wish.at)}${wish.repeat === "never" ? "" : `, ${EVERY[wish.repeat]}`}` : "You can also write \"remind me at 6 to call mom\" in any chat.")}</p>
+      <p className="mt-2 min-h-5 text-sm text-muted" aria-live="polite">{error ?? (text.trim() && wish ? `${wish.text}, ${when(wish.at)}${wish.repeat === "never" ? "" : `, ${EVERY[wish.repeat]}`}` : "You can also write \"remind me at 6 to call mom\" in any chat. English, Greek, Spanish, French, German, Italian and Portuguese work.")}</p>
       {list.length > 0 && <ul className="mt-4 max-h-72 divide-y divide-line overflow-y-auto">
         {list.map((r) => <li key={r.id} className="flex items-center gap-3 py-2.5"><div className="min-w-0 flex-1"><p className="truncate">{r.text}</p><p className="tnum text-sm text-muted">{r.ringing ? "Now" : when(r.at)}{r.repeat === "never" ? "" : `, ${EVERY[r.repeat]}`}</p></div><IconButton label={`Remove ${r.text}`} onClick={() => void api.removeReminder(r.id).catch((e) => setError(errorText(e)))}><X size={15} /></IconButton></li>)}
       </ul>}

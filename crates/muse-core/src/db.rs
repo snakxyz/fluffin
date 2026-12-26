@@ -32,7 +32,8 @@ CREATE TABLE benchmarks (id TEXT PRIMARY KEY, json TEXT NOT NULL, created_at TEX
 "#, "ALTER TABLE messages ADD COLUMN steps TEXT;", "CREATE TABLE creations (id TEXT PRIMARY KEY, json TEXT NOT NULL, created_at TEXT NOT NULL);",
     "CREATE TABLE workspaces (id TEXT PRIMARY KEY, json TEXT NOT NULL, created_at TEXT NOT NULL); ALTER TABLE conversations ADD COLUMN workspace TEXT; CREATE INDEX conversations_workspace ON conversations(workspace);",
     "ALTER TABLE messages ADD COLUMN documents TEXT;",
-    "CREATE TABLE reminders (id TEXT PRIMARY KEY, text TEXT NOT NULL, at INTEGER NOT NULL, repeat TEXT NOT NULL, ringing INTEGER NOT NULL DEFAULT 0); CREATE INDEX reminders_at ON reminders(at);"];
+    "CREATE TABLE reminders (id TEXT PRIMARY KEY, text TEXT NOT NULL, at INTEGER NOT NULL, repeat TEXT NOT NULL, ringing INTEGER NOT NULL DEFAULT 0); CREATE INDEX reminders_at ON reminders(at);",
+    "CREATE TABLE memories (id TEXT PRIMARY KEY, text TEXT NOT NULL, created_at TEXT NOT NULL);"];
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {

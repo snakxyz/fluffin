@@ -60,7 +60,11 @@ pub struct Settings {
     pub voice: String,
     pub voice_speed: f64,
     pub voice_volume: f64,
-    pub update_repo: String,
+    pub check_updates: bool,
+    pub text_key: Option<String>,
+    pub memory: bool,
+    pub web_search: bool,
+    pub playful: bool,
     pub onboarded: bool,
 }
 
@@ -114,7 +118,11 @@ impl Default for Settings {
             voice: "F2".into(),
             voice_speed: 1.05,
             voice_volume: 0.9,
-            update_repo: option_env!("MUSE_UPDATE_REPO").unwrap_or("").into(),
+            check_updates: true,
+            text_key: Some("Ctrl+Shift+KeyE".into()),
+            memory: true,
+            web_search: false,
+            playful: true,
             onboarded: false,
         }
     }
@@ -170,7 +178,7 @@ impl Settings {
         one_of(&mut self.animation, &["full", "reduced", "off"]);
         one_of(&mut self.gpu_offload, &["auto", "max", "custom", "off"]);
         one_of(&mut self.fur, &["honey", "peach", "rose", "lilac", "sky", "mint", "snow", "coal"]);
-        one_of(&mut self.hat, &["none", "beanie", "party", "top", "crown", "flower"]);
+        one_of(&mut self.hat, &["none", "beanie", "party", "top", "crown", "flower", "bow", "headphones", "chef", "cowboy", "wizard", "santa"]);
         one_of(&mut self.voice_mood, &["natural", "lively", "gentle"]);
         one_of(&mut self.thinking, &["quick", "short", "full"]);
         self.connections = self.connections.clamp(1, 16);
@@ -211,10 +219,6 @@ impl Settings {
         self.llama_server_path = self.llama_server_path.filter(|p| !p.trim().is_empty());
         if let Some(p) = &self.llama_server_path {
             check_llama_server_path(p)?;
-        }
-        self.update_repo = self.update_repo.trim().to_string();
-        if !self.update_repo.is_empty() && !crate::catalog::hf::valid_repo_id(&self.update_repo) {
-            return Err(Error::Invalid("The update repository must look like owner/name.".into()));
         }
         Ok(self)
     }

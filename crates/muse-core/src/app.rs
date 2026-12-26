@@ -1,7 +1,7 @@
 use crate::{
-    bench::*, catalog::{recommend::*, *}, chat::*, compat::*, db::Db, diag, downloads::*, error::*, events::*, hardware::{self, HardwareReport}, installed::*, net::Net, perf::*,
+    backup::{self, Summary}, bench::*, catalog::{recommend::*, *}, chat::*, compat::*, db::Db, diag, downloads::*, error::*, events::*, hardware::{self, HardwareReport}, installed::*, net::Net, perf::*,
     runtime::{install, llamacpp::LlamaCpp, ollama::Ollama, openai::OpenAi, *},
-    settings::{self, Settings}, util::*,
+    settings::{self, Settings}, update::{self, UpdateInfo}, util::*,
 };
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,8 @@ pub struct Muse {
     pub extensions: Arc<crate::extensions::Extensions>,
     pub workspaces: Arc<crate::workspaces::Workspaces>,
     pub reminders: crate::reminders::Reminders,
+    github: String,
+    update_token: Mutex<Option<CancellationToken>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -71,25 +73,15 @@ pub struct LocalModels {
     pub errors: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateInfo {
-    pub configured: bool,
-    pub current: String,
-    pub latest: Option<String>,
-    pub newer: bool,
-    pub url: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct SendRequest {
     pub conversation_id: String,
     pub content: String,
-    #[serde(default)]
     pub images: Vec<String>,
-    #[serde(default)]
     pub documents: Vec<crate::documents::Document>,
+    pub quoted: bool,
+    pub web: Option<String>,
 }
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -115,14 +107,19 @@ impl Muse {
         let extensions = Arc::new(crate::extensions::Extensions::new(db.clone(), net.clone(), events.clone(), paths.data.join("extensions")));
         let skills = Arc::new(crate::skills::Skills::new(db.clone(), net.clone(), events.clone()));
         let workspaces = Arc::new(crate::workspaces::Workspaces::new(db.clone(), extensions.clone()));
+        let web = crate::web::Web::new(net.clone(), endpoints.web.clone(), endpoints.wiki.clone());
+        let github = endpoints.github.clone();
+        crate::update::clean(&paths.data.join("updates"));
         let me = Arc::new(Self {
+            github,
+            update_token: Default::default(),
             workspaces: workspaces.clone(),
             reminders: crate::reminders::Reminders::new(db.clone(), events.clone()),
             catalog: Arc::new(Catalog::new(db.clone(), net.clone(), events.clone(), endpoints)?),
             downloads: Downloads::new(db.clone(), net.clone(), events.clone(), settings.clone())?,
             ollama: Arc::new(Ollama::new(net.clone(), settings.clone())),
             llama: Arc::new(LlamaCpp::new(net.clone(), settings.clone(), Store(db.clone()), paths.data.join("runtimes").join("llama.cpp"))),
-            chats: Arc::new(Chats::new(db.clone(), events.clone(), settings.clone(), monitor.live.clone(), extensions.clone(), skills.clone(), workspaces.clone())?),
+            chats: Arc::new(Chats::new(db.clone(), events.clone(), settings.clone(), monitor.live.clone(), extensions.clone(), skills.clone(), workspaces.clone(), web)?),
             hearing: Arc::new(crate::hearing::Hearing::new(net.clone(), events.clone(), paths.data.join("runtimes").join(install::HEARING.folder), paths.data.join("hearing"))),
             skills,
             bench: Arc::new(Bench { db: db.clone(), events: events.clone(), monitor: monitor.clone() }),
@@ -190,6 +187,7 @@ impl Muse {
         if self.settings.read().clear_on_exit {
             let _ = self.chats.delete_all();
             let _ = self.media.delete_all();
+            let _ = self.chats.memories.clear();
         }
     }
 
@@ -557,8 +555,17 @@ impl Muse {
 
     pub fn send(&self, r: SendRequest) -> Result<(Message, Message)> {
         let (rt, model) = self.chat_model(&r.conversation_id)?;
+        let s = self.settings.read().clone();
+        if r.web.is_some() && !s.web_search {
+            return Err(Error::Invalid("Web search is off. Turn it on in Settings first.".into()));
+        }
         let u = self.chats.add_user_with(&r.conversation_id, &r.content, r.images, r.documents)?;
-        Ok((u, self.chats.generate(&r.conversation_id, rt, &model)?))
+        if s.memory && !r.quoted {
+            if let Err(e) = self.chats.memories.learn(&r.content, !s.save_history) {
+                tracing::warn!("nothing was remembered: {e}");
+            }
+        }
+        Ok((u, self.chats.generate(&r.conversation_id, rt, &model, r.web)?))
     }
     pub async fn warm(&self, conv: &str) -> Result<()> {
         let (rt, model) = self.chat_model(conv)?;
@@ -566,13 +573,14 @@ impl Muse {
     }
     pub fn regenerate(&self, conv: &str) -> Result<Message> {
         let (rt, model) = self.chat_model(conv)?;
+        let web = self.chats.searched(conv)?;
         self.chats.drop_last_reply(conv)?;
-        self.chats.generate(conv, rt, &model)
+        self.chats.generate(conv, rt, &model, web)
     }
     pub fn edit_message(&self, id: &str, content: &str) -> Result<Message> {
         let conv = self.chats.edit_user(id, content)?;
         let (rt, model) = self.chat_model(&conv)?;
-        self.chats.generate(&conv, rt, &model)
+        self.chats.generate(&conv, rt, &model, None)
     }
     fn chat_model(&self, conv: &str) -> Result<(Arc<dyn Runtime>, String)> {
         let m = self.chats.get(conv)?.model.ok_or_else(|| Error::Invalid("Choose a model first.".into()))?;
@@ -639,17 +647,37 @@ impl Muse {
     }
 
     pub async fn check_update(&self) -> Result<UpdateInfo> {
-        let repo = self.settings.read().update_repo.clone();
-        let mut u = UpdateInfo { configured: !repo.is_empty(), current: VERSION.into(), latest: None, newer: false, url: None };
-        if repo.is_empty() {
-            return Ok(u);
+        Ok(update::look(&self.net, &self.github).await?.info)
+    }
+    pub async fn download_update(&self) -> Result<PathBuf> {
+        let t = CancellationToken::new();
+        {
+            let mut g = self.update_token.lock();
+            if g.is_some() {
+                return Err(Error::Invalid("The new version is already being downloaded.".into()));
+            }
+            *g = Some(t.clone());
         }
-        let r = self.net.get_retry(&format!("https://api.github.com/repos/{repo}/releases/latest")).await?;
-        let v: serde_json::Value = serde_json::from_slice(&crate::net::read_capped(r, 4 << 20).await?)?;
-        u.latest = v["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string());
-        u.newer = u.latest.as_deref().is_some_and(|l| is_newer(l, VERSION));
-        u.url = v["html_url"].as_str().filter(|x| x.starts_with("https://github.com/")).map(String::from);
-        Ok(u)
+        let r = update::download(&self.net, &self.events, &self.github, &self.paths.data.join("updates"), &t).await;
+        *self.update_token.lock() = None;
+        r
+    }
+    pub fn cancel_update(&self) {
+        if let Some(t) = &*self.update_token.lock() {
+            t.cancel();
+        }
+    }
+
+    pub fn save_backup(&self, to: &Path) -> Result<Summary> {
+        backup::save(&self.db, &self.settings.read().clone(), to)
+    }
+    pub fn restore_backup(&self, from: &Path) -> Result<(Summary, Settings)> {
+        let now = self.settings.read().clone();
+        let r = backup::restore(&self.db, &now, from)?;
+        for e in ["chats:changed", "memories:changed", "reminders:changed", "extensions:changed", "workspaces:changed"] {
+            self.events.emit(e, &());
+        }
+        Ok(r)
     }
 
     pub async fn diagnostics(&self) -> Result<String> {

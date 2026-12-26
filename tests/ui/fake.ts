@@ -5,7 +5,7 @@ const GB = 1024 ** 3;
 export const settings: Settings = {
   theme: "dark", animation: "off", uiScale: 1, modelsDir: "C:\\Users\\t\\Fluffin\\Models", defaultModel: null, defaultRuntime: "auto", autoRefreshHours: 0, maxParallelDownloads: 2, notifyDownloads: true,
   gpuOffload: "auto", gpuLayers: 20, cpuThreads: 0, defaultContext: 4096, maxContext: 32768, ramReserveGb: 3, vramReserveGb: 0.8, keepLoadedMinutes: 10, ollamaUrl: "http://127.0.0.1:11434", llamaServerPath: null,
-  lmstudioUrl: "http://127.0.0.1:1234", customServers: [], localOnly: false, saveHistory: true, autoSetup: false, companion: true, readAloud: false, simple: false, pomboKey: "Ctrl+Shift+Space", talkKey: null, stay: false, sayReminders: true, fur: "honey", hat: "none", voiceMood: "natural", callModel: null, voice: "F2", voiceSpeed: 1.05, voiceVolume: 0.9, updateRepo: "", onboarded: true,
+  lmstudioUrl: "http://127.0.0.1:1234", customServers: [], localOnly: false, saveHistory: true, autoSetup: false, companion: true, readAloud: false, simple: false, pomboKey: "Ctrl+Shift+Space", talkKey: null, stay: false, sayReminders: true, fur: "honey", hat: "none", voiceMood: "natural", callModel: null, voice: "F2", voiceSpeed: 1.05, voiceVolume: 0.9, checkUpdates: false, textKey: "Ctrl+Shift+KeyE", memory: true, webSearch: false, playful: true, onboarded: true,
   hideFromCapture: false, blurUnfocused: false, deleteAfterDays: 0, clearOnExit: false, stripMetadata: true, proxy: "", thinking: "quick", connections: 8, welcome: true,
 };
 export const hardware: Hardware = {
@@ -35,7 +35,7 @@ export function backend(over: Record<string, Handler> = {}) {
     catalog_query: () => ({ items: [card(1), card(2)], total: 2, page: 0, pages: 1, licenses: [], quants: [] }),
     runtime_status: () => [{ id: "llamacpp", name: "llama.cpp", installed: true, running: false, version: "b1", detail: "", path: null, managed: true, canStart: false, optional: false }],
     local_models: () => ({ models: [model], loaded: [], errors: [] }), list_conversations: () => [], get_messages: () => [], active_chats: () => [], watch_performance: () => [], list_benchmarks: () => [],
-    list_extensions: () => [extension()], list_skills: () => [], list_workspaces: () => [], list_reminders: () => [], best_for: () => [], media_models: () => [], list_creations: () => [], media_progress: () => null, contacts: () => [], hearing_status: () => ({ ready: false, download: 64e6 }), stop_hearing: () => null,
+    list_extensions: () => [extension()], list_skills: () => [], list_workspaces: () => [], list_reminders: () => [], best_for: () => [], media_models: () => [], list_creations: () => [], media_progress: () => null, contacts: () => [], hearing_status: () => ({ ready: false, download: 64e6 }), stop_hearing: () => null, list_memories: () => [], key_problems: () => [],
     voice_status: () => ({ installed: false, supported: true, size: 480e6, folder: "C:\\data\\voice", license: "https://huggingface.co/x" }),
     app_info: () => ({ version: "1.0.0", dataFolder: "C:\\data", webview: "1", hosts: [["huggingface.co", "Catalogue"]] }),
   };

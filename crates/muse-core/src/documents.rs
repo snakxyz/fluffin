@@ -1,4 +1,4 @@
-use crate::{chat::rough_tokens, error::*};
+use crate::{chat::rough_tokens, error::*, ocr};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read};
@@ -16,6 +16,7 @@ pub struct Document {
     pub pages: Vec<String>,
     pub numbered: bool,
     pub words: usize,
+    pub scanned: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -24,10 +25,11 @@ pub struct DocumentInfo {
     pub name: String,
     pub pages: Option<usize>,
     pub words: usize,
+    pub scanned: bool,
 }
 impl From<&Document> for DocumentInfo {
     fn from(d: &Document) -> Self {
-        Self { name: d.name.clone(), pages: d.numbered.then_some(d.pages.len()), words: d.words }
+        Self { name: d.name.clone(), pages: d.numbered.then_some(d.pages.len()), words: d.words, scanned: d.scanned }
     }
 }
 
@@ -37,8 +39,14 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Document> {
     }
     let ext = name.rsplit_once('.').map(|x| x.1.to_ascii_lowercase()).unwrap_or_default();
     let numbered = bytes.starts_with(b"%PDF") || ext == "pdf";
+    let mut scanned = false;
     let pages = if numbered {
-        pdf(name, bytes)?
+        let mut pages = pdf(name, bytes)?;
+        scanned = read_scans(name, bytes, &mut pages)?;
+        pages
+    } else if is_picture(bytes) {
+        scanned = true;
+        vec![tidy(&ocr::picture(bytes)?)]
     } else if ext == "docx" {
         vec![docx(name, bytes)?]
     } else if ext == "doc" || bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
@@ -48,12 +56,45 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Document> {
     };
     let words = pages.iter().map(|p| p.split_whitespace().count()).sum();
     if words == 0 {
-        return Err(Error::Invalid(if numbered { format!("{name} has no text in it. Its pages are probably scanned pictures, which cannot be read here. A model that sees images can look at a picture of a page.") } else { format!("{name} is empty.") }));
+        return Err(Error::Invalid(if numbered { format!("No text was found on the scanned pages of {name}.") } else if scanned { format!("No text was found in {name}.") } else { format!("{name} is empty.") }));
     }
     if pages.iter().map(String::len).sum::<usize>() > MAX_TEXT {
         return Err(Error::Invalid(format!("{name} has too much text for one conversation. Split it and attach the part you need.")));
     }
-    Ok(Document { name: name.chars().filter(|c| !c.is_control()).take(200).collect(), pages, numbered, words })
+    Ok(Document { name: name.chars().filter(|c| !c.is_control()).take(200).collect(), pages, numbered, words, scanned })
+}
+
+fn is_picture(b: &[u8]) -> bool {
+    b.starts_with(b"\x89PNG") || b.starts_with(&[0xFF, 0xD8, 0xFF]) || b.starts_with(b"BM") || b.starts_with(b"II*\0") || b.starts_with(b"MM\0*") || (b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP"))
+}
+
+fn read_scans(name: &str, bytes: &[u8], pages: &mut [String]) -> Result<bool> {
+    let empty: Vec<usize> = (0..pages.len()).filter(|i| pages[*i].split_whitespace().count() < 4).collect();
+    let all = pages.iter().all(|p| p.trim().is_empty());
+    if empty.is_empty() || (empty.len() > ocr::MOST_PAGES && !all) {
+        return Ok(false);
+    }
+    if empty.len() > ocr::MOST_PAGES {
+        return Err(Error::Invalid(format!("{name} has {} scanned pages. Up to {} can be read at a time.", empty.len(), ocr::MOST_PAGES)));
+    }
+    match ocr::pages(bytes, &empty) {
+        Ok(found) => {
+            let mut any = false;
+            for (i, t) in empty.into_iter().zip(found) {
+                let t = tidy(&t);
+                if t.len() > pages[i].len() {
+                    pages[i] = t;
+                    any = true;
+                }
+            }
+            Ok(any)
+        }
+        Err(e) if all => Err(Error::Invalid(format!("{name} holds scanned pages. {e}"))),
+        Err(e) => {
+            tracing::warn!("some pages could not be read: {e}");
+            Ok(false)
+        }
+    }
 }
 
 pub fn check(docs: &[Document]) -> Result<()> {
@@ -298,7 +339,7 @@ mod tests {
     fn long() -> Document {
         let mut pages: Vec<String> = (0..60).map(|i| format!("Section {i}. {}", "The committee talked about ordinary matters of the day. ".repeat(40))).collect();
         pages[41].push_str("\nThe lighthouse keeper was paid 412 crowns each spring.");
-        Document { name: "report.pdf".into(), words: 1, numbered: true, pages }
+        Document { name: "report.pdf".into(), words: 1, numbered: true, pages, scanned: false }
     }
 
     #[test]

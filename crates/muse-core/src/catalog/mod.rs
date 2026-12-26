@@ -222,10 +222,13 @@ pub struct Endpoints {
     pub hf: String,
     pub ollama_site: String,
     pub ollama_registry: String,
+    pub github: String,
+    pub web: String,
+    pub wiki: String,
 }
 impl Default for Endpoints {
     fn default() -> Self {
-        Self { hf: "https://huggingface.co".into(), ollama_site: "https://ollama.com".into(), ollama_registry: "https://registry.ollama.ai".into() }
+        Self { hf: "https://huggingface.co".into(), ollama_site: "https://ollama.com".into(), ollama_registry: "https://registry.ollama.ai".into(), github: "https://api.github.com".into(), web: "https://html.duckduckgo.com/html/".into(), wiki: "https://{lang}.wikipedia.org".into() }
     }
 }
 

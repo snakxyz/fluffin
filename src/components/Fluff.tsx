@@ -13,6 +13,7 @@ export interface FluffProps {
   onPoke?: () => void;
   fur?: string;
   hat?: string;
+  playful?: boolean;
   className?: string;
 }
 
@@ -28,7 +29,9 @@ class Spring {
 const KEYS = Object.keys(LOOKS.calm) as (keyof Look)[];
 const BODY: [number, number, number] = [1, 0.93, 0.92];
 const TOP = 0.4;
-type Act = "none" | "look" | "hop" | "wave" | "wiggle" | "stretch";
+type Act = "none" | "look" | "hop" | "wave" | "wiggle" | "stretch" | "wake" | "flip" | "dance" | "juggle" | "chase";
+const LASTS: Partial<Record<Act, number>> = { look: 1.8, wake: 1.9, flip: 0.95, dance: 3.2, juggle: 4, chase: 5.5 };
+const TRICKS: Act[] = ["flip", "dance", "juggle", "chase"];
 interface Heart { x: number; y: number; t: number; w: number }
 
 export function Fluff(props: FluffProps) {
@@ -43,7 +46,7 @@ export function Fluff(props: FluffProps) {
     const s = { yaw: new Spring(0, 90, 15), pitch: new Spring(0, 90, 15), roll: new Spring(0, 70, 11), squash: new Spring(0, 300, 13), sx: new Spring(0, 60, 7), sy: new Spring(0, 60, 7), ex: new Spring(0, 260, 26), ey: new Spring(0, 260, 26), ear: new Spring(0, 200, 9), armL: new Spring(0, 130, 12), armR: new Spring(0, 130, 12), touch: new Spring(0, 160, 20) };
     const mouth: Mouth = { ...SHUT };
     const mouse = { x: 0, y: 0, near: false, over: false };
-    let x = 0, goal = 0, vx = 0, step = 0, hop = 0, hv = 0, blink = 1.5, act: Act = "none", actT = 0, next = 2.5, pet = 0, joy = 0, shock = 0, held = 0, seen = true, mutter = 0, wasFeeling = now.current.feeling, rate = 16, quality = 1, settled = 0, gaze: [number, number] = [0, 0];
+    let x = 0, goal = 0, vx = 0, step = 0, hop = 0, hv = 0, blink = 1.5, trick: Act = "none", act: Act = "none", actT = 0, next = 2.5, pet = 0, joy = 0, shock = 0, held = 0, seen = true, mutter = 0, wasFeeling = now.current.feeling, rate = 16, quality = 1, settled = 0, gaze: [number, number] = [0, 0];
     const hearts: Heart[] = [];
     const rnd = Math.random;
 
@@ -65,6 +68,8 @@ export function Fluff(props: FluffProps) {
         if (["excited", "happy", "proud"].includes(p.feeling)) hv = hop ? hv : 2.8;
         if (p.feeling === "surprised") { hv = hop ? hv : 2.4; s.squash.v = -3; }
         s.ear.v += 5;
+        if (wasFeeling === "sleepy" && p.feeling !== "sleepy" && !speaking) [act, actT, next] = ["wake", 0, 3];
+        else if (p.feeling === "sleepy") act = "none";
         wasFeeling = p.feeling;
       }
       const feeling: Feeling = shock > 0 ? "surprised" : pet > 0.5 ? "love" : joy > 0 ? "happy" : p.feeling;
@@ -72,14 +77,17 @@ export function Fluff(props: FluffProps) {
       joy = Math.max(0, joy - dt); shock = Math.max(0, shock - dt); pet = Math.max(0, pet - dt * 0.45);
 
       actT += dt; next -= dt;
-      if (act !== "none" && actT > (act === "look" ? 1.8 : 1.3)) act = "none";
+      if (act !== "none" && actT > (LASTS[act] ?? 1.3)) act = "none";
       if (next < 0 && !calm && !asleep) {
         next = 2.5 + rnd() * 4.5;
         if (!speaking && !hop && x === goal) {
           const r = rnd();
+          if (p.playful && p.size >= 90 && ["calm", "happy", "curious"].includes(feeling) && rnd() < 0.14) { do trick = TRICKS[Math.floor(rnd() * TRICKS.length)]!; while (trick === act); [act, actT] = [trick, 0]; next = LASTS[trick]! + 5; if (trick === "flip") hv = 3.5; }
+          else {
           [act, actT] = [r < 0.42 ? "look" : r < 0.56 ? "wiggle" : r < 0.68 ? "wave" : r < 0.8 ? "stretch" : "none", 0];
           gaze = [(rnd() - 0.5) * 1.7, (rnd() - 0.4) * 0.8];
           if (r > 0.72 && p.roam) goal = -rnd() * Math.max(0, Math.min(p.roam, (el.offsetParent?.clientWidth ?? 0) - p.size - 24));
+          }
         } else if (speaking) gaze = [(rnd() - 0.5) * 0.7, (rnd() - 0.5) * 0.3];
       }
       if (calm) { goal = Math.max(-(p.roam ?? 0), goal); x = goal; vx = 0; }
@@ -89,7 +97,9 @@ export function Fluff(props: FluffProps) {
       const pace = Math.min(1, Math.abs(vx) / 40);
       step += (Math.abs(vx) * dt) / (p.size * 0.085);
       if (hv || hop) { hop += hv * dt; hv -= 15 * dt; if (hop > TOP) { hop = TOP; hv = Math.min(0, hv); } if (hop <= 0) { s.squash.v += Math.min(6, -hv * 1.5); s.ear.v -= 6; hop = hv = 0; } }
-      if (act === "hop") act = "none";
+      const doing = calm ? "none" : act, k01 = Math.min(1, actT / (LASTS[act] ?? 1.3)), fade = Math.min(1, actT * 3, ((LASTS[act] ?? 1.3) - actT) * 3);
+      const spin = doing === "flip" ? (k01 < 0.5 ? 2 * k01 * k01 : 1 - 2 * (1 - k01) ** 2) * Math.PI * 2 : 0;
+      const fly: [number, number] = [Math.cos(actT * 1.5 + 2.4) * 1.5 * (1 - k01 * 0.35), 1.15 + Math.sin(actT * 2.3) * 0.5];
 
       const R = h * 0.27, cx = w / 2, foot = h * 0.93;
       const mx = (mouse.x - x - cx) / R, my = (foot - R * 1.28 - mouse.y) / R, md = Math.hypot(mx, my) || 1;
@@ -97,25 +107,28 @@ export function Fluff(props: FluffProps) {
       let to: [number, number] = act === "look" ? gaze : speaking ? gaze : [Math.sin(t * 0.4) * 0.2, 0];
       if (feeling === "thinking") to = [0.55 + Math.sin(t * 0.7) * 0.25, 0.75];
       else if (mouse.near && !speaking) to = [mx / Math.max(1.4, md) * 0.95, my / Math.max(1.4, md) * 0.8];
+      if (doing === "chase") to = [fly[0] * 0.85, fly[1] - 0.5];
+      if (doing === "juggle") to = [Math.sin(actT * 5.2) * 0.35, 0.95];
       if (pace > 0.2) to = [Math.sign(vx) * 1.5, 0];
       if (asleep) to = [0, -0.4];
       const ease = <K extends keyof typeof s>(k: K, v: number) => (calm ? (s[k].set(v), v) : s[k].to(v, dt));
       ease("yaw", to[0] * 0.5 + talk * 0.1); ease("pitch", to[1] * 0.3 + talk * 0.06);
       ease("ex", to[0]); ease("ey", to[1]);
-      ease("roll", L.roll * (1 + 0.4 * Math.sin(t * 0.8)) + Math.sin(step) * 0.07 * pace + (act === "wiggle" ? Math.sin(actT * 17) * 0.1 * (1.3 - actT) : 0) + talk * 0.035);
-      ease("squash", act === "stretch" ? -0.16 * Math.sin(Math.min(1, actT / 1.2) * Math.PI) : 0);
+      ease("roll", L.roll * (1 + 0.4 * Math.sin(t * 0.8)) + Math.sin(step) * 0.07 * pace + (act === "wiggle" ? Math.sin(actT * 17) * 0.1 * (1.3 - actT) : 0) + talk * 0.035 + (doing === "dance" ? Math.sin(actT * 6.4) * 0.17 * fade : 0));
+      ease("squash", doing === "wake" ? -0.2 * Math.sin(Math.min(1, actT / 1.7) * Math.PI) : doing === "dance" ? Math.abs(Math.sin(actT * 6.4)) * 0.1 * fade : asleep ? 0.13 : act === "stretch" ? -0.16 * Math.sin(Math.min(1, actT / 1.2) * Math.PI) : 0);
       ease("sx", -vx / 260 - s.yaw.v * 0.12 + Math.sin(t * 1.3) * 0.05); ease("sy", -hv * 0.16);
       ease("ear", 0);
       ease("touch", mouse.over ? 1 : 0);
       const swing = Math.sin(step) * 0.5 * pace, up = L.arms;
-      ease("armL", up + swing + (speaking ? Math.max(0, Math.sin(t * 2.3)) * 0.45 : 0) + (L.energy > 1.4 ? Math.sin(t * 13) * 0.18 : 0));
-      ease("armR", act === "wave" ? 1.25 + Math.sin(actT * 15) * 0.28 : up - swing + (speaking ? Math.max(0, Math.sin(t * 1.9 + 2)) * 0.45 : 0) + (L.energy > 1.4 ? Math.sin(t * 13 + 1) * 0.18 : 0));
+      const both = doing === "juggle" ? 0.62 : doing === "wake" ? 1.15 * fade : doing === "flip" ? 0.9 : 0;
+      ease("armL", doing === "dance" ? 0.55 + Math.sin(actT * 6.4) * 0.65 : doing === "chase" ? (fly[0] < 0 ? 0.95 : 0.1) : both ? both + (doing === "juggle" ? Math.sin(actT * 10.5) * 0.2 : 0) : up + swing + (speaking ? Math.max(0, Math.sin(t * 2.3)) * 0.45 : 0) + (L.energy > 1.4 ? Math.sin(t * 13) * 0.18 : 0));
+      ease("armR", doing === "dance" ? 0.55 - Math.sin(actT * 6.4) * 0.65 : doing === "chase" ? (fly[0] >= 0 ? 0.95 : 0.1) : both ? both - (doing === "juggle" ? Math.sin(actT * 10.5) * 0.2 : 0) : act === "wave" ? 1.25 + Math.sin(actT * 15) * 0.28 : up - swing + (speaking ? Math.max(0, Math.sin(t * 1.9 + 2)) * 0.45 : 0) + (L.energy > 1.4 ? Math.sin(t * 13 + 1) * 0.18 : 0));
 
       if ((blink -= dt) < -0.11) blink = rnd() < 0.18 ? 0.12 : 1.8 + rnd() * 3.4;
-      const face = Object.fromEntries(KEYS.map((k) => { const v = k === "open" && blink < 0 && !calm ? 0 : L[k]; if (calm) look[k].set(v); return [k, calm ? v : look[k].to(v, dt)]; })) as unknown as Look;
+      const face = Object.fromEntries(KEYS.map((k) => { const v = k === "open" && ((blink < 0 && !calm) || (doing === "wake" && actT < 1.2)) ? 0 : L[k]; if (calm) look[k].set(v); return [k, calm ? v : look[k].to(v, dt)]; })) as unknown as Look;
       const b = Math.min(1, p.beat?.current ?? 0);
       mutter = b > 0.08 && !p.mouth ? mutter + dt * 15 : 0;
-      const say = speaking ?? (mutter ? { open: b * (0.35 + 0.35 * Math.sin(mutter) + 0.2 * Math.sin(mutter * 1.7)), wide: 0.4 + 0.4 * Math.sin(mutter * 0.6), round: 0.2, teeth: 0 } : feeling === "surprised" ? { open: 0.45, wide: 0, round: 1, teeth: 0 } : feeling === "excited" ? { open: 0.5, wide: 0.7, round: 0, teeth: 0.4 } : SHUT);
+      const say = speaking ?? (doing === "wake" && actT > 0.25 && actT < 1.25 ? { open: 0.95, wide: 0.1, round: 0.9, teeth: 0 } : doing === "chase" || doing === "juggle" ? { open: 0.25, wide: 0.5, round: 0, teeth: 0.2 } : mutter ? { open: b * (0.35 + 0.35 * Math.sin(mutter) + 0.2 * Math.sin(mutter * 1.7)), wide: 0.4 + 0.4 * Math.sin(mutter * 0.6), round: 0.2, teeth: 0 } : feeling === "surprised" ? { open: 0.45, wide: 0, round: 1, teeth: 0 } : feeling === "excited" ? { open: 0.5, wide: 0.7, round: 0, teeth: 0.4 } : SHUT);
       const q = calm ? 1 : 1 - Math.exp(-dt * (speaking ? 45 : 18));
       for (const k of ["open", "wide", "round", "teeth"] as const) mouth[k] += (Math.max(0, say[k]) - mouth[k]) * q;
 
@@ -147,6 +160,7 @@ export function Fluff(props: FluffProps) {
       g.rotate(s.roll.x);
       g.scale(kx, ky);
       g.translate(0, -R * 1.14);
+      if (spin) g.rotate(spin);
       if (quality === 1 && furIsCostly()) quality = 0.33;
       const scale = (devicePixelRatio || 1) * (quality === 1 && p.size * devicePixelRatio < 420 ? 1.5 : 1) * (quality < 0.6 ? 0.75 : 1) * (quality < 0.3 ? 0.75 : 1), side = Math.min(w, h) * 1.1, px = Math.round(side * scale), fur = drawFur(coat, px, R / (side / 2), quality);
       if (fur) g.drawImage(fur, 0, 0, px, px, -side / 2, -side / 2, side, side);
@@ -164,6 +178,8 @@ export function Fluff(props: FluffProps) {
       }
       g.restore();
 
+      if (doing === "juggle") for (let i = 0; i < 3; i++) ball(g, cx, foot - R * 1.05, R, (actT * 1.1 + i / 3) % 1, i, fade);
+      if (doing === "chase") butterfly(g, cx + fly[0] * R, foot - R * (0.75 + fly[1]), R * 0.17, t, fade);
       if (asleep && !calm) zzz(g, cx + R * 0.7, foot - R * 2.3, R, t);
       if (pet > 0.55 && hearts.length < 3 && rnd() < dt * 2.2) hearts.push({ x: cx + (rnd() - 0.5) * R * 1.3, y: foot - R * 2.2, t: 0, w: rnd() * 6 });
       for (const o of hearts) { o.t += dt; heart(g, o.x + Math.sin(o.t * 3 + o.w) * R * 0.09, o.y - o.t * R * 0.5, R * 0.1, Math.min(1, o.t * 5) * Math.max(0, 1 - o.t / 1.5)); }
@@ -182,7 +198,7 @@ export function Fluff(props: FluffProps) {
       if (mouse.over) pet = Math.min(1.4, pet + Math.hypot(mouse.x - px, mouse.y - py) / 620);
     };
     const down = (e: PointerEvent) => { move(e); if (mouse.over && e.button === 0) { s.squash.v = Math.min(6, s.squash.v + 5); shock = 0.28; pet = 0; } };
-    const up = () => { if (shock > 0) { if (!hop) hv = 3.1; joy = 1.8; now.current.onPoke?.(); } };
+    const up = () => { if (shock > 0) { if (!hop) hv = 3.1; joy = 1.8; if (now.current.playful && now.current.size >= 90 && act === "none" && rnd() < 0.45) { [act, actT] = ["flip", 0]; hv = Math.max(hv, 3.5); } now.current.onPoke?.(); } };
     const out = () => { mouse.near = mouse.over = false; };
     addEventListener("pointermove", move, { passive: true });
     addEventListener("pointerdown", down, { passive: true });
@@ -213,6 +229,25 @@ function plain(g: CanvasRenderingContext2D, R: number, c: Coat) {
 function heart(g: CanvasRenderingContext2D, x: number, y: number, r: number, a: number) {
   g.save(); g.globalAlpha = a; g.translate(x, y); g.fillStyle = "#ff7d6b";
   g.beginPath(); g.moveTo(0, r); g.bezierCurveTo(-r * 1.8, -r * 0.2, -r * 0.9, -r * 1.4, 0, -r * 0.5); g.bezierCurveTo(r * 0.9, -r * 1.4, r * 1.8, -r * 0.2, 0, r); g.fill();
+  g.restore();
+}
+function ball(g: CanvasRenderingContext2D, x: number, y: number, R: number, u: number, i: number, a: number) {
+  const over = u < 0.72, k = over ? u / 0.72 : (u - 0.72) / 0.28, px = over ? -0.85 + k * 1.7 : 0.85 - k * 1.7, py = over ? -4 * k * (1 - k) * 1.6 : 4 * k * (1 - k) * 0.12, r = R * 0.12;
+  g.save(); g.globalAlpha = Math.max(0, a); g.translate(x + px * R, y + py * R);
+  const s = g.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r * 1.1), c = [["#ffb3a4", "#d9503f"], ["#aecdf5", "#4478b8"], ["#ffe49a", "#dda02a"]][i]!;
+  s.addColorStop(0, c[0]!); s.addColorStop(1, c[1]!); g.fillStyle = s; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill();
+  g.restore();
+}
+function butterfly(g: CanvasRenderingContext2D, x: number, y: number, r: number, t: number, a: number) {
+  const flap = 0.35 + Math.abs(Math.sin(t * 13)) * 0.65;
+  g.save(); g.globalAlpha = Math.max(0, a); g.translate(x, y); g.rotate(Math.sin(t * 2) * 0.25);
+  for (const k of [-1, 1]) {
+    g.save(); g.scale(k * flap, 1);
+    g.fillStyle = "#6f9fe0"; g.beginPath(); g.ellipse(r * 0.55, -r * 0.35, r * 0.55, r * 0.5, -0.5, 0, 7); g.fill();
+    g.fillStyle = "#f2b45c"; g.beginPath(); g.ellipse(r * 0.42, r * 0.35, r * 0.38, r * 0.34, 0.5, 0, 7); g.fill();
+    g.restore();
+  }
+  g.fillStyle = "#3a2a22"; g.beginPath(); g.ellipse(0, 0, r * 0.1, r * 0.5, 0, 0, 7); g.fill();
   g.restore();
 }
 function zzz(g: CanvasRenderingContext2D, x: number, y: number, R: number, t: number) {

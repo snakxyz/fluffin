@@ -12,8 +12,8 @@ import { Bar, Button, Confirm, Empty, IconButton, Notice, Panel, Segmented, Togg
 import { api } from "../lib/api";
 import { UNKNOWN, ago, bytes, percent, plain, time } from "../lib/format";
 import { MOODS, setVolume, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
-import { attempt, refreshRecommendations, refreshVoice, scan, toast, updateSettings, usableModels, useStore } from "../lib/store";
-import type { HearingStatus, AppInfo, Contact, Settings as S, UpdateInfo } from "../lib/types";
+import { attempt, refreshRecommendations, refreshExtensions, refreshMemories, refreshReminders, refreshVoice, refreshWorkspaces, lookForUpdate, scan, toast, updateSettings, usableModels, useStore } from "../lib/store";
+import type { AppInfo, BackupSummary, Contact, HearingStatus, Settings as S } from "../lib/types";
 import { THINK } from "./Chat";
 import { engineName } from "./Models";
 
@@ -61,15 +61,30 @@ function Anywhere({ s }: { s: S }) {
   const [hearing, setHearing] = useState<HearingStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const look = () => { void api.keyProblems().then(setProblems, () => {}); void api.hearingStatus().then(setHearing, () => {}); };
-  useEffect(look, [s.pomboKey, s.talkKey]);
+  useEffect(look, [s.pomboKey, s.talkKey, s.textKey]);
   const get = async () => { setBusy(true); await attempt(api.setupHearing()); setBusy(false); look(); };
   return (
     <Group title="In any program">
       {problems.map((p) => <Notice key={p} tone="warn">{p}</Notice>)}
       <Row title="Ask Pombo" hint="These keys open his small window over whatever you are doing. Press them again to close it."><KeyField label="Ask Pombo" value={s.pomboKey} onSave={(pomboKey) => void updateSettings({ pomboKey })} /></Row>
+      <Row title="Explain or rewrite" hint="Mark text in any program, then press these keys. Pombo explains it, fixes it or rewrites it, and can put the new text in its place. He copies the marked text to read it, and puts your clipboard back."><KeyField label="Explain or rewrite" value={s.textKey} onSave={(textKey) => void updateSettings({ textKey })} /></Row>
       <Row title="Talk to type" hint="Hold the keys and speak. When you let go, your words are typed where the cursor is. The microphone is on only while you hold them, and nothing leaves this computer."><KeyField label="Talk to type" value={s.talkKey} onSave={(talkKey) => void updateSettings({ talkKey })} /></Row>
       {s.talkKey && hearing && !hearing.ready && <Row title="Pombo's hearing" hint={`Talk to type needs it. Downloads ${bytes(hearing.download)} once, from Hugging Face and GitHub.`}><Button variant="primary" busy={busy} disabled={s.localOnly} onClick={get}>Download {bytes(hearing.download)}</Button></Row>}
       <Row title="Stay by the clock" hint="Closing the window keeps Fluffin running, so the keys still work. Quit from its icon by the clock."><Toggle label="Stay by the clock" checked={s.stay} onChange={(stay) => updateSettings({ stay })} /></Row>
+    </Group>
+  );
+}
+function Memories({ s }: { s: S }) {
+  const list = useStore((x) => x.memories);
+  const [text, setText] = useState("");
+  const [all, setAll] = useState(false);
+  const add = async () => { if (text.trim() && (await attempt(api.addMemory(text.trim())))) setText(""); };
+  return (
+    <Group title="What Pombo remembers">
+      <Row title="Remember me" hint="Your name, what you like, and whatever you ask him to remember. He uses it in every conversation. It is kept only on this computer."><Toggle label="Remember me" checked={s.memory} onChange={(memory) => updateSettings({ memory })} /></Row>
+      {list.map((m) => <div key={m.id} className="flex items-center gap-3 py-2.5"><p className="selectable min-w-0 flex-1 break-words">{m.text}</p><IconButton label={`Forget: ${m.text}`} onClick={() => void attempt(api.removeMemory(m.id))}><Trash2 size={15} /></IconButton></div>)}
+      <form className="flex gap-2 py-3.5" onSubmit={(e) => { e.preventDefault(); void add(); }}><input aria-label="Something to remember" className="field min-w-0 flex-1" placeholder="I am a vegetarian" maxLength={300} value={text} onChange={(e) => setText(e.target.value)} /><Button type="submit" disabled={!text.trim()}>Remember</Button>{list.length > 0 && <Button variant="danger" onClick={() => setAll(true)}>Forget all</Button>}</form>
+      <Confirm open={all} title="Forget everything about you?" action="Forget all" danger onClose={() => setAll(false)} onConfirm={async () => { setAll(false); await attempt(api.clearMemories(), "Pombo forgot everything"); }}>All {list.length} things he remembers are deleted for good. Old conversations stay.</Confirm>
     </Group>
   );
 }
@@ -86,7 +101,9 @@ function CompanionTab({ s }: { s: S }) {
         <Row title="Show Pombo" hint="The fluffy one on Home and in chats. His face follows what the model does and the words in its reply. Stroke him, or click him."><Toggle label="Show Pombo" checked={s.companion} onChange={(companion) => updateSettings({ companion })} /></Row>
         <Row title="Colour"><div role="radiogroup" aria-label="Colour" className="flex gap-2">{(Object.keys(FURS) as FurName[]).map((k) => <button key={k} type="button" role="radio" aria-checked={s.fur === k} aria-label={FURS[k].name} data-tip={FURS[k].name} onClick={() => void updateSettings({ fur: k })} className={cx("size-8 rounded-full ring-offset-2 ring-offset-bg transition-[box-shadow,transform] active:scale-90", s.fur === k ? "ring-2 ring-text" : "hover:ring-2 hover:ring-line")} style={{ background: css(FURS[k].colour.tip) }} />)}</div></Row>
         <Row title="Hat"><Select label="Hat" className="min-w-52" value={s.hat} options={Object.entries(HATS).map(([value, label]) => ({ value: value as string, label }))} onChange={(hat) => void updateSettings({ hat })} /></Row>
+        <Row title="Naps and tricks" hint="He plays a little by himself, and falls asleep when you leave him alone for two minutes."><Toggle label="Naps and tricks" checked={s.playful} onChange={(playful) => updateSettings({ playful })} /></Row>
       </Group>
+      <Memories s={s} />
       <Anywhere s={s} />
       <Group title="Calls">
         <Row title="Model for calls" hint="Automatic uses your usual model if it is quick here, and otherwise the best quick one you have."><Select label="Model for calls" className="min-w-52" value={s.callModel ?? ""} options={[{ value: "", label: "Automatic" }, ...models.map((m) => ({ value: m.reference, label: plain(m.name) }))]} onChange={(r) => void updateSettings({ callModel: r || null })} /></Row>
@@ -175,6 +192,7 @@ function Privacy({ s, info }: { s: S; info: AppInfo | null }) {
       <p className="max-w-xl text-lg text-muted">Models here run on this computer. Their makers never see what you write, whoever they are: a model file cannot send anything by itself.</p>
       <Group title="On the internet">
         <Row title="Local-only mode" hint="Blocks every internet request from Fluffin: catalogue, downloads and update checks. Extensions that can go online are off too. Installed models keep working."><Toggle label="Local-only mode" checked={s.localOnly} onChange={(localOnly) => updateSettings({ localOnly })} /></Row>
+        <Row title="Web search" hint="Adds a globe to the message box. While you have it on, the words of your message go to DuckDuckGo and Wikipedia, and nothing else does."><Toggle label="Web search" checked={s.webSearch} onChange={(webSearch) => updateSettings({ webSearch })} /></Row>
         <Row title="Telemetry" hint="Fluffin contains no telemetry, analytics or crash reporting, so there is nothing to switch off."><span className="text-sm text-muted">None</span></Row>
         <Row title="Send traffic through a proxy" hint="For example Tor or a private proxy. Everything Fluffin downloads or looks up goes through it. If it is not running, requests fail instead of going around it. Extensions and Ollama use their own connection."><TextField label="Proxy" placeholder="socks5h://127.0.0.1:9050" value={s.proxy} onSave={(proxy) => updateSettings({ proxy })} /></Row>
       </Group>
@@ -184,7 +202,7 @@ function Privacy({ s, info }: { s: S; info: AppInfo | null }) {
       </Group>
       <Group title="On this computer">
         <Row title="Delete old conversations" hint="Counted from the last message. Deleted ones cannot be brought back."><Select label="Delete old conversations" className="min-w-44" value={String(s.deleteAfterDays)} options={[["0", "Never"], ["1", "After a day"], ["7", "After a week"], ["30", "After 30 days"], ["90", "After 90 days"]].map(([value, label]) => ({ value: value!, label: label! }))} onChange={(v) => (+v ? setOld(+v) : void updateSettings({ deleteAfterDays: 0 }))} /></Row>
-        <Row title="Forget everything on exit" hint="All conversations and everything made in Create are deleted each time Fluffin closes."><Toggle label="Forget everything on exit" checked={s.clearOnExit} onChange={(on) => (on ? setExit(true) : void updateSettings({ clearOnExit: false }))} /></Row>
+        <Row title="Forget everything on exit" hint="All conversations, everything made in Create and what Pombo remembers are deleted each time Fluffin closes."><Toggle label="Forget everything on exit" checked={s.clearOnExit} onChange={(on) => (on ? setExit(true) : void updateSettings({ clearOnExit: false }))} /></Row>
         <Row title="Clean picture files" hint="Leaves your description and the settings out of the pictures and videos you make."><Toggle label="Clean picture files" checked={s.stripMetadata} onChange={(stripMetadata) => updateSettings({ stripMetadata })} /></Row>
         <Row title="Keep conversations" hint="When off, conversations you start from then on are deleted when Fluffin closes. Earlier ones stay."><Toggle label="Keep conversations" checked={s.saveHistory} onChange={(saveHistory) => updateSettings({ saveHistory })} /></Row>
         <Row title="Export conversations"><Button onClick={() => out("markdown")}>Markdown</Button><Button onClick={() => out("json")}>JSON</Button></Row>
@@ -196,23 +214,50 @@ function Privacy({ s, info }: { s: S; info: AppInfo | null }) {
         {seen.length > 0 && <div className="py-3"><Button onClick={async () => { await attempt(api.forgetContacts()); look(); }}>Clear this list</Button></div>}
       </Group>
       <Confirm open={!!old} title="Delete old conversations by itself?" action="Turn on" danger onClose={() => setOld(0)} onConfirm={() => { void updateSettings({ deleteAfterDays: old }); setOld(0); }}>Conversations without a new message for {old === 1 ? "a day" : `${old} days`} are deleted for good, starting now. Export any you want to keep first.</Confirm>
-      <Confirm open={exit} title="Forget everything on exit?" action="Turn on" danger onClose={() => setExit(false)} onConfirm={() => { void updateSettings({ clearOnExit: true }); setExit(false); }}>When you close Fluffin, all conversations, pictures and videos in it are deleted for good, including the ones you have now. Models and settings stay.</Confirm>
+      <Confirm open={exit} title="Forget everything on exit?" action="Turn on" danger onClose={() => setExit(false)} onConfirm={() => { void updateSettings({ clearOnExit: true }); setExit(false); }}>When you close Fluffin, all conversations, pictures, videos and what Pombo remembers are deleted for good, including the ones you have now. Models and settings stay.</Confirm>
       <Group title="What Fluffin may connect to">{info?.hosts.map(([h, why]) => <div key={h} className="flex justify-between gap-6 py-3 text-sm"><span className="selectable font-medium">{h}</span><span className="text-right text-muted">{why}</span></div>)}</Group>
       <Confirm open={wipe} title="Delete all conversations?" action="Delete all conversations" danger onClose={() => setWipe(false)} onConfirm={async () => { const n = await attempt(api.deleteAllConversations()); setWipe(false); if (n != null) { useStore.setState({ conversationId: null, lastReply: null }); toast(`Deleted ${n} ${n === 1 ? "conversation" : "conversations"}`, "good"); } }}>Every conversation is deleted from this computer. This cannot be undone. Export them first if you may need them.</Confirm>
     </>
   );
 }
+const count = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
+function Backup() {
+  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<BackupSummary | null>(null);
+  const [mine, setMine] = useState(true);
+  const save = async () => { setBusy(true); const p = await attempt(api.saveBackup()); setBusy(false); if (p) toast(`Saved to ${p}`, "good"); };
+  const restore = async () => {
+    setBusy(true);
+    const r = await attempt(api.restoreBackup(mine));
+    setBusy(false); setFound(null);
+    if (!r) return;
+    toast("The backup is in Fluffin now", "good");
+    void refreshReminders(); void refreshMemories(); void refreshWorkspaces(); void refreshExtensions();
+  };
+  return (
+    <Group title="Backup">
+      <Row title="Save a backup" hint="One file with your chats, workspaces, reminders, skills, settings and what Pombo remembers. It has no password, so keep it where only you can read it. Models, extensions and things made in Create are not in it."><Button busy={busy && !found} onClick={save}>Save backup</Button></Row>
+      <Row title="Bring a backup back" hint="Works on another computer too. It adds to what is here, and never deletes or replaces your chats."><Button onClick={async () => { const f = await attempt(api.pickBackup()); if (f) setFound(f); }}>Choose file</Button></Row>
+      <Confirm open={!!found} title="Bring this backup back?" action="Bring back" busy={busy} onClose={() => setFound(null)} onConfirm={restore}>
+        {found && <>Made {ago(found.createdAt)} with Fluffin {found.version}. It has {[count(found.conversations, "chat", "chats"), count(found.workspaces, "workspace", "workspaces"), count(found.reminders, "reminder", "reminders"), count(found.memories, "thing Pombo remembers", "things Pombo remembers"), count(found.skills, "skill", "skills")].join(", ")}.
+          <label className="mt-5 flex items-center gap-4 text-text"><span className="flex-1">Also use its settings</span><Toggle label="Also use its settings" checked={mine} onChange={setMine} /></label></>}
+      </Confirm>
+    </Group>
+  );
+}
 function Application({ s, info }: { s: S; info: AppInfo | null }) {
-  const [up, setUp] = useState<UpdateInfo | null>(null);
+  const up = useStore((x) => x.update);
+  const [looked, setLooked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState<string[] | null>(null);
-  const check = async () => { setBusy(true); const r = await attempt(api.checkUpdate()); setBusy(false); if (r) setUp(r); };
+  const check = async () => { setBusy(true); const r = await attempt(lookForUpdate()); setBusy(false); setLooked(!!r); if (r?.newer) useStore.setState({ updateOpen: true }); };
   return (
     <>
       <Group title="About">
-        <Row title={`Fluffin ${info?.version ?? ""}`} hint={up ? (!up.configured ? "No update source is set, so there is nothing to check. Enter a GitHub repository below." : up.newer ? `Version ${up.latest} is available.` : "This is the latest version.") : "Updates are never installed by themselves."}>{up?.newer && up.url && <Button variant="primary" onClick={() => attempt(api.openLink(up.url!))}>Open release page</Button>}<Button busy={busy} onClick={check}>Check for updates</Button></Row>
-        <Row title="Update source" hint="The GitHub repository whose releases are checked, as owner/name."><TextField label="Update source" placeholder="owner/name" value={s.updateRepo} onSave={(updateRepo) => updateSettings({ updateRepo })} /></Row>
+        <Row title={`Fluffin ${info?.version ?? ""}`} hint={up?.newer ? `Version ${up.latest} is ready.` : looked ? "This is the newest version." : "Nothing is installed before you say yes."}>{up?.newer ? <Button variant="primary" onClick={() => useStore.setState({ updateOpen: true })}>See version {up.latest}</Button> : <Button busy={busy} disabled={s.localOnly} onClick={check}>Check for updates</Button>}</Row>
+        <Row title="Look for new versions" hint="Once a day, on Fluffin's GitHub page. It only tells you; you decide."><Toggle label="Look for new versions" checked={s.checkUpdates} onChange={(checkUpdates) => updateSettings({ checkUpdates })} /></Row>
       </Group>
+      <Backup />
       <Group title="Support">
         <Row title="Diagnostics" hint="Saves versions, hardware, settings and recent logs to a file you choose. Conversations are never included."><Button onClick={async () => { const p = await attempt(api.exportDiagnostics()); if (p) toast(`Saved to ${p}`, "good"); }}>Save report</Button></Row>
         <Row title="Logs"><Button variant="ghost" onClick={() => attempt(api.openFolder("logs"))}>Open folder</Button><Button onClick={async () => setLogs(logs ? null : ((await attempt(api.logs())) ?? null))}>{logs ? "Hide" : "Show recent"}</Button></Row>

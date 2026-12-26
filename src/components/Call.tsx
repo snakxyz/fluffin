@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../lib/api";
 import { bytes, plain } from "../lib/format";
 import { openMicrophone, Turns, wav, type Microphone } from "../lib/listen";
-import { readWish, when } from "../lib/remind";
+import { promise, readWish } from "../lib/remind";
 import { beginSpeaking, hear, MOODS, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
 import { callModel, emptyParams, go, installVoice, usableModels, useStore } from "../lib/store";
 import type { HearingStatus, Message } from "../lib/types";
@@ -113,7 +113,7 @@ function Live() {
           setSaid("");
           const w = readWish(text);
           if (w) {
-            const r = await api.addReminder(w.text, w.at.toISOString(), w.repeat), say = `Okay! I will remind you ${when(r.at)}.`;
+            const r = await api.addReminder(w.text, w.at.toISOString(), w.repeat), say = `${promise(r.at, r.repeat, w.lang)}.`;
             if (s.over || turn !== s.turn) return;
             setSaid(say);
             setPhase("talking");
@@ -154,15 +154,18 @@ function Live() {
           }),
         );
         const texts = new Map<string, string>();
-        const [m, c] = await Promise.all([
+        const ready = api.createConversation(reference, { ...emptyParams(), systemPrompt: MANNER + (MOODS[useStore.getState().settings.voiceMood]?.manner ?? ""), maxTokens: 260, thinking: "none", plain: true }).then((c) => {
+          s.conv = c.id;
+          if (s.over) { void api.deleteConversation(c.id).catch(() => {}); return; }
+          void api.warmCall(c.id).catch((e) => !s.over && setError(errorText(e))).finally(() => setWarming(false));
+        });
+        const [m] = await Promise.all([
           openMicrophone((f) => { if (s.over) return; turns.push(f, !!useSpeech.getState().id); beat.current = Math.max(beat.current, turns.loudness); }),
-          api.createConversation(reference, { ...emptyParams(), systemPrompt: MANNER + (MOODS[useStore.getState().settings.voiceMood]?.manner ?? ""), maxTokens: 260, thinking: "none", plain: true }),
+          ready,
           api.startHearing(),
         ]);
         if (s.over) return m.stop();
         mic.current = m;
-        s.conv = c.id;
-        void api.warmCall(c.id).catch((e) => !s.over && setError(errorText(e))).finally(() => setWarming(false));
         const hello = HELLO[Math.floor(Math.random() * HELLO.length)]!;
         setSaid(hello);
         setPhase("talking");

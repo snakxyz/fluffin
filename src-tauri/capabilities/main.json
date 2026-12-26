@@ -122,6 +122,15 @@
     "allow-enable-skill",
     "allow-remove-skill",
     "allow-contacts",
-    "allow-forget-contacts"
+    "allow-forget-contacts",
+    "allow-install-update",
+    "allow-cancel-update",
+    "allow-list-memories",
+    "allow-add-memory",
+    "allow-remove-memory",
+    "allow-clear-memories",
+    "allow-save-backup",
+    "allow-pick-backup",
+    "allow-restore-backup"
   ]
 }

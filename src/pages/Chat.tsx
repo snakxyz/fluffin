@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { ArrowUp, ChevronRight, Download, FileText, FolderOpen, Paperclip, Pencil, Phone, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, Volume2, X } from "lucide-react";
+import { ArrowUp, ChevronRight, Download, FileText, FolderOpen, Globe, Paperclip, Pencil, Phone, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, Volume2, X } from "lucide-react";
 import { Fragment, memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Pulse } from "../components/brand";
 import { Companion } from "../components/Companion";
@@ -15,7 +15,7 @@ import { api, errorText } from "../lib/api";
 import { ago, ms, plain, time, tokens } from "../lib/format";
 import { clipNote, readVideo, type Clip } from "../lib/video";
 import { beginSpeaking, hear, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
-import { attempt, go, modelName, startChat, toast, usableModels, useSimple, useStore } from "../lib/store";
+import { attempt, go, modelName, startChat, toast, updateSettings, usableModels, useSimple, useStore } from "../lib/store";
 import type { ChatParams, Conversation, Document, DocumentInfo, Message, ModelStateName, Step, Thinking } from "../lib/types";
 import { engineName } from "./Models";
 
@@ -23,8 +23,9 @@ export const THINK: Record<Thinking, string> = { quick: "Hardly any, fastest", s
 
 const STATE: Record<ModelStateName, [string, string]> = { loading: ["Loading", "bg-accent"], ready: ["Ready", "bg-great"], generating: ["Generating", "bg-accent"], unloading: ["Unloading", "bg-limited"], offline: ["Offline", "bg-faint"], error: ["Error", "bg-bad"] };
 
-const about = (d: DocumentInfo) => (d.pages ? `${d.pages.toLocaleString("en")} ${d.pages === 1 ? "page" : "pages"}` : `${d.words.toLocaleString("en")} ${d.words === 1 ? "word" : "words"}`);
-const info = (d: Document): DocumentInfo => ({ name: d.name, words: d.words, pages: d.numbered ? d.pages.length : null });
+const about = (d: DocumentInfo) => `${size(d)}${d.scanned ? ", text read from a picture" : ""}`;
+const size = (d: DocumentInfo) => (d.pages ? `${d.pages.toLocaleString("en")} ${d.pages === 1 ? "page" : "pages"}` : `${d.words.toLocaleString("en")} ${d.words === 1 ? "word" : "words"}`);
+const info = (d: Document): DocumentInfo => ({ name: d.name, words: d.words, scanned: d.scanned, pages: d.numbered ? d.pages.length : null });
 function Paper({ d, onRemove }: { d: DocumentInfo; onRemove?: () => void }) {
   return (
     <span className="flex max-w-72 items-center gap-2.5 rounded-lg bg-raised py-2 pr-3 pl-2.5 text-sm">
@@ -32,6 +33,16 @@ function Paper({ d, onRemove }: { d: DocumentInfo; onRemove?: () => void }) {
       <span className="min-w-0"><span className="block truncate font-medium" title={d.name}>{d.name}</span><span className="tnum block text-xs text-muted">{about(d)}</span></span>
       {onRemove && <IconButton label={`Remove ${d.name}`} onClick={onRemove}><X size={14} /></IconButton>}
     </span>
+  );
+}
+
+function Sources({ steps }: { steps: Step[] }) {
+  const all = steps.flatMap((s) => s.sources ?? []);
+  if (!all.length) return null;
+  return (
+    <nav aria-label="Sources" className="appear mt-4 flex flex-wrap gap-2">
+      {all.map((s, i) => { const host = URL.canParse(s.url) ? new URL(s.url).hostname.replace(/^www\./, "") : s.url; return <button key={i} type="button" title={s.url} onClick={() => void attempt(api.openLink(s.url))} className="max-w-60 rounded-lg bg-raised px-3 py-2 text-left text-sm transition-colors hover:bg-line"><span className="block truncate font-medium">{s.title}</span><span className="block truncate text-xs text-muted">{host}</span></button>; })}
+    </nav>
   );
 }
 
@@ -167,6 +178,7 @@ const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Mes
       {m.reasoning && <div className="mb-2"><button type="button" aria-expanded={think} onClick={() => setThink(!think)} className="flex items-center gap-1 text-sm text-muted hover:text-text"><ChevronRight size={14} className={cx("transition-transform", think && "rotate-90")} />{live && !m.content ? "Thinking" : "Thoughts"}</button><div className="fold" data-open={think} inert={!think}><div><div className="mt-2 pl-5 text-sm text-muted">{think && <Markdown text={m.reasoning} />}</div></div></div></div>}
       {parts.map((p, i) => <Fragment key={i}>{p.text.trim() && <Markdown text={p.text} />}<StepRow s={p.step} live={live} message={m.id} /></Fragment>)}
       {rest.trim() ? (wrote ? <LiveMarkdown text={rest} live={live} /> : <Markdown text={rest} />) : live && !waits && !m.reasoning && <Pulse size={18} className="text-accent" />}
+      {!live && <Sources steps={steps} />}
       {err && <div className="mt-2"><Notice tone="bad" action={last ? <Button onClick={onRetry}>Try again</Button> : undefined}>{err}</Notice></div>}
       {!live && (
         <footer className="appear tnum mt-2 flex flex-wrap items-center gap-x-1 text-xs text-faint">
@@ -258,6 +270,10 @@ export function Chat() {
   const place = (...add: Message[]) => setMsgs((ms) => { const o = [...ms]; for (const m of add) { const i = o.findIndex((x) => x.id === m.id); if (i < 0) o.push(caught(m)); } return o; });
   const model = local?.models.find((m) => m.reference === conv?.model);
   const [heavy, setHeavy] = useState(false);
+  const searchOn = useStore((s) => s.settings.webSearch), offline = useStore((s) => s.settings.localOnly);
+  const [web, setWeb] = useState(false);
+  const [askWeb, setAskWeb] = useState(false);
+  const look = web && searchOn && !offline;
   const send = async (sure = false) => {
     if ((!text.trim() && !imgs.length && !clip && !docs.length) || live || clip === "reading" || opening) return;
     if (!imgs.length && !clip && !docs.length) {
@@ -271,7 +287,7 @@ export function Chat() {
     stopSpeaking();
     stick.current = true;
     try {
-      const [u, a] = await api.send(to, v ? `${clipNote(v)}\n${t}`.trim() : t, v ? [...v.frames, ...i] : i, d);
+      const [u, a] = await api.send(to, v ? `${clipNote(v)}\n${t}`.trim() : t, v ? [...v.frames, ...i] : i, d, look && t.trim() ? { web: navigator.language } : {});
       if (cur.current === to) place(u, a); else useStore.setState({ conversationId: to });
     } catch (e) {
       setError(errorText(e)); await resync();
@@ -294,7 +310,7 @@ export function Chat() {
   }, [id]);
   const patch = async (p: Parameters<typeof api.updateConversation>[1]) => { if (!conv) return; const c = await attempt(api.updateConversation(conv.id, p)); if (c) setConv(c); };
   const attach = async (list: Iterable<File>) => {
-    const all = [...list], sight = (f: File) => /^(image|video)\//.test(f.type) && f.type !== "image/svg+xml";
+    const all = [...list], sight = (f: File) => (f.type.startsWith("video/") || (!!model?.vision && f.type.startsWith("image/"))) && f.type !== "image/svg+xml";
     const papers = all.filter((f) => !sight(f)), fs = all.filter(sight);
     if (papers.length) {
       const at = cur.current;
@@ -309,7 +325,7 @@ export function Chat() {
       }
     }
     if (!fs.length) return;
-    if (!model?.vision) return void toast("This model cannot see pictures. Documents work with every model.", "bad");
+    if (!model?.vision) return void toast("This model cannot see videos. Documents, and photos of text, work with every model.", "bad");
     const film = fs.find((f) => f.type.startsWith("video/"));
     if (film) {
       const at = cur.current;
@@ -326,6 +342,15 @@ export function Chat() {
     if (ok.some((f) => f.size > 12 * 1024 ** 2)) return void toast("Images can be at most 12 MB each.", "bad");
     const b: string[] | undefined = await attempt(Promise.all(ok.map(toBase64)));
     if (b) setImgs((x) => [...x, ...b].slice(0, 4));
+  };
+  const readImages = async () => {
+    const at = cur.current, all = imgs;
+    setOpening("the text");
+    for (const [n, i] of all.entries()) {
+      const d = await attempt(api.readDocument(`Picture ${n + 1}`, Uint8Array.from(atob(i), (c) => c.charCodeAt(0))));
+      if (d && cur.current === at) { setDocs((x) => [...x, d].slice(0, 8)); setImgs((x) => x.filter((y) => y !== i)); }
+    }
+    setOpening(null);
   };
   const online = useStore((s) => !s.settings.localOnly && !!s.extensions?.some((e) => e.enabled && e.online));
   const companion = useStore((s) => s.settings.companion);
@@ -354,7 +379,7 @@ export function Chat() {
             <div className="appear mx-auto flex h-full max-w-3xl flex-col justify-end px-6 pb-7">
               {companion && <Companion size={220} live={live} typing={!!text} trouble={!!error} asleep={!!local && !models.length} className="pop mb-4 -ml-8" />}
               <h2 className="display text-4xl text-balance">{local && !models.length ? "No model to chat with" : model && usable ? plain(model.name) : conv ? "Choose a model above" : "Start a conversation"}</h2>
-              <p className="mt-4 max-w-lg text-lg text-muted">{local && !models.length ? "Download a model that fits this computer, or import one you already have." : space ? "Ask about the files in this folder, or ask for a change. You see each change before it is saved." : online ? "The model runs on this computer. An extension that is on can use the internet, and asks you first." : "It runs on this computer. Nothing you write here leaves it."}</p>
+              <p className="mt-4 max-w-lg text-lg text-muted">{local && !models.length ? "Download a model that fits this computer, or import one you already have." : space ? "Ask about the files in this folder, or ask for a change. You see each change before it is saved." : look ? "The model runs on this computer. The words you write are sent to DuckDuckGo and Wikipedia to look them up." : online ? "The model runs on this computer. An extension that is on can use the internet, and asks you first." : "It runs on this computer. Nothing you write here leaves it."}</p>
               {local && !models.length && <div className="mt-5"><Button variant="primary" onClick={() => go("explore")}>Explore models</Button></div>}
             </div>
           )}
@@ -372,13 +397,15 @@ export function Chat() {
             </div>}
             {(docs.length > 0 || opening) && <div className="flex flex-wrap gap-2 px-3 pt-3">{docs.map((d, n) => <Paper key={n} d={info(d)} onRemove={() => setDocs(docs.filter((_, k) => k !== n))} />)}{opening && <p className="flex items-center gap-2 px-2 text-sm text-muted"><Pulse size={14} />Reading {opening}</p>}</div>}
             {imgs.length > 0 && <div className="flex flex-wrap gap-2 px-3 pt-3">{imgs.map((i, n) => <button key={n} type="button" aria-label={`Remove image ${n + 1}`} title="Remove" onClick={() => setImgs(imgs.filter((_, k) => k !== n))} className="group relative size-14 overflow-hidden rounded-md border border-line"><img alt="" src={`data:image/png;base64,${i}`} className="size-full object-cover" /><span className="absolute inset-0 flex items-center justify-center bg-[#0009] text-[#fff] opacity-0 group-hover:opacity-100"><X size={16} /></span></button>)}</div>}
+            {imgs.length > 0 && <button type="button" disabled={!!opening} onClick={() => void readImages()} className="mx-4 mt-2 text-sm text-muted underline underline-offset-3 hover:text-text">Read the text in {imgs.length === 1 ? "it" : "them"} instead</button>}
             <textarea ref={box} aria-label="Message" rows={1} value={text} disabled={!models.length} placeholder={models.length ? "Write a message" : "Install a model to start chatting"} className="block max-h-56 w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[0.9375rem] outline-none! [field-sizing:content] placeholder:text-faint" onChange={(e) => { setText(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }}
               onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); void attach(f); } }}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
             <div className="flex items-center gap-1 px-2.5 pb-2.5">
-              <input ref={file} type="file" hidden multiple accept={`${model?.vision ? "image/png,image/jpeg,image/webp,video/*," : ""}.pdf,.docx,.txt,.md,.csv,.tsv,.json,.xml,.html,.log,.yaml,.yml,.toml,.ini,.srt,.tex,.js,.ts,.tsx,.py,.rs,.go,.java,.c,.h,.cpp,.cs,.css,.sql,.sh`} onChange={(e) => { if (e.target.files) void attach(e.target.files); e.target.value = ""; }} />
-              <IconButton label={model?.vision ? "Attach a document, images or a video" : "Attach a document"} disabled={!models.length} onClick={() => file.current?.click()}><Paperclip size={16} /></IconButton>
+              <input ref={file} type="file" hidden multiple accept={`${model?.vision ? "video/*," : ""}image/png,image/jpeg,image/webp,image/bmp,image/tiff,.pdf,.docx,.txt,.md,.csv,.tsv,.json,.xml,.html,.log,.yaml,.yml,.toml,.ini,.srt,.tex,.js,.ts,.tsx,.py,.rs,.go,.java,.c,.h,.cpp,.cs,.css,.sql,.sh`} onChange={(e) => { if (e.target.files) void attach(e.target.files); e.target.value = ""; }} />
+              <IconButton label={model?.vision ? "Attach a document, images or a video" : "Attach a document or a photo of text"} disabled={!models.length} onClick={() => file.current?.click()}><Paperclip size={16} /></IconButton>
               <ExtensionsButton />
+              <IconButton label={offline ? "Web search is off in local-only mode" : look ? "Look it up on the web: on" : "Look it up on the web"} aria-pressed={look} disabled={offline || !models.length} onClick={() => (searchOn ? setWeb(!web) : setAskWeb(true))} className={look ? "text-text" : undefined}><Globe size={16} />{look && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent" />}</IconButton>
               <span className="flex-1 pr-2 text-right text-xs text-faint">Shift+Enter for a new line</span>
               <button type="button" aria-label={live ? "Stop" : "Send"} data-tip={live ? "Stop" : "Send"} data-live={live} disabled={!live && ((!text.trim() && !imgs.length && !clip && !docs.length) || clip === "reading" || !!opening || (!!conv && !usable))} onClick={() => (live ? id && void attempt(api.stop(id)) : void send())} className="swap relative flex size-9 items-center justify-center overflow-hidden rounded-lg bg-text text-bg transition-[background-color,color,transform] active:scale-[0.9] disabled:bg-line disabled:text-faint"><ArrowUp size={17} /><Square size={12} fill="currentColor" /></button>
             </div>
@@ -386,6 +413,10 @@ export function Chat() {
         </div>
       </section>
       <Confirm open={heavy} title="This model does not fit in memory" action="Load it anyway" onConfirm={() => { if (model) accepted.add(model.reference); setHeavy(false); void send(true); }} onClose={() => setHeavy(false)}>{model?.tooBig} A smaller version of the model runs better.</Confirm>
+      <Confirm open={askWeb} title="Let Pombo look things up?" action="Turn on web search" onClose={() => setAskWeb(false)} onConfirm={async () => { setAskWeb(false); if (await updateSettings({ webSearch: true })) setWeb(true); }}>
+        While the globe is on, the words of your message are sent to DuckDuckGo and Wikipedia. They see those words and your internet address. The rest of the conversation, pictures and documents stay here, and the answer is still written on this computer.
+        <span className="mt-3 block">You see every source under the answer. Turn it off with the globe, or for good under Settings, Privacy.</span>
+      </Confirm>
       {open && conv && <Params c={conv} onSave={(params) => patch({ params })} onClose={() => setOpen(false)} />}
     </div>
   );

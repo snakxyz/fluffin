@@ -144,38 +144,45 @@ pub async fn install(prog: &Program, net: &Net, ev: &Events, version: &str, b: &
     out
 }
 
-async fn fetch_and_unpack(id: &'static str, net: &Net, ev: &Events, b: &Build, staging: &Path, cancel: &CancellationToken) -> Result<()> {
+pub async fn fetch(net: &Net, a: &Asset, to: &Path, cancel: &CancellationToken, on: &mut (dyn FnMut(u64) + Send)) -> Result<()> {
     use futures_util::StreamExt;
     use tokio::io::AsyncWriteExt;
-    let mut done = 0u64;
     let mut at = std::time::Instant::now();
-    for a in &b.assets {
-        let zip = staging.join("download.zip");
-        let resp = send(net.get(&a.url)?).await?;
-        let host = resp.url().host_str().unwrap_or("github.com").to_string();
-        let mut f = tokio::fs::File::create(&zip).await?;
-        let mut h = Sha256::new();
-        let mut s = resp.bytes_stream();
-        let mut got = 0u64;
-        while let Some(c) = tokio::select! { _ = cancel.cancelled() => return Err(Error::Cancelled), c = s.next() => c } {
-            let c = c.map_err(|e| net_err(&host, e))?;
-            got += c.len() as u64;
-            if got > a.size {
-                return Err(Error::Checksum(a.name.clone()));
-            }
-            h.update(&c);
-            f.write_all(&c).await?;
-            if at.elapsed().as_millis() > 200 {
-                at = std::time::Instant::now();
-                ev.emit("runtime:install", &Progress { id, done: done + got, total: b.size, step: "download" });
-            }
-        }
-        f.flush().await?;
-        drop(f);
-        if hex::encode(h.finalize()) != a.sha256 {
+    let resp = send(net.get(&a.url)?).await?;
+    let host = resp.url().host_str().unwrap_or("github.com").to_string();
+    let mut f = tokio::fs::File::create(to).await?;
+    let mut h = Sha256::new();
+    let mut s = resp.bytes_stream();
+    let mut got = 0u64;
+    while let Some(c) = tokio::select! { _ = cancel.cancelled() => return Err(Error::Cancelled), c = s.next() => c } {
+        let c = c.map_err(|e| net_err(&host, e))?;
+        got += c.len() as u64;
+        if got > a.size {
             return Err(Error::Checksum(a.name.clone()));
         }
-        done += got;
+        h.update(&c);
+        f.write_all(&c).await?;
+        if at.elapsed().as_millis() > 200 {
+            at = std::time::Instant::now();
+            on(got);
+        }
+    }
+    f.flush().await?;
+    f.sync_all().await?;
+    drop(f);
+    if hex::encode(h.finalize()) != a.sha256 {
+        return Err(Error::Checksum(a.name.clone()));
+    }
+    on(got);
+    Ok(())
+}
+
+async fn fetch_and_unpack(id: &'static str, net: &Net, ev: &Events, b: &Build, staging: &Path, cancel: &CancellationToken) -> Result<()> {
+    let mut done = 0u64;
+    for a in &b.assets {
+        let zip = staging.join("download.zip");
+        fetch(net, a, &zip, cancel, &mut |got| ev.emit("runtime:install", &Progress { id, done: done + got, total: b.size, step: "download" })).await?;
+        done += a.size;
         ev.emit("runtime:install", &Progress { id, done, total: b.size, step: "unpack" });
         let (z, d) = (zip.clone(), staging.to_path_buf());
         tokio::task::spawn_blocking(move || unzip(&z, &d)).await.map_err(|e| Error::Runtime(e.to_string()))??;

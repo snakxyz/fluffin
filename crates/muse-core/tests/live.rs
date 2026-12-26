@@ -9,7 +9,7 @@ fn open(dir: &Path) -> Arc<Muse> {
 
 async fn ask(m: &Arc<Muse>, model: &str, q: &str, max: u32) -> Message {
     let c = m.chats.create(Some(model.into()), ChatParams { temperature: Some(0.0), max_tokens: Some(max), ..Default::default() }).unwrap();
-    m.send(SendRequest { conversation_id: c.id.clone(), content: q.into(), images: vec![], documents: vec![] }).unwrap();
+    m.send(SendRequest { conversation_id: c.id.clone(), content: q.into(), images: vec![], ..Default::default() }).unwrap();
     while m.chats.is_active(&c.id) {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -193,7 +193,7 @@ async fn llamacpp_sees_a_video() {
     assert_eq!(images.len(), 8);
     let model = format!("llamacpp:{}", i.id);
     let c = m.chats.create(Some(model), ChatParams { temperature: Some(0.0), max_tokens: Some(60), context: Some(8192), ..Default::default() }).unwrap();
-    m.send(SendRequest { conversation_id: c.id.clone(), content: "[Video test.webm, 0:04 long: 8 pictures in order]\nWhat colour is the picture?".into(), images, documents: vec![] }).unwrap();
+    m.send(SendRequest { conversation_id: c.id.clone(), content: "[Video test.webm, 0:04 long: 8 pictures in order]\nWhat colour is the picture?".into(), images, ..Default::default() }).unwrap();
     while m.chats.is_active(&c.id) {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -220,7 +220,7 @@ async fn a_real_muse_model_answers() {
     let png = std::fs::read_to_string(std::env::var("MUSE_PNG").unwrap()).unwrap();
     for (q, images, want) in [("What is the capital of France? One word.", vec![], "paris"), ("What colour is this picture? One word.", vec![png], "red")] {
         let sees = !images.is_empty();
-        m.send(SendRequest { conversation_id: c.id.clone(), content: q.into(), images, documents: vec![] }).unwrap();
+        m.send(SendRequest { conversation_id: c.id.clone(), content: q.into(), images, ..Default::default() }).unwrap();
         while m.chats.is_active(&c.id) {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }

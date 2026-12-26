@@ -11,11 +11,13 @@ pub const HOSTS: &[(&str, &str)] = &[
     ("hf.co", "Hugging Face file storage (subdomains)"),
     ("ollama.com", "Ollama model library"),
     ("registry.ollama.ai", "Ollama model sizes and update checks"),
-    ("api.github.com", "Releases of the programs that run models, update check"),
-    ("github.com", "The programs that run models, and extensions"),
+    ("api.github.com", "New versions of Fluffin and of the programs that run models"),
+    ("github.com", "New versions of Fluffin, the programs that run models, and extensions"),
     ("githubusercontent.com", "GitHub file storage (subdomains)"),
     ("nodejs.org", "Node.js for extensions, only when you add one"),
     ("registry.npmjs.org", "Extension packages, only when you add one"),
+    ("html.duckduckgo.com", "Web search, only when you turn it on"),
+    ("wikipedia.org", "Web search, only when you turn it on (subdomains)"),
     ("codeload.github.com", "Skills you add from GitHub"),
     ("aka.ms", "Microsoft Visual C++ runtime, only if it is missing"),
     ("download.visualstudio.microsoft.com", "Microsoft Visual C++ runtime, only if it is missing"),
@@ -23,7 +25,7 @@ pub const HOSTS: &[(&str, &str)] = &[
 
 pub fn host_allowed(host: &str) -> bool {
     let h = host.to_ascii_lowercase();
-    HOSTS.iter().any(|(a, _)| h == *a || (matches!(*a, "hf.co" | "huggingface.co" | "githubusercontent.com") && h.ends_with(&format!(".{a}"))))
+    HOSTS.iter().any(|(a, _)| h == *a || (matches!(*a, "hf.co" | "huggingface.co" | "wikipedia.org" | "githubusercontent.com") && h.ends_with(&format!(".{a}"))))
 }
 
 #[derive(Clone)]

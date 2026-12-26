@@ -29,6 +29,7 @@ fn main() {
         }))
         .plugin(keys::plugin())
         .manage(keys::Keys::default())
+        .manage(commands::Picked::default())
         .on_window_event(keys::window_event)
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())

@@ -15,6 +15,7 @@ import { Tooltips } from "./components/Tooltip";
 import { Notice, Toasts } from "./components/ui";
 import { go, startChat, updateSettings, useStore, type Page } from "./lib/store";
 import { RemindersDialog, Ringing } from "./components/Reminders";
+import { UpdateDialog } from "./components/Updates";
 import { talkToType } from "./lib/talk";
 import type { Settings } from "./lib/types";
 import { Benchmarks } from "./pages/Benchmarks";
@@ -138,6 +139,7 @@ export function App() {
       <Finder />
       <RemindersDialog />
       <Ringing />
+      <UpdateDialog />
       <Call />
       <Tooltips />
       {settings.onboarded && <Intro />}

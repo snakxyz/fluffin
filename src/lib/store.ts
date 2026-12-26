@@ -4,7 +4,7 @@ import { api, errorText } from "./api";
 import type * as T from "./types";
 
 export type Page = "home" | "explore" | "create" | "models" | "chat" | "workspaces" | "performance" | "benchmarks" | "settings";
-export interface Toast { id: number; tone: "info" | "good" | "bad"; text: string }
+export interface Toast { id: number; tone: "info" | "good" | "bad"; text: string; action?: { label: string; run: () => void } }
 
 interface State {
   ready: boolean;
@@ -47,6 +47,10 @@ interface State {
   voiceJob: { done: number; total: number } | null;
   extensions: T.Extension[] | null;
   extensionJob: { id: string; step: string; done: number; total: number } | null;
+  update: T.UpdateInfo | null;
+  updateOpen: boolean;
+  updating: { done: number; total: number } | null;
+  memories: T.Remembered[];
   toasts: Toast[];
 }
 
@@ -91,6 +95,10 @@ export const useStore = create<State>(() => ({
   voiceJob: null,
   extensions: null,
   extensionJob: null,
+  update: null,
+  updateOpen: false,
+  updating: null,
+  memories: [],
   toasts: [],
 }));
 
@@ -98,10 +106,10 @@ const set = useStore.setState;
 const get = useStore.getState;
 
 let toastId = 0;
-export function toast(text: string, tone: Toast["tone"] = "info") {
+export function toast(text: string, tone: Toast["tone"] = "info", action?: Toast["action"]) {
   const id = ++toastId;
-  set((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text).slice(-3), { id, tone, text }] }));
-  setTimeout(() => dismissToast(id), tone === "bad" ? 9000 : 4500);
+  set((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text).slice(-3), { id, tone, text, action }] }));
+  setTimeout(() => dismissToast(id), tone === "bad" || action ? 9000 : 4500);
 }
 export const dismissToast = (id: number) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
 export async function attempt<R>(p: Promise<R>, ok?: string): Promise<R | undefined> {
@@ -222,6 +230,27 @@ export function toggleCompare(key: string) {
   else set({ compare: [...c, key] });
 }
 
+export const refreshMemories = () => api.memories().then((memories) => set({ memories }), () => {});
+export async function lookForUpdate(): Promise<T.UpdateInfo | null> {
+  const update = await api.checkUpdate();
+  set({ update });
+  return update;
+}
+export async function installUpdate() {
+  if (get().updating) return;
+  set({ updating: { done: 0, total: get().update?.size ?? 0 } });
+  try {
+    await api.installUpdate();
+  } catch (e) {
+    if (!/cancel/i.test(errorText(e))) toast(errorText(e), "bad");
+    set({ updating: null });
+  }
+}
+function watchUpdates() {
+  const look = () => { const s = get().settings; if (s.checkUpdates && !s.localOnly) void lookForUpdate().catch(() => {}); };
+  setTimeout(look, 8000);
+  setInterval(look, 24 * 3600 * 1000);
+}
 export const refreshReminders = () => api.reminders().then((reminders) => set({ reminders }), (e) => toast(errorText(e), "bad"));
 export async function refreshWorkspaces() {
   try { set({ workspaces: await api.workspaces() }); } catch (e) { toast(errorText(e), "bad"); }
@@ -294,6 +323,9 @@ export async function boot() {
         set((s) => ({ modelStates: { ...s.modelStates, [payload.model]: payload } }));
         if (payload.state === "ready" || payload.state === "offline") void refreshLocal();
       }),
+      listen("memories:changed", () => void refreshMemories()),
+      listen<T.Remembered[]>("memories:learned", ({ payload }) => payload.forEach((m) => toast(`Pombo will remember: ${m.text}`, "good", { label: "Undo", run: () => void attempt(api.removeMemory(m.id)) }))),
+      listen<{ done: number; total: number }>("update:progress", ({ payload }) => get().updating && set({ updating: payload })),
       listen("reminders:changed", () => void refreshReminders()),
       listen<string>("chat:open", ({ payload }) => go("chat", { conversationId: payload })),
       listen("extensions:changed", () => void refreshExtensions()),
@@ -318,6 +350,8 @@ export async function boot() {
     void refreshExtensions();
     void refreshWorkspaces();
     void refreshReminders();
+    void refreshMemories();
+    watchUpdates();
     if (settings.autoRefreshHours > 0 && !settings.localOnly) void refreshCatalog(false);
     setInterval(() => document.visibilityState === "visible" && void refreshEngines(), 20000);
     window.addEventListener("focus", () => void refreshEngines());

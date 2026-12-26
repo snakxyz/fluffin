@@ -20,6 +20,9 @@
     "allow-hide-little",
     "allow-little-height",
     "allow-add-reminder",
-    "allow-open-chat"
+    "allow-open-chat",
+    "allow-marked-text",
+    "allow-replace-text",
+    "allow-update-conversation"
   ]
 }

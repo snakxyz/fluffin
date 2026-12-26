@@ -1,6 +1,6 @@
 use crate::keys;
 use muse_core::{
-    app::*, bench::BenchResult, catalog::{recommend::Recommendation, *}, chat::*, diag, downloads::Job, error::*, hearing::{Heard, HearingStatus}, media::{Creation, MakeProgress, MakeRequest, MediaModel}, net::Contact, skills::{Found, Skill}, extensions::{Custom, Extension}, hardware::HardwareReport, perf::Sample,
+    app::*, backup::{self, Summary}, memory::Memory, update::UpdateInfo, bench::BenchResult, catalog::{recommend::Recommendation, *}, chat::*, diag, downloads::Job, error::*, hearing::{Heard, HearingStatus}, media::{Creation, MakeProgress, MakeRequest, MediaModel}, net::Contact, skills::{Found, Skill}, extensions::{Custom, Extension}, hardware::HardwareReport, perf::Sample,
     runtime::{install, RuntimeStatus}, reminders::{Reminder, Repeat}, settings::Settings, voice::VoiceStatus, workspaces::Workspace,
 };
 use serde::Serialize;
@@ -30,6 +30,7 @@ expose![
     hearing_status, setup_hearing, start_hearing, stop_hearing, hear, list_skills, look_for_skills, add_skill, enable_skill, remove_skill, contacts, forget_contacts,
     check_update, logs, open_folder, export_diagnostics, open_link, pick_folder, list_workspaces, save_workspace, remove_workspace, open_workspace, undo_change, pick_llama_server,
     list_reminders, add_reminder, remove_reminder, finish_reminder, delay_reminder, read_document, key_problems, hide_little, little_height, open_chat, show_ear, type_text,
+    install_update, cancel_update, list_memories, add_memory, remove_memory, clear_memories, save_backup, pick_backup, restore_backup, marked_text, replace_text,
 ];
 
 #[derive(Serialize)]
@@ -585,4 +586,91 @@ fn finish_reminder(m: M<'_>, id: String) -> Result<()> {
 #[tauri::command]
 fn delay_reminder(m: M<'_>, id: String, minutes: u32) -> Result<()> {
     m.reminders.later(&id, minutes)
+}
+
+#[tauri::command]
+async fn install_update(app: AppHandle, m: M<'_>) -> Result<()> {
+    if !cfg!(windows) {
+        return Err(Error::Invalid("Fluffin can only update itself on Windows.".into()));
+    }
+    let file = m.download_update().await?;
+    std::process::Command::new(&file).args(["/P", "/R", "/UPDATE"]).spawn().map_err(|e| Error::Runtime(format!("The new version could not be started: {e}")))?;
+    app.exit(0);
+    Ok(())
+}
+#[tauri::command]
+fn cancel_update(m: M<'_>) {
+    m.cancel_update()
+}
+#[tauri::command]
+async fn list_memories(m: M<'_>) -> Result<Vec<Memory>> {
+    m.chats.memories.list()
+}
+#[tauri::command]
+async fn add_memory(m: M<'_>, text: String) -> Result<Memory> {
+    m.chats.memories.add(&text)
+}
+#[tauri::command]
+async fn remove_memory(m: M<'_>, id: String) -> Result<()> {
+    m.chats.memories.remove(&id)
+}
+#[tauri::command]
+async fn clear_memories(m: M<'_>) -> Result<usize> {
+    m.chats.memories.clear()
+}
+
+#[derive(Default)]
+pub struct Picked(parking_lot::Mutex<Option<std::path::PathBuf>>);
+
+#[tauri::command]
+async fn save_backup(app: AppHandle, m: M<'_>) -> Result<Option<String>> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let name = format!("Fluffin {}.{}", chrono::Local::now().format("%Y-%m-%d"), backup::EXTENSION);
+    app.dialog().file().set_title("Save a backup").set_file_name(name).add_filter("Fluffin backup", &[backup::EXTENSION]).save_file(move |f| {
+        let _ = tx.send(f);
+    });
+    let Some(p) = path_of(rx.await.ok().flatten()) else { return Ok(None) };
+    let (me, to) = (m.inner().clone(), p.clone());
+    tokio::task::spawn_blocking(move || me.save_backup(&to)).await.map_err(|e| Error::Runtime(e.to_string()))??;
+    Ok(Some(p.to_string_lossy().into()))
+}
+#[tauri::command]
+async fn pick_backup(app: AppHandle, picked: State<'_, Picked>) -> Result<Option<Summary>> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().set_title("Choose a backup").add_filter("Fluffin backup", &[backup::EXTENSION]).pick_file(move |f| {
+        let _ = tx.send(f);
+    });
+    let Some(p) = path_of(rx.await.ok().flatten()) else { return Ok(None) };
+    let s = backup::look(&p)?;
+    *picked.0.lock() = Some(p);
+    Ok(Some(s))
+}
+#[tauri::command]
+async fn restore_backup(app: AppHandle, m: M<'_>, picked: State<'_, Picked>, settings: bool) -> Result<Summary> {
+    let p = picked.0.lock().take().ok_or_else(|| Error::Invalid("Choose a backup first.".into()))?;
+    let me = m.inner().clone();
+    let (sum, mut saved) = tokio::task::spawn_blocking(move || me.restore_backup(&p)).await.map_err(|e| Error::Runtime(e.to_string()))??;
+    if settings {
+        let now = m.settings.read().clone();
+        if keys::apply(&app, &saved).is_err() {
+            (saved.pombo_key, saved.talk_key, saved.text_key) = (now.pombo_key, now.talk_key, now.text_key);
+        }
+        set_settings(app.clone(), m, saved).await?;
+    }
+    Ok(sum)
+}
+
+#[tauri::command]
+fn marked_text(app: AppHandle) -> Option<keys::Marked> {
+    keys::take_marked(&app)
+}
+#[tauri::command]
+async fn replace_text(app: AppHandle, text: String) -> Result<()> {
+    tokio::task::spawn_blocking(move || {
+        let r = keys::replace_marked(&app, &text);
+        if r.is_err() {
+            keys::show_little(&app);
+        }
+        r
+    }).await.map_err(|e| Error::Runtime(e.to_string()))?
 }

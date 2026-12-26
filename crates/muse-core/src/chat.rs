@@ -1,4 +1,4 @@
-use crate::{skills::Skills, db::Db, documents::{self, Document, DocumentInfo}, error::*, events::Events, extensions::{self, Extensions, Offer}, perf::Live, runtime::*, settings::Settings, util::*, workspaces::{self, Change, Workspace, Workspaces}};
+use crate::{skills::Skills, db::Db, memory::Memories, web::{self, Source, Web}, documents::{self, Document, DocumentInfo}, error::*, events::Events, extensions::{self, Extensions, Offer}, perf::Live, runtime::*, settings::Settings, util::*, workspaces::{self, Change, Workspace, Workspaces}};
 use parking_lot::{Mutex, RwLock};
 use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -76,6 +76,8 @@ pub struct Step {
     pub result: Option<String>,
     pub at: usize,
     pub change: Option<Change>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<Source>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -97,6 +99,8 @@ pub struct Chats {
     allowed: Mutex<HashSet<(String, String)>>,
     skills: Arc<Skills>,
     workspaces: Arc<Workspaces>,
+    pub memories: Arc<Memories>,
+    web: Web,
 }
 
 #[derive(Serialize)]
@@ -179,9 +183,10 @@ pub fn trim(msgs: &mut Vec<Msg>, context: u32, reserve: u32) -> usize {
 }
 
 impl Chats {
-    pub fn new(db: Arc<Db>, events: Events, settings: Arc<RwLock<Settings>>, live: Arc<Live>, extensions: Arc<Extensions>, skills: Arc<Skills>, workspaces: Arc<Workspaces>) -> Result<Self> {
+    pub fn new(db: Arc<Db>, events: Events, settings: Arc<RwLock<Settings>>, live: Arc<Live>, extensions: Arc<Extensions>, skills: Arc<Skills>, workspaces: Arc<Workspaces>, web: Web) -> Result<Self> {
         db.lock().execute("UPDATE messages SET status='interrupted' WHERE status='streaming'", [])?;
-        let c = Self { db, events, settings, live, active: Default::default(), extensions, asking: Default::default(), allowed: Default::default(), skills, workspaces };
+        let memories = Arc::new(Memories::new(db.clone(), events.clone()));
+        let c = Self { db, events, settings, live, active: Default::default(), extensions, asking: Default::default(), allowed: Default::default(), skills, workspaces, memories, web };
         c.forget_temporary()?;
         Ok(c)
     }
@@ -416,11 +421,21 @@ impl Chats {
         self.active.lock().values().for_each(|t| t.cancel());
     }
 
+    fn system(&self, place: &str, p: &ChatParams, skills: &str, memory: bool) -> String {
+        let known = if memory { self.memories.prompt() } else { String::new() };
+        [place.trim(), p.system_prompt.trim(), skills.trim(), known.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")
+    }
+    pub fn searched(&self, conv: &str) -> Result<Option<String>> {
+        let all = self.messages(conv)?;
+        Ok(all.last().and_then(|m| m.steps.iter().find(|s| s.function == web::FUNCTION)).map(|s| s.args.clone()).filter(|_| self.settings.read().web_search))
+    }
+
     pub async fn warm(&self, conv: &str, rt: Arc<dyn Runtime>, model: &str) -> Result<()> {
         let c = self.get(conv)?;
         let s = self.settings.read().clone();
         let load = LoadOptions::new(&s, c.params.context);
-        let msgs = [("system", c.params.system_prompt.trim()), ("user", "Hi")].into_iter().filter(|m| !m.1.is_empty()).map(|(r, t)| Msg { role: r.into(), content: t.into(), ..Default::default() }).collect();
+        let system = self.system("", &c.params, "", s.memory);
+        let msgs = [("system", system.as_str()), ("user", "Hi")].into_iter().filter(|m| !m.1.is_empty()).map(|(r, t)| Msg { role: r.into(), content: t.into(), ..Default::default() }).collect();
         let req = ChatRequest { model: split_ref(model)?.1.into(), messages: msgs, max_tokens: Some(1), thinking: c.params.thinking.unwrap_or(s.thinking), load, ..Default::default() };
         rt.load(&req.model, &req.load, &CancellationToken::new()).await?;
         if let Err(e) = rt.chat(&req, &mut |_| {}, &CancellationToken::new()).await {
@@ -429,7 +444,7 @@ impl Chats {
         Ok(())
     }
 
-    pub fn generate(self: &Arc<Self>, conv: &str, rt: Arc<dyn Runtime>, model: &str) -> Result<Message> {
+    pub fn generate(self: &Arc<Self>, conv: &str, rt: Arc<dyn Runtime>, model: &str, web: Option<String>) -> Result<Message> {
         let c = self.get(conv)?;
         let s = self.settings.read().clone();
         let mut load = LoadOptions::new(&s, c.params.context);
@@ -461,7 +476,7 @@ impl Chats {
             return Err(Error::Invalid("There is no message to answer.".into()));
         }
         let mut msgs: Vec<Msg> = vec![];
-        let system = [place.trim(), c.params.system_prompt.trim(), skills.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
+        let system = self.system(&place, &c.params, &skills, s.memory);
         if !system.is_empty() {
             msgs.push(Msg { role: "system".into(), content: system, ..Default::default() });
         }
@@ -494,13 +509,17 @@ impl Chats {
         };
         let req = ChatRequest { model: split_ref(model)?.1.into(), messages: msgs, temperature: c.params.temperature, top_p: c.params.top_p, max_tokens: c.params.max_tokens, seed: None, thinking: c.params.thinking.clone().unwrap_or(s.thinking), load, tools: offers.iter().map(Offer::definition).collect() };
         let (me, model, first) = (self.clone(), model.to_string(), m.clone());
-        tokio::spawn(async move { me.run(rt, req, offers, space, model, first, token, (trimmed, parts)).await });
+        tokio::spawn(async move { me.run(rt, req, offers, space, model, first, token, (trimmed, parts), web).await });
         Ok(m)
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn run(&self, rt: Arc<dyn Runtime>, mut req: ChatRequest, offers: Vec<Offer>, space: Option<Workspace>, model: String, mut m: Message, token: CancellationToken, (trimmed, parts): (usize, Option<(usize, usize)>)) {
+    async fn run(&self, rt: Arc<dyn Runtime>, mut req: ChatRequest, offers: Vec<Offer>, space: Option<Workspace>, model: String, mut m: Message, token: CancellationToken, (trimmed, parts): (usize, Option<(usize, usize)>), web: Option<String>) {
         let state = |st: &str, detail: Option<String>| self.events.emit("model:state", &ModelState { model: &model, state: st, detail });
+        if let Some(language) = web {
+            state("generating", Some("Searching the web".into()));
+            self.look_up(&mut m, &mut req, &language, &token).await;
+        }
         state("loading", None);
         self.live.begin();
         let mut out = Buffer { text: String::new(), reasoning: String::new(), sent: (0, 0), at: Instant::now(), saved: Instant::now() };
@@ -619,6 +638,31 @@ impl Chats {
         self.events.emit("chat:done", &m);
     }
 
+    async fn look_up(&self, m: &mut Message, req: &mut ChatRequest, language: &str, token: &CancellationToken) {
+        let Some(last) = req.messages.iter().rposition(|x| x.role == "user") else { return };
+        let question = self.messages(&m.conversation_id).ok().and_then(|all| all.into_iter().rfind(|x| x.role == "user")).map(|x| x.content).unwrap_or_default();
+        m.steps.push(Step { id: new_id(), function: web::FUNCTION.into(), title: format!("Search the web for “{}”", web::query(&question)), args: language.into(), reads: true, state: "running".into(), ..Default::default() });
+        self.show_steps(m);
+        let r = tokio::select! { _ = token.cancelled() => Err(Error::Cancelled), r = self.web.search(&question, language) => r };
+        let step = m.steps.last_mut().expect("just added");
+        let note = match r {
+            Ok(found) => {
+                step.state = "done".into();
+                let t = web::show(&found, &chrono::Local::now().format("%-d %B %Y").to_string());
+                step.sources = found;
+                t
+            }
+            Err(e) => {
+                step.state = if matches!(e, Error::Cancelled) { "stopped" } else { "failed" }.into();
+                step.result = Some(e.to_string());
+                "A web search for this did not work. Say so in one sentence, then answer from what you know.\n\n".into()
+            }
+        };
+        req.messages[last].content.insert_str(0, &note);
+        trim(&mut req.messages, req.load.context, req.max_tokens.unwrap_or(1024));
+        self.show_steps(m);
+    }
+
     pub fn answer(&self, step: &str, a: Answer) -> Result<()> {
         let tx = self.asking.lock().remove(step).ok_or_else(|| Error::NotFound("This question is no longer open.".into()))?;
         let _ = tx.send(a);
@@ -664,7 +708,7 @@ impl Chats {
             state: "asking".into(),
             result: None,
             at,
-            change: None,
+            ..Default::default()
         });
         let (offer, args) = match (offer, args) {
             (Some(o), Ok(a)) if a.is_object() => (o, a),
@@ -768,7 +812,8 @@ fn join_stats(a: ChatStats, b: ChatStats) -> ChatStats {
     }
 }
 
-fn replay(m: Message, tools: bool) -> Vec<Msg> {
+fn replay(mut m: Message, tools: bool) -> Vec<Msg> {
+    m.steps.retain(|s| s.function != web::FUNCTION);
     let plain = |content: &str| Msg { role: m.role.clone(), content: content.trim_end().into(), ..Default::default() };
     if m.steps.is_empty() || !tools {
         return if m.content.is_empty() && m.images.is_empty() { vec![] } else { vec![Msg { role: m.role, content: m.content, images: m.images, ..Default::default() }] };
@@ -835,6 +880,9 @@ mod tests {
     fn none() -> Arc<Extensions> {
         Arc::new(Extensions::new(Arc::new(Db::open_in_memory().unwrap()), crate::net::Net::new(false).unwrap(), Events(Arc::new(NullSink)), "no-extensions".into()))
     }
+    fn no_web() -> Web {
+        Web::new(crate::net::Net::new(false).unwrap(), String::new(), String::new())
+    }
     fn no_skills() -> Arc<Skills> {
         Arc::new(Skills::new(Arc::new(Db::open_in_memory().unwrap()), crate::net::Net::new(false).unwrap(), Events(Arc::new(crate::events::NullSink))))
     }
@@ -842,7 +890,7 @@ mod tests {
         Arc::new(Workspaces::new(Arc::new(Db::open_in_memory().unwrap()), none()))
     }
     fn chats() -> Arc<Chats> {
-        Arc::new(Chats::new(Arc::new(Db::open_in_memory().unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), none(), no_skills(), no_spaces()).unwrap())
+        Arc::new(Chats::new(Arc::new(Db::open_in_memory().unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), none(), no_skills(), no_spaces(), no_web()).unwrap())
     }
 
     #[test]
@@ -871,7 +919,7 @@ mod tests {
     fn survives_restart_and_marks_interrupted() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("m.db");
-        let open = || Chats::new(Arc::new(Db::open(&p).unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), none(), no_skills(), no_spaces()).unwrap();
+        let open = || Chats::new(Arc::new(Db::open(&p).unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), none(), no_skills(), no_spaces(), no_web()).unwrap();
         let id = {
             let c = open();
             let v = c.create(None, ChatParams { temperature: Some(9.0), ..Default::default() }).unwrap();
@@ -889,7 +937,7 @@ mod tests {
     fn temporary_conversations_vanish() {
         let db = Arc::new(Db::open_in_memory().unwrap());
         let s = Arc::new(RwLock::new(Settings { save_history: false, ..Default::default() }));
-        let mk = |s: &Arc<RwLock<Settings>>| Chats::new(db.clone(), Events(Arc::new(NullSink)), s.clone(), Default::default(), none(), no_skills(), no_spaces()).unwrap();
+        let mk = |s: &Arc<RwLock<Settings>>| Chats::new(db.clone(), Events(Arc::new(NullSink)), s.clone(), Default::default(), none(), no_skills(), no_spaces(), no_web()).unwrap();
         mk(&s).create(None, Default::default()).unwrap();
         s.write().save_history = true;
         let c = db.lock().query_row("SELECT count(*) FROM conversations", [], |r| r.get::<_, i64>(0)).unwrap();
@@ -978,7 +1026,7 @@ mod tests {
         let db = Arc::new(Db::open_in_memory().unwrap());
         let ext = Arc::new(Extensions::new(db.clone(), crate::net::Net::new(false).unwrap(), Events(Arc::new(NullSink)), d.path().join("data/extensions")));
         let spaces = Arc::new(Workspaces::new(db.clone(), ext.clone()));
-        let c = Arc::new(Chats::new(db, Events(Arc::new(NullSink)), Default::default(), Default::default(), ext, no_skills(), spaces.clone()).unwrap());
+        let c = Arc::new(Chats::new(db, Events(Arc::new(NullSink)), Default::default(), Default::default(), ext, no_skills(), spaces.clone(), no_web()).unwrap());
         let w = spaces.save(Workspace { name: " My  notes ".into(), folder: folder.to_string_lossy().into(), instructions: "Be kind.".into(), model: Some("script:m".into()), ..Default::default() }).unwrap();
         assert_eq!(w.name, "My notes");
         assert!(spaces.save(Workspace { name: "x".into(), folder: "/".into(), ..Default::default() }).is_err());
@@ -990,7 +1038,7 @@ mod tests {
             async move {
                 let rt = Arc::new(Script { rounds: Mutex::new(rounds.into_iter().rev().collect()), seen: Default::default() });
                 c.add_user(&conv, "Go", vec![]).unwrap();
-                let id = c.generate(&conv, rt.clone(), "script:m").unwrap().id;
+                let id = c.generate(&conv, rt.clone(), "script:m", None).unwrap().id;
                 let mut asked = 0;
                 while c.is_active(&conv) {
                     let open = c.asking.lock().keys().next().cloned();
@@ -1029,14 +1077,14 @@ mod tests {
         let t = serde_json::json!({"command": "node", "args": [concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-extension.mjs"), "ok"], "env": {"FAKE_KEY": "k"}}).to_string();
         let shown: Vec<String> = x.read_custom(&t).unwrap().into_iter().map(|c| c.command).collect();
         x.add_custom(&t, &shown).await.unwrap();
-        let c = Arc::new(Chats::new(Arc::new(Db::open_in_memory().unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), x.clone(), no_skills(), no_spaces()).unwrap());
+        let c = Arc::new(Chats::new(Arc::new(Db::open_in_memory().unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), x.clone(), no_skills(), no_spaces(), no_web()).unwrap());
         let conv = c.create(Some("script:m".into()), Default::default()).unwrap().id;
         let play = |rounds: Vec<(&'static str, &'static str)>, mut answers: Vec<Answer>| {
             let (c, conv) = (c.clone(), conv.clone());
             async move {
                 let rt = Arc::new(Script { rounds: Mutex::new(rounds.into_iter().rev().collect()), seen: Default::default() });
                 c.add_user(&conv, "Go", vec![]).unwrap();
-                let id = c.generate(&conv, rt.clone(), "script:m").unwrap().id;
+                let id = c.generate(&conv, rt.clone(), "script:m", None).unwrap().id;
                 let mut asked = 0;
                 while c.is_active(&conv) {
                     let open = c.asking.lock().keys().next().cloned();

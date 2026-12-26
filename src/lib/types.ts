@@ -91,7 +91,11 @@ export interface Settings {
   voice: string;
   voiceSpeed: number;
   voiceVolume: number;
-  updateRepo: string;
+  checkUpdates: boolean;
+  textKey: string | null;
+  memory: boolean;
+  webSearch: boolean;
+  playful: boolean;
   onboarded: boolean;
 }
 
@@ -273,10 +277,14 @@ export interface ChatStats {
 }
 export type Repeat = "never" | "daily" | "weekly" | "monthly";
 export interface Reminder { id: string; text: string; at: string; repeat: Repeat; ringing: boolean }
-export interface Document { name: string; pages: string[]; numbered: boolean; words: number }
-export interface DocumentInfo { name: string; pages: number | null; words: number }
+export interface Document { name: string; pages: string[]; numbered: boolean; words: number; scanned?: boolean }
+export interface DocumentInfo { name: string; pages: number | null; words: number; scanned?: boolean }
 export interface Message { documents?: DocumentInfo[]; id: string; conversationId: string; seq: number; role: "user" | "assistant"; content: string; reasoning: string | null; images: string[]; model: string | null; stats: ChatStats | null; status: string; createdAt: string; steps: Step[] }
-export interface Step { id: string; function: string; extension: string; title: string; args: string; reads: boolean; state: "asking" | "running" | "done" | "failed" | "refused" | "stopped"; result: string | null; at: number; change?: Change | null }
+export interface Step { id: string; function: string; extension: string; title: string; args: string; reads: boolean; state: "asking" | "running" | "done" | "failed" | "refused" | "stopped"; result: string | null; at: number; change?: Change | null; sources?: Source[] }
+export interface Source { title: string; url: string; text: string }
+export interface Remembered { id: string; text: string; createdAt: string }
+export interface Marked { text: string; problem: string | null }
+export interface BackupSummary { version: string; createdAt: string; conversations: number; messages: number; reminders: number; memories: number; workspaces: number; skills: number }
 export interface Extension {
   id: string; name: string; maker: string | null; about: string | null; url: string | null; license: string | null;
   added: boolean; enabled: boolean; running: boolean; online: boolean; needsFolder: boolean; folder: string | null; command: string | null;
@@ -317,7 +325,7 @@ export interface BenchResult {
   gpuName: string | null;
 }
 export interface BenchProgress { model: string; name: string; step: string; done: number; total: number }
-export interface UpdateInfo { configured: boolean; current: string; latest: string | null; newer: boolean; url: string | null }
+export interface UpdateInfo { current: string; latest: string | null; newer: boolean; url: string | null; notes: string; size: number | null }
 export interface AppInfo { version: string; dataFolder: string; webview: string | null; hosts: [string, string][] }
 
 export interface MediaModel { id: string; name: string; kind: "image" | "video"; size: number; quant: string | null; width: number; height: number; multiple: number; steps: number; missing: boolean; compat: Compat }
