@@ -332,14 +332,14 @@ test("using the PC is off until confirmed, and each step says what it does", asy
   await user.click(await screen.findByRole("tab", { name: /Pombo/ }));
   await user.click(await screen.findByRole("switch", { name: "Let Pombo use your PC" }));
   const d = await screen.findByRole("dialog", { name: "Let Pombo use your PC?" });
-  expect(d.textContent).toContain("F9");
+  expect(d.textContent).toContain("Esc");
   expect(of("set_settings")).toHaveLength(0);
   await user.click(within(d).getByRole("button", { name: "Turn on" }));
   await waitFor(() => expect(of("set_settings").at(-1).settings.usePc).toBe(true));
   await user.click(nav("Chat"));
   act(() => emit("chat:steps", { conversationId: "c1", messageId: "a", steps: [step] }));
   const card = await screen.findByRole("group", { name: "Let Pombo do this? Click “Save” in notepad" });
-  await user.click(within(card).getByRole("button", { name: "Allow for this task" }));
+  await user.click(within(card).getByRole("button", { name: "Next steps too" }));
   expect(of("answer_tool")).toEqual([{ step: "p1", answer: "chat" }]);
 });
 

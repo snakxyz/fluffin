@@ -131,6 +131,7 @@
     "allow-clear-memories",
     "allow-save-backup",
     "allow-pick-backup",
-    "allow-restore-backup"
+    "allow-restore-backup",
+    "allow-ear-level"
   ]
 }

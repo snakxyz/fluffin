@@ -1,13 +1,14 @@
 import { listen } from "@tauri-apps/api/event";
-import { ArrowUp, Copy, ExternalLink, RotateCcw, Square, TextCursorInput } from "lucide-react";
+import { ArrowUp, Copy, ExternalLink, MousePointer2, RotateCcw, Square, TextCursorInput } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Companion } from "../components/Companion";
 import { Markdown } from "../components/Markdown";
+import { StepRow } from "../components/Steps";
 import { Button, IconButton } from "../components/ui";
 import { api, errorText } from "../lib/api";
 import { promise, readWish } from "../lib/remind";
 import { callModel, emptyParams, useStore } from "../lib/store";
-import type { Message } from "../lib/types";
+import type { Message, Step } from "../lib/types";
 
 const MANNER = "You are Pombo, a small, round, fluffy creature who lives in this computer, and a warm, helpful friend. The person asked you something quickly while doing something else. Answer first, in a few short sentences, unless they ask for more. Answer in their language.";
 
@@ -32,6 +33,9 @@ export function Little() {
   const [marked, setMarked] = useState<string | null>(null);
   const [swap, setSwap] = useState(false);
   const conv = useRef<string | null>(null);
+  const usePc = useStore((s) => !!s.settings?.usePc);
+  const [hands, setHands] = useState(() => localStorage.getItem("little.pc") === "1");
+  const [question, setQuestion] = useState<{ message: string; step: Step } | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const hide = () => void api.hideLittle().catch(() => {});
@@ -49,8 +53,14 @@ export function Little() {
     const offs = [
       listen("little:open", () => { field.current?.focus(); field.current?.select(); void pickUp(); }),
       listen<{ conversationId: string; text: string }>("chat:delta", ({ payload: p }) => { if (p.conversationId === conv.current) setReply((r) => r + p.text); }),
+      listen<{ conversationId: string; messageId: string; steps: Step[] }>("chat:steps", ({ payload: p }) => {
+        if (p.conversationId !== conv.current) return;
+        const step = p.steps.find((s) => s.state === "asking");
+        setQuestion(step ? { message: p.messageId, step } : null);
+      }),
       listen<Message>("chat:done", ({ payload: m }) => {
         if (m.conversationId !== conv.current) return;
+        setQuestion(null);
         setBusy(false);
         if (m.content) setReply(m.content);
         if (m.status.startsWith("error: ")) setError(m.status.slice(7));
@@ -97,7 +107,7 @@ export function Little() {
       }
       const model = callModel();
       if (!model) throw new Error("There is no model yet. Open Fluffin and get one first.");
-      conv.current ??= (await api.createConversation(model, { ...emptyParams(), systemPrompt: MANNER, thinking: "none" })).id;
+      conv.current ??= (await api.createConversation(model, { ...emptyParams(), systemPrompt: MANNER, thinking: "none", pc: usePc && hands })).id;
       await api.send(conv.current, q, []);
     } catch (e) {
       setBusy(false);
@@ -117,6 +127,7 @@ export function Little() {
         <div className="flex h-24 shrink-0 items-center gap-3 pr-4 pl-3">
           <Companion size={76} live={busy} reply={reply} typing={!!text} trouble={!!error} />
           <textarea ref={field} rows={1} aria-label="Ask Pombo" placeholder={marked ? "Or say what to do with it" : "Ask Pombo anything"} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void ask(); } }} style={{ outline: "none" }} className="min-w-0 flex-1 resize-none bg-transparent text-xl tracking-tight outline-none placeholder:text-faint" />
+          {usePc && !marked && <IconButton label={hands ? "Use my PC: on" : "Use my PC"} aria-pressed={hands} disabled={busy} className={hands ? "text-text" : undefined} onClick={() => { localStorage.setItem("little.pc", hands ? "0" : "1"); setHands(!hands); conv.current = null; }}><MousePointer2 size={17} fill={hands ? "currentColor" : "none"} /></IconButton>}
           {busy ? <IconButton label="Stop" onClick={() => conv.current && void api.stop(conv.current).catch(() => {})}><Square size={16} /></IconButton> : <IconButton label="Ask" onClick={() => void ask()}><ArrowUp size={18} /></IconButton>}
         </div>
         {marked && (
@@ -129,7 +140,8 @@ export function Little() {
           <div className="flex min-h-0 flex-col border-t border-line">
             <div className="selectable min-h-0 overflow-y-auto px-6 py-4" aria-live="polite">
               <p className="mb-2 truncate text-sm text-faint">{asked}</p>
-              {error ? <p className="text-bad">{error}</p> : reply ? <Markdown text={reply} /> : <p className="text-muted">Thinking</p>}
+              {error ? <p className="text-bad">{error}</p> : reply ? <Markdown text={reply} /> : !question && <p className="text-muted">Thinking</p>}
+              {question && <StepRow key={question.step.id} s={question.step} live message={question.message} />}
             </div>
             <div className="flex shrink-0 items-center justify-end gap-1 px-4 pb-3">
               {swap && !busy && !error && reply && <><Button variant="primary" onClick={() => void api.replaceText(clean(reply)).catch((e) => setError(errorText(e)))}><TextCursorInput size={14} />Replace it</Button><span className="flex-1" /></>}

@@ -1,4 +1,5 @@
-use super::{code, is_careful, tidy, Act, Item, Look};
+use super::{code, instead, is_careful, tidy, Act, Item, Look};
+use super::watch::{Busy, TAG};
 use crate::error::*;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -15,6 +16,7 @@ use windows::{
 
 const READ: Duration = Duration::from_secs(5);
 const MOST: i32 = 1500;
+const GLIDE: u32 = 24;
 
 fn title(w: HWND) -> String {
     let mut b = [0u16; 512];
@@ -183,15 +185,25 @@ pub fn act(a: &Act, stopped: &dyn Fn() -> bool) -> Result<()> {
     if matches!(a, Act::Type(_) | Act::Keys(_) | Act::Scroll(_)) && ours(unsafe { GetForegroundWindow() }) {
         return Err(blocked());
     }
+    let _busy = matches!(a, Act::Click { .. } | Act::Type(_) | Act::Keys(_) | Act::Scroll(_)).then(Busy::new);
     match a {
         Act::Look => Ok(()),
         Act::Click { x, y, right, double } => {
             if ours(unsafe { GetAncestor(WindowFromPoint(POINT { x: *x, y: *y }), GA_ROOT) }) {
                 return Err(blocked());
             }
-            let (l, t, w, h) = unsafe { (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN)) };
-            let on = |p: i32, from: i32, size: i32| (((p - from) as i64 * 65536 + 32768) / size.max(1) as i64) as i32;
-            send(&[mouse(on(*x, l, w), on(*y, t, h), 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK)])?;
+            let mut from = POINT::default();
+            let _ = unsafe { GetCursorPos(&mut from) };
+            for n in 1..=GLIDE {
+                if stopped() {
+                    return Err(Error::Cancelled);
+                }
+                let part = n as f64 / GLIDE as f64;
+                let part = part * part * (3.0 - 2.0 * part);
+                let at = |a: i32, b: i32| a + ((b - a) as f64 * part).round() as i32;
+                move_to(at(from.x, *x), at(from.y, *y))?;
+                std::thread::sleep(Duration::from_millis(12));
+            }
             std::thread::sleep(Duration::from_millis(60));
             let (down, up) = if *right { (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP) } else { (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP) };
             for _ in 0..if *double { 2 } else { 1 } {
@@ -230,7 +242,7 @@ pub fn act(a: &Act, stopped: &dyn Fn() -> bool) -> Result<()> {
                 let _ = GetWindowRect(w, &mut r);
                 let _ = GetCursorPos(&mut p);
                 if !PtInRect(&r, p).as_bool() {
-                    let _ = SetCursorPos((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+                    move_to((r.left + r.right) / 2, (r.top + r.bottom) / 2)?;
                 }
             }
             send(&[mouse(0, 0, n * WHEEL_DELTA as i32, MOUSEEVENTF_WHEEL)])
@@ -240,8 +252,14 @@ pub fn act(a: &Act, stopped: &dyn Fn() -> bool) -> Result<()> {
             let w = open_windows().into_iter().find(|w| title(*w).to_lowercase().contains(&t)).ok_or_else(|| Error::NotFound("No open window has this in its title.".into()))?;
             front(w)
         }
-        Act::Open(what) => open(what),
+        Act::Open(what) => open(what, stopped),
+        Act::Tab(new) => tab(*new, stopped),
     }
+}
+fn move_to(x: i32, y: i32) -> Result<()> {
+    let (l, t, w, h) = unsafe { (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN)) };
+    let on = |p: i32, from: i32, size: i32| (((p - from) as i64 * 65536 + 32768) / size.max(1) as i64) as i32;
+    send(&[mouse(on(x, l, w), on(y, t, h), 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK)])
 }
 fn front(w: HWND) -> Result<()> {
     unsafe {
@@ -259,8 +277,23 @@ fn front(w: HWND) -> Result<()> {
     }
     Err(Error::Runtime("Windows did not bring this window to the front.".into()))
 }
-fn open(what: &str) -> Result<()> {
-    let target = if what.starts_with("http") || Path::new(what).is_absolute() { what.to_string() } else { find_program(what)? };
+const BROWSERS: &[&str] = &["chrome", "msedge", "firefox", "brave", "opera", "vivaldi"];
+fn tab(new: bool, stopped: &dyn Fn() -> bool) -> Result<()> {
+    let browser = open_windows().into_iter().find(|w| is_browser(*w));
+    match browser {
+        Some(w) => {
+            front(w)?;
+            if stopped() {
+                return Err(Error::Cancelled);
+            }
+            tap(&[0x11, if new { b'T' } else { b'W' } as u16])
+        }
+        None if new => open("https://www.google.com/", stopped),
+        None => Err(Error::NotFound("No browser window is open.".into())),
+    }
+}
+fn open(what: &str, stopped: &dyn Fn() -> bool) -> Result<()> {
+    let target = if what.starts_with("http") || Path::new(what).is_absolute() { what.to_string() } else { find_program(what).or_else(|e| instead(what).ok_or(e))? };
     if !target.starts_with("http") && !Path::new(&target).exists() && Path::new(&target).is_absolute() {
         return Err(Error::NotFound("There is nothing at this path.".into()));
     }
@@ -271,7 +304,11 @@ fn open(what: &str) -> Result<()> {
         return Err(Error::Runtime(format!("Windows could not open {what}.")));
     }
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(8) {
+    let page = target.starts_with("http");
+    while start.elapsed() < Duration::from_secs(if page { 4 } else { 8 }) {
+        if stopped() {
+            return Err(Error::Cancelled);
+        }
         std::thread::sleep(Duration::from_millis(150));
         if let Some(w) = open_windows().into_iter().find(|w| !old.contains(w)) {
             std::thread::sleep(Duration::from_millis(500));
@@ -279,10 +316,16 @@ fn open(what: &str) -> Result<()> {
         }
         let now = unsafe { GetForegroundWindow() };
         if now != before && !now.is_invalid() && !ours(now) && start.elapsed() > Duration::from_secs(2) {
-            break;
+            return Ok(());
         }
     }
-    Ok(())
+    match open_windows().into_iter().find(|w| page && is_browser(*w)) {
+        Some(w) => front(w).or(Ok(())),
+        None => Ok(()),
+    }
+}
+fn is_browser(w: HWND) -> bool {
+    BROWSERS.contains(&program(owner(w)).to_lowercase().as_str())
 }
 fn find_program(name: &str) -> Result<String> {
     let low = name.to_lowercase();
@@ -319,7 +362,8 @@ fn links(dir: &Path, name: &str, depth: u8, out: &mut Vec<(usize, PathBuf)>) {
             }
         } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
             let n = p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
-            if n.contains(name) && !n.contains("uninstall") {
+            let whole = n.match_indices(name).any(|(at, _)| at == 0 || !n[..at].ends_with(char::is_alphanumeric));
+            if whole && !n.contains("uninstall") {
                 out.push((n.len() - name.len(), p));
             }
         }
@@ -327,11 +371,11 @@ fn links(dir: &Path, name: &str, depth: u8, out: &mut Vec<(usize, PathBuf)>) {
 }
 
 fn mouse(dx: i32, dy: i32, data: i32, flags: MOUSE_EVENT_FLAGS) -> INPUT {
-    INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: data as u32, dwFlags: flags, ..Default::default() } } }
+    INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: data as u32, dwFlags: flags, dwExtraInfo: TAG, ..Default::default() } } }
 }
 fn key(vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     let extended = matches!(vk, 0x21..=0x28 | 0x2D | 0x2E | 0x5B);
-    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: if extended { flags | KEYEVENTF_EXTENDEDKEY } else { flags }, ..Default::default() } } }
+    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: if extended { flags | KEYEVENTF_EXTENDEDKEY } else { flags }, dwExtraInfo: TAG, ..Default::default() } } }
 }
 fn tap(k: &[u16]) -> Result<()> {
     let down = k.iter().map(|k| key(*k, 0, KEYBD_EVENT_FLAGS(0)));

@@ -966,7 +966,7 @@ mod tests {
         if cfg!(windows) {
             let (r, bad) = x.call(by("new_page"), json!({"url": "https://example.com"}), &t).await.unwrap();
             assert!(!bad && r.contains("example.com"), "{r}");
-            let page: u32 = r.lines().find_map(|l| l.split_once(": https://example.com")?.0.trim().rsplit(' ').next()?.parse().ok()).unwrap_or_else(|| panic!("no page number in {r}"));
+            let page: u32 = r.lines().find_map(|l| l.contains("https://example.com").then(|| l.split(':').next()?.trim().parse().ok())?).unwrap_or_else(|| panic!("no page number in {r}"));
             let (r, bad) = x.call(by("take_snapshot"), json!({"pageId": page}), &t).await.unwrap();
             assert!(!bad && r.contains("Example Domain"), "{r}");
             let (r, _) = x.call(by("navigate_page"), json!({"pageId": page, "type": "url", "url": "file:///C:/Windows/win.ini"}), &t).await.unwrap();

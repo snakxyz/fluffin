@@ -1,13 +1,19 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "ear",
-  "description": "The listening sign only shows a state.",
+  "description": "Pombo's bar shows what he does, stops him, and answers his questions.",
   "windows": [
     "ear"
   ],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
-    "allow-get-settings"
+    "allow-get-settings",
+    "allow-ear-state",
+    "allow-ear-height",
+    "allow-show-ear",
+    "allow-stop-pc",
+    "allow-show-main",
+    "allow-answer-tool"
   ]
 }

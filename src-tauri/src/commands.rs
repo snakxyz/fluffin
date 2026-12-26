@@ -29,7 +29,7 @@ expose![
     best_for, catalog_more, search_online, media_models, make_media, cancel_media, media_progress, list_creations, creation_file, creation_preview, save_creation, delete_creation,
     hearing_status, setup_hearing, start_hearing, stop_hearing, hear, list_skills, look_for_skills, add_skill, enable_skill, remove_skill, contacts, forget_contacts,
     check_update, logs, open_folder, export_diagnostics, open_link, pick_folder, list_workspaces, save_workspace, remove_workspace, open_workspace, undo_change, pick_llama_server,
-    list_reminders, add_reminder, remove_reminder, finish_reminder, delay_reminder, read_document, key_problems, hide_little, little_height, open_chat, show_ear, type_text,
+    list_reminders, add_reminder, remove_reminder, finish_reminder, delay_reminder, read_document, key_problems, hide_little, little_height, open_chat, show_ear, ear_state, ear_height, ear_level, stop_pc, show_main, type_text,
     install_update, cancel_update, list_memories, add_memory, remove_memory, clear_memories, save_backup, pick_backup, restore_backup, marked_text, replace_text,
 ];
 
@@ -63,8 +63,10 @@ async fn set_settings(app: AppHandle, m: M<'_>, settings: Settings) -> Result<Se
         }
     };
     keys::stay(&app, s.stay);
-    for w in app.webview_windows().values() {
-        let _ = w.set_content_protected(s.hide_from_capture);
+    if before.hide_from_capture != s.hide_from_capture {
+        for w in app.webview_windows().values().filter(|w| w.label() != keys::EAR) {
+            let _ = w.set_content_protected(s.hide_from_capture);
+        }
     }
     Ok(s)
 }
@@ -550,6 +552,27 @@ fn open_chat(app: AppHandle, id: String) {
 #[tauri::command]
 async fn show_ear(app: AppHandle, state: Option<String>) {
     keys::ear(&app, state);
+}
+#[tauri::command]
+fn ear_state(app: AppHandle) -> Option<String> {
+    keys::ear_state(&app)
+}
+#[tauri::command]
+fn ear_height(app: AppHandle, height: f64) {
+    keys::ear_height(&app, height);
+}
+#[tauri::command]
+fn ear_level(app: AppHandle, level: f32) {
+    let _ = app.emit_to(keys::EAR, "ear:level", level.clamp(0.0, 1.0));
+}
+#[tauri::command]
+fn stop_pc(app: AppHandle) {
+    keys::stop_pc(&app);
+}
+#[tauri::command]
+fn show_main(app: AppHandle) {
+    keys::ear(&app, None);
+    keys::reveal(&app);
 }
 #[tauri::command]
 async fn type_text(app: AppHandle, text: String) -> Result<()> {

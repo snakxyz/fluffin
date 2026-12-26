@@ -72,7 +72,7 @@ function Anywhere({ s }: { s: S }) {
       <Row title="Explain or rewrite" hint="Mark text in any program, then press these keys. Pombo explains it, fixes it or rewrites it, and can put the new text in its place. He copies the marked text to read it, and puts your clipboard back."><KeyField label="Explain or rewrite" value={s.textKey} onSave={(textKey) => void updateSettings({ textKey })} /></Row>
       <Row title="Talk to type" hint="Hold the keys and speak. When you let go, your words are typed where the cursor is. The microphone is on only while you hold them, and nothing leaves this computer."><KeyField label="Talk to type" value={s.talkKey} onSave={(talkKey) => void updateSettings({ talkKey })} /></Row>
       {s.talkKey && hearing && !hearing.ready && <Row title="Pombo's hearing" hint={`Talk to type needs it. Downloads ${bytes(hearing.download)} once, from Hugging Face and GitHub.`}><Button variant="primary" busy={busy} disabled={s.localOnly} onClick={get}>Download {bytes(hearing.download)}</Button></Row>}
-      <Row title="Let Pombo use your PC" hint="Every model that can use tools can then see your screen, click, type and open things in chats where you press the pointer button. He asks first, F9 stops him, and command windows ask every single time. Small models click wrong more often."><Toggle label="Let Pombo use your PC" checked={s.usePc} onChange={(on) => (on ? setHands(true) : void updateSettings({ usePc: false }))} /></Row>
+      <Row title="Let Pombo use your PC" hint="“Open Google”, “new tab” and other plain requests are done at once, in any chat. For everything else, press the pointer button in a chat: any model that can use tools then sees your screen, clicks and types, and he asks first. Esc, his Stop button, or your own mouse stops him. Small models click wrong more often, so they ask more."><Toggle label="Let Pombo use your PC" checked={s.usePc} onChange={(on) => (on ? setHands(true) : void updateSettings({ usePc: false }))} /></Row>
       <Row title="Stay by the clock" hint="Closing the window keeps Fluffin running, so the keys still work. Quit from its icon by the clock."><Toggle label="Stay by the clock" checked={s.stay} onChange={(stay) => updateSettings({ stay })} /></Row>
       <PcConfirm open={hands} onClose={() => setHands(false)} />
     </Group>
@@ -130,6 +130,24 @@ function CompanionTab({ s }: { s: S }) {
     </>
   );
 }
+function Instructions({ s }: { s: S }) {
+  const [text, setText] = useState(s.instructions);
+  useEffect(() => setText(s.instructions), [s.instructions]);
+  const changed = text.trim() !== s.instructions;
+  return (
+    <Group title="Custom instructions">
+      <div className="py-3.5">
+        <label htmlFor="instructions" className="text-sm text-muted">Every model reads this first, in every chat and call. Say who you are, and how you want your answers.</label>
+        <textarea id="instructions" className="field mt-3 h-auto! min-h-32 w-full resize-y py-3 leading-relaxed" maxLength={4000} placeholder={"Call me Alex. Answer in short, simple words.\nWhen you write code, use Python."} value={text} onChange={(e) => setText(e.target.value)} />
+        <div className="mt-3 flex items-center gap-2">
+          <Button variant="primary" disabled={!changed} onClick={() => void updateSettings({ instructions: text.trim() })}>{changed || !s.instructions ? "Save" : "Saved"}</Button>
+          {changed && <Button variant="ghost" onClick={() => setText(s.instructions)}>Undo</Button>}
+          <span className="tnum ml-auto text-sm text-faint">{text.length} of 4000</span>
+        </div>
+      </div>
+    </Group>
+  );
+}
 function ModelsTab({ s }: { s: S }) {
   const models = usableModels(useStore((x) => x.local));
   const cat = useStore((x) => x.catalog);
@@ -141,6 +159,7 @@ function ModelsTab({ s }: { s: S }) {
         <Row title="Default model" hint="Used for new conversations."><Select label="Default model" className="w-72" value={s.defaultModel ?? ""} options={[{ value: "", label: "Choose automatically" }, ...models.map((m) => ({ value: m.reference, label: m.name, hint: engineName(m.runtime) }))]} onChange={(v) => updateSettings({ defaultModel: v || null })} /></Row>
         <Row title="Run models with" hint="Breaks the tie when no default model is set."><Select label="Run models with" className="min-w-44" value={s.defaultRuntime} options={[{ value: "auto", label: "Automatic" }, { value: "ollama", label: "Ollama" }, { value: "llamacpp", label: "llama.cpp" }]} onChange={(v) => updateSettings({ defaultRuntime: v as S["defaultRuntime"] })} /></Row>
       </Group>
+      <Instructions s={s} />
       <Group title="Answers">
         <Row title="Do exactly what I say" hint="Every model is told to follow your words to the letter, with no extra advice, warnings or questions. A model can still refuse something: its makers trained that in."><Toggle label="Do exactly what I say" checked={s.exact} onChange={(exact) => updateSettings({ exact })} /></Row>
         <Row title="Thinking before it answers" hint="Many new models think for a long time before the first word. Hardly any is the fastest. You can change it for one conversation too."><Select label="Thinking before it answers" className="min-w-52" value={s.thinking} options={Object.entries(THINK).map(([value, label]) => ({ value, label }))} onChange={(v) => updateSettings({ thinking: v as S["thinking"] })} /></Row>

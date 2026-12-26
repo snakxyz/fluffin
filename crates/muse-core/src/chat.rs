@@ -112,11 +112,24 @@ struct Drive {
     seen: Option<pc::Look>,
     pictures: bool,
     fresh: Option<String>,
+    direct: bool,
+    small: bool,
+    left: u32,
+    acted: bool,
+    token: CancellationToken,
+    past: Vec<(String, bool)>,
+}
+impl Drive {
+    fn stuck(&self) -> bool {
+        let n = self.past.len();
+        let same = n >= 3 && self.past[n - 3..].iter().all(|p| p.0 == self.past[n - 1].0 && !p.0.starts_with("Scroll"));
+        same || (n >= 4 && self.past[n - 4..].iter().all(|p| !p.1))
+    }
 }
 impl Drop for Drive {
     fn drop(&mut self) {
         if let Some(d) = self.desk.as_ref().filter(|_| self.started) {
-            d.end();
+            d.end(if self.token.is_cancelled() { pc::End::Stopped } else if self.acted { pc::End::Done } else { pc::End::Looked });
         }
     }
 }
@@ -444,8 +457,9 @@ impl Chats {
     }
 
     fn system(&self, place: &str, p: &ChatParams, skills: &str, memory: bool) -> String {
+        let own = Some(self.settings.read().instructions.clone()).filter(|i| !i.trim().is_empty()).map(|i| format!("The user's own instructions for every conversation:\n{i}")).unwrap_or_default();
         let known = if memory { self.memories.prompt() } else { String::new() };
-        [place.trim(), p.system_prompt.trim(), skills.trim(), known.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")
+        [place.trim(), own.as_str(), p.system_prompt.trim(), skills.trim(), known.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")
     }
     pub fn searched(&self, conv: &str) -> Result<Option<String>> {
         let all = self.messages(conv)?;
@@ -553,9 +567,30 @@ impl Chats {
         let (conv, id) = (m.conversation_id.clone(), m.id.clone());
         let mut total: Option<ChatStats> = None;
         let mut round = 0;
-        let mut drive = Drive { desk: self.desk.get().cloned(), started: false, task: false, seen: None, pictures: false, fresh: None };
-        let rounds = if offers.iter().any(|o| o.extension == pc::ID) { 40 } else { ROUNDS };
+        let mut drive = Drive { desk: self.desk.get().cloned(), started: false, task: false, seen: None, pictures: false, fresh: None, direct: false, small: false, left: 0, acted: false, token: token.clone(), past: vec![] };
+        let hands = offers.iter().any(|o| o.extension == pc::ID);
+        let rounds = if hands { PC_ROUNDS } else { ROUNDS };
+        let asked = self.messages(&conv).ok().and_then(|all| all.into_iter().rfind(|x| x.role == "user")).map(|x| x.content).unwrap_or_default();
+        let direct = pc::direct(&asked).filter(|_| self.settings.read().use_pc && drive.desk.is_some());
+        if let Some((tool, args)) = &direct {
+            drive.direct = true;
+            state("generating", None);
+            let c = Call { id: new_id(), name: tool.to_string(), args: args.to_string(), ..Default::default() };
+            let r = self.use_tool(&mut m, &pc::all_offers(), None, &c, 0, req.load.context, &token, &mut drive).await;
+            out.text = match &r {
+                Ok(t) => t.strip_prefix("Error: ").unwrap_or("Done.").into(),
+                Err(_) => String::new(),
+            };
+            if r.is_err() {
+                token.cancel();
+            }
+        } else if hands {
+            drive.small = small(&*rt, &req.model).await;
+        }
         let result = loop {
+            if direct.is_some() {
+                break if token.is_cancelled() { Err(Error::Cancelled) } else { Ok(ChatStats::default()) };
+            }
             let load_ms = match rt.load(&req.model, &req.load, &token).await {
                 Err(e) => break Err(e),
                 Ok(ms) => ms,
@@ -623,7 +658,12 @@ impl Chats {
                 let at = out.text.encode_utf16().count();
                 let r = self.use_tool(&mut m, &offers, space.as_ref(), &c, at, req.load.context, &token, &mut drive).await;
                 stopped |= r.is_err();
-                req.messages.push(Msg { role: "tool".into(), content: r.unwrap_or_default(), answers: Some(c), ..Default::default() });
+                let mut r = r.unwrap_or_default();
+                if pc::is_tool(&c.name) {
+                    drive.past.push((m.steps.last().map(|s| format!("{} {}", s.title, s.args)).unwrap_or_default(), !r.starts_with("Error: ")));
+                    r += &pc::reminder(&asked);
+                }
+                req.messages.push(Msg { role: "tool".into(), content: r, answers: Some(c), ..Default::default() });
                 if stopped {
                     break;
                 }
@@ -631,6 +671,10 @@ impl Chats {
             self.live.begin();
             if stopped {
                 break Err(Error::Cancelled);
+            }
+            if drive.stuck() {
+                out.text += "I stopped, because I was doing the same thing again and again. Tell me the next step in other words, or choose a bigger model.";
+                break Ok(total.take().unwrap_or_default());
             }
             if let Some(p) = drive.fresh.take() {
                 req.messages.retain(|m| !(m.role == "user" && m.content == SCREEN));
@@ -717,18 +761,31 @@ impl Chats {
         }
         let picture = drive.pictures && p.act == pc::Act::Look;
         let (d, act, stop) = (desk.clone(), p.act.clone(), token.clone());
-        let work = tokio::task::spawn_blocking(move || {
-            d.step_aside();
+        let direct = drive.direct;
+        drive.acted |= p.act != pc::Act::Look;
+        let mut work = tokio::task::spawn_blocking(move || {
+            if !matches!(act, pc::Act::Open(_) | pc::Act::Tab(_)) && !d.step_aside() {
+                stop.cancel();
+            }
             if stop.is_cancelled() {
                 return Err(Error::Cancelled);
             }
             d.act(&act, &|| stop.is_cancelled())?;
+            if direct {
+                return Ok(Ok(pc::Look::default()));
+            }
             if act != pc::Act::Look {
                 std::thread::sleep(Duration::from_millis(700));
             }
             Ok(d.look(picture))
         });
-        let look = tokio::select! { _ = token.cancelled() => return Err(Error::Cancelled), r = work => r.map_err(|e| Error::Runtime(e.to_string()))?? };
+        let look = tokio::select! {
+            _ = token.cancelled() => {
+                let _ = tokio::time::timeout(Duration::from_secs(2), &mut work).await;
+                return Err(Error::Cancelled);
+            }
+            r = &mut work => r.map_err(|e| Error::Runtime(e.to_string()))??
+        };
         let done = if p.act == pc::Act::Look { "This is on the screen now.".to_string() } else { format!("Done: {}.", p.title) };
         match look {
             Ok(mut l) => {
@@ -834,7 +891,7 @@ impl Chats {
         };
         let key = (m.conversation_id.clone(), format!("{}/{}", offer.extension, offer.tool.name));
         let allowed = match &plan {
-            Some(p) => drive.task && !p.careful,
+            Some(p) => !p.careful && (drive.direct || (drive.task && drive.left > 0)),
             None => offer.tool.reads && (space.is_some() || self.allowed.lock().contains(&key)),
         };
         if !allowed {
@@ -842,14 +899,11 @@ impl Chats {
             let id = m.steps[i].id.clone();
             self.asking.lock().insert(id.clone(), tx);
             self.show_steps(m);
-            if let Some(d) = drive.desk.as_ref().filter(|_| hands && drive.started) {
-                d.come_back();
-            }
             let a = tokio::select! { _ = token.cancelled() => None, a = rx => a.ok() };
             self.asking.lock().remove(&id);
             match a {
                 Some(Answer::Once) => {}
-                Some(Answer::Chat) if hands => drive.task = true,
+                Some(Answer::Chat) if hands => (drive.task, drive.left) = (true, if drive.small { 3 } else { 10 }),
                 Some(Answer::Chat) if offer.tool.reads => {
                     self.allowed.lock().insert(key);
                 }
@@ -864,6 +918,9 @@ impl Chats {
                     return Err(Error::Cancelled);
                 }
             }
+        }
+        if hands {
+            drive.left = drive.left.saturating_sub(1);
         }
         m.steps[i].state = "running".into();
         self.show_steps(m);
@@ -896,8 +953,21 @@ impl Chats {
 }
 
 const ROUNDS: usize = 15;
+const PC_ROUNDS: usize = 25;
 const SCREEN: &str = "This is a picture of the screen you just looked at.";
 const EXACT: &str = "Follow the user's words exactly. Do all of what they ask and nothing they did not ask for. Keep to the form, length, language and order they name. Do not add warnings, opinions, advice or closing questions. If one part cannot be done, do the rest and say in one short sentence which part and why. Never say something was done when it was not.";
+
+async fn small(rt: &dyn Runtime, model: &str) -> bool {
+    rt.models().await.unwrap_or_default().into_iter().find(|m| split_ref(&m.reference).is_ok_and(|r| r.1 == model)).is_some_and(|m| is_small(m.params.as_deref(), m.size))
+}
+fn is_small(params: Option<&str>, size: Option<u64>) -> bool {
+    let billions = params.and_then(|p| {
+        let p = p.trim().to_uppercase();
+        let n = p.trim_end_matches(|c: char| c.is_alphabetic()).trim().parse::<f64>().ok()?;
+        Some(if p.ends_with('M') { n / 1000.0 } else { n })
+    });
+    billions.map(|b| b < 3.5).unwrap_or_else(|| size.is_some_and(|s| s < 2_000_000_000))
+}
 
 async fn sees(rt: &dyn Runtime, model: &str) -> bool {
     let dull = rt.loaded().await.unwrap_or_default().into_iter().any(|l| l.detail.is_some_and(|d| d.starts_with("Text only")));
@@ -1252,12 +1322,11 @@ mod tests {
             self.log.lock().push("begin".into());
             Ok(())
         }
-        fn step_aside(&self) {}
-        fn come_back(&self) {
-            self.log.lock().push("back".into());
+        fn step_aside(&self) -> bool {
+            true
         }
-        fn end(&self) {
-            self.log.lock().push("end".into());
+        fn end(&self, e: pc::End) {
+            self.log.lock().push(format!("{e:?}"));
         }
         fn look(&self, picture: bool) -> Result<pc::Look> {
             let items = vec![pc::Item { kind: "button".into(), name: "Save".into(), x: 0, y: 0, w: 20, h: 20 }];
@@ -1307,26 +1376,50 @@ mod tests {
         let (m, asked, log, seen) = play(vec![("look_at_screen", "{}")], vec![]).await;
         assert_eq!((asked, states(&m), log.len(), seen[0].tools.len()), (0, vec!["failed".to_string()], 0, 0));
 
-        *settings.write() = Settings { use_pc: true, exact: true, ..Default::default() };
+        *settings.write() = Settings { use_pc: true, exact: true, instructions: "Call me Captain.".into(), ..Default::default() };
         let (m, asked, log, seen) = play(vec![("look_at_screen", "{}"), click, ("type_text", r#"{"text":"hi"}"#)], vec![Answer::Chat]).await;
         assert_eq!((asked, states(&m)), (1, vec!["done".to_string(); 3]));
-        assert_eq!(log, ["begin", "Click { x: 10, y: 10, right: false, double: false }", "Type(\"hi\")", "end"]);
+        assert_eq!(log, ["begin", "Click { x: 10, y: 10, right: false, double: false }", "Type(\"hi\")", "Done"]);
         assert_eq!(m.steps[1].title, "Click “Save” in Letter");
-        assert!(seen[0].messages[0].content.contains("Windows PC") && seen[0].messages[0].content.contains("exactly"));
+        assert!(seen[0].messages[0].content.contains("Call me Captain.") && seen[0].messages[0].content.contains("Windows PC") && seen[0].messages[0].content.contains("exactly"));
         let end = &seen.last().unwrap().messages;
         assert_eq!(end.iter().filter(|m| m.content.contains("1 button “Save”")).count(), 1);
 
         let (m, asked, log, _) = play(vec![("look_at_screen", "{}"), click], vec![Answer::Once, Answer::No]).await;
-        assert_eq!((asked, states(&m), log), (2, vec!["done".into(), "refused".to_string()], ["begin", "back", "end"].map(String::from).to_vec()));
+        assert_eq!((asked, states(&m), log), (2, vec!["done".into(), "refused".to_string()], ["begin", "Looked"].map(String::from).to_vec()));
         let (m, asked, log, _) = play(vec![click], vec![]).await;
         assert_eq!((asked, states(&m), log.len()), (0, vec!["failed".to_string()], 0));
 
         let (m, _, log, _) = play(vec![("look_at_screen", "{}"), ("press_keys", r#"{"keys":"enter"}"#), click], vec![Answer::Chat]).await;
-        assert_eq!((m.status.as_str(), m.steps.len(), log.last().unwrap().as_str()), ("stopped", 2, "end"));
+        assert_eq!((m.status.as_str(), m.steps.len(), log.last().unwrap().as_str()), ("stopped", 2, "Stopped"));
 
         *desk.program.lock() = "WindowsTerminal".into();
         let (_, asked, _, _) = play(vec![("look_at_screen", "{}"), ("type_text", r#"{"text":"dir"}"#), ("type_text", r#"{"text":"cls"}"#)], vec![Answer::Chat; 3]).await;
         assert_eq!(asked, 3);
+
+        *desk.program.lock() = "notepad".into();
+        let (m, asked, _, _) = play(vec![("look_at_screen", "{}"), click, click, click, click], vec![Answer::Chat]).await;
+        assert_eq!((asked, m.steps.len(), m.status.as_str()), (1, 4, "done"));
+        assert!(m.content.contains("again and again"));
+        let texts: Vec<&'static str> = (0..12).map(|n| &*Box::leak(format!(r#"{{"text":"{n}"}}"#).into_boxed_str())).collect();
+        let (_, asked, _, _) = play(texts.iter().map(|t| ("type_text", *t)).collect(), vec![Answer::Chat; 2]).await;
+        assert_eq!(asked, 2);
+
+        c.add_user(&conv, "Bro, open Google", vec![]).unwrap();
+        desk.log.lock().clear();
+        let rt = Arc::new(Script { rounds: Mutex::new(vec![]), seen: Default::default() });
+        let id = c.generate(&conv, rt.clone(), "script:m", None).unwrap().id;
+        while c.is_active(&conv) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let m = c.messages(&conv).unwrap().into_iter().find(|m| m.id == id).unwrap();
+        assert_eq!((m.content.as_str(), m.steps[0].title.as_str(), m.status.as_str(), rt.seen.lock().len()), ("Done.", "Open Google", "done", 0));
+        assert_eq!(*desk.log.lock(), ["begin", "Open(\"https://www.google.com/\")", "Done"]);
+    }
+    #[test]
+    fn small_models_are_known() {
+        assert!(is_small(Some("0.6B"), None) && is_small(Some("596.05M"), None) && is_small(None, Some(500_000_000)));
+        assert!(!is_small(Some("4.0B"), Some(1)) && !is_small(Some("70B"), None) && !is_small(None, None));
     }
 
     #[test]

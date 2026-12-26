@@ -66,6 +66,7 @@ pub struct Settings {
     pub web_search: bool,
     pub use_pc: bool,
     pub exact: bool,
+    pub instructions: String,
     pub playful: bool,
     pub onboarded: bool,
 }
@@ -126,6 +127,7 @@ impl Default for Settings {
             web_search: false,
             use_pc: false,
             exact: false,
+            instructions: String::new(),
             playful: true,
             onboarded: false,
         }
@@ -187,6 +189,7 @@ impl Settings {
         one_of(&mut self.thinking, &["quick", "short", "full"]);
         self.connections = self.connections.clamp(1, 16);
         self.delete_after_days = self.delete_after_days.min(3650);
+        self.instructions = self.instructions.trim().chars().filter(|c| *c == '\n' || !c.is_control()).take(4000).collect();
         self.proxy = clean_proxy(&self.proxy)?;
         one_of(&mut self.default_runtime, &["auto", "ollama", "llamacpp"]);
         one_of(&mut self.voice, &["F2", "F1", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"]);

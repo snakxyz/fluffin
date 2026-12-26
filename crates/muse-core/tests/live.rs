@@ -454,9 +454,10 @@ impl muse_core::pc::Desk for PaperPc {
     fn begin(&self, _: Arc<dyn Fn() + Send + Sync>) -> muse_core::error::Result<()> {
         Ok(())
     }
-    fn step_aside(&self) {}
-    fn come_back(&self) {}
-    fn end(&self) {}
+    fn step_aside(&self) -> bool {
+        true
+    }
+    fn end(&self, _: muse_core::pc::End) {}
     fn look(&self, _: bool) -> muse_core::error::Result<muse_core::pc::Look> {
         use muse_core::pc::{Item, Look};
         let s = self.0.lock().unwrap();

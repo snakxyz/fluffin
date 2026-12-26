@@ -55,10 +55,16 @@ const LIST = join(tmpdir(), "windows.ps1");
 writeFileSync(LIST, `Add-Type @'
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
 public class W { delegate bool E(IntPtr h, IntPtr l); [DllImport("user32.dll")] static extern bool EnumWindows(E e, IntPtr l); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r); [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c); [StructLayout(LayoutKind.Sequential)] public struct R { public int l,t,r,b; }
-public static string List(uint pid) { var o=new List<string>(); EnumWindows((h,l)=>{ uint p; GetWindowThreadProcessId(h,out p); if(p==pid&&IsWindowVisible(h)){ var a=new StringBuilder(200); var c=new StringBuilder(200); GetWindowText(h,a,200); GetClassName(h,c,200); R r; GetWindowRect(h,out r); o.Add(a+" ["+c+"] "+(r.r-r.l)+"x"+(r.b-r.t)+" at "+r.l+","+r.t+(IsIconic(h)?" minimised":"")+" owner "+GetWindow(h,4)); } return true; },IntPtr.Zero); return string.Join("; ",o); } }
+public static string List(uint pid) { var o=new List<string>(); EnumWindows((h,l)=>{ uint p; GetWindowThreadProcessId(h,out p); if((pid==0||p==pid)&&IsWindowVisible(h)){ var a=new StringBuilder(200); var c=new StringBuilder(200); GetWindowText(h,a,200); GetClassName(h,c,200); R r; GetWindowRect(h,out r); o.Add(a+" ["+c+"] "+(r.r-r.l)+"x"+(r.b-r.t)+" at "+r.l+","+r.t+(IsIconic(h)?" minimised":"")+" owner "+GetWindow(h,4)); } return true; },IntPtr.Zero); return string.Join("; ",o); } }
 '@
 [W]::List([uint32]$args[0])`);
-const visible = (when) => { const v = execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LIST, pids()[0]], { encoding: "utf8" }).trim(); console.log(`      windows ${when}: ${v}`); return v; };
+const POINTER = join(tmpdir(), "pointer.ps1");
+writeFileSync(POINTER, `Add-Type 'using System; using System.Runtime.InteropServices; public class M { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,int x,int y,uint d,UIntPtr e); }'
+[void][M]::SetProcessDPIAware()
+if ($args[0] -eq "click") { [void][M]::SetCursorPos($args[1],$args[2]); Start-Sleep -Milliseconds 120; [M]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [M]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
+else { 1..12 | % { [M]::mouse_event(1,9,5,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 15 } }`);
+const pointer = (...a) => execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", POINTER, ...a.map(String)]);
+const visible = (when, all) => { const v = execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LIST, all ? "0" : pids()[0]], { encoding: "utf8" }).trim(); console.log(`      windows ${when}: ${v}`); return v; };
 function picture(name) {
   try {
     const b = shell(`Add-Type -AssemblyName System.Drawing; $i=[System.Drawing.Image]::FromFile('${join(shots, name + ".png")}'); $h=[int](900*$i.Height/$i.Width); $n=New-Object System.Drawing.Bitmap $i,900,$h; $m=New-Object IO.MemoryStream; $c=[System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $p=New-Object System.Drawing.Imaging.EncoderParameters 1; $p.Param[0]=New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality,[long]45); $n.Save($m,$c,$p); [Convert]::ToBase64String($m.ToArray())`);
@@ -132,12 +138,15 @@ $c=New-Object System.Windows.Forms.Timer;$c.Interval=200;$c.Add_Tick({[IO.File]:
     assert.equal(shell("Get-Clipboard"), "my own clipboard");
   } finally { other.kill(); }
 });
-await step("Pombo sees another program and types into it after a yes, and F9 stops him", async () => {
+await step("Pombo sees another program and types into it after a yes, and stops at once in every way", async () => {
   const queue = [];
+  let wait = 0, asked = 0;
   const server = createServer((q, r) => {
     let body = "";
-    q.on("data", (d) => (body += d)).on("end", () => {
+    q.on("data", (d) => (body += d)).on("end", async () => {
       if (q.url.endsWith("/models")) return r.setHeader("content-type", "application/json").end(JSON.stringify({ object: "list", data: [{ id: "scripted", object: "model" }] }));
+      asked++;
+      if (wait) await sleep(wait);
       const next = queue.shift(), seen = JSON.parse(body).messages.at(-1).content;
       console.log(`      the model gets: ${JSON.stringify(seen).slice(0, 260)}`);
       const delta = next ? { role: "assistant", tool_calls: [{ index: 0, id: `c${Date.now()}`, type: "function", function: { name: next[0], arguments: JSON.stringify(next[1]) } }] } : { role: "assistant", content: "It is written." };
@@ -174,17 +183,51 @@ using System; using System.IO; using System.Windows.Forms; class P { [STAThread]
     const left = visible("after the task");
     screen("5a-after");
     await until("the typed text", () => paper() === "start Pombo was here", 5000).catch((e) => { throw new Error(`${e.message}: ${paper()}`); });
-    await talk(["switch_window", { title: "Paper" }], ["type_text", { text: "x".repeat(4000) }]);
-    await until("typing", () => paper().includes("xxx"), 20000);
+    visible("of every program after the task", true);
+    const typing = async (how, stop) => {
+      const from = paper().length;
+      queue.length = 0;
+      await talk(["switch_window", { title: "Paper" }], ["type_text", { text: "x".repeat(4000) }]);
+      await until("typing", () => paper().length > from + 20, 20000);
+      stop();
+      const m = await until(`the stop by ${how}`, async () => { const m = await last(); return m.status !== "streaming" && m; }, 10000);
+      await sleep(700);
+      const typed = paper().length;
+      await sleep(900);
+      console.log(`      ${how} after ${typed - from} letters: ${m.status}`);
+      assert.equal(m.status, "stopped");
+      assert.ok(paper().length === typed && typed - from < 3900, `${how}: ${typed} then ${paper().length}`);
+    };
+    await typing("F9", () => press("{F9}"));
+    await typing("the mouse", () => pointer("move"));
+    await typing("the escape key", () => press("{ESC}"));
+    queue.length = 0;
+    await talk(["switch_window", { title: "Paper" }], ["look_at_screen", {}], ["type_text", { text: "never" }]);
+    await sleep(300);
+    wait = 9000;
+    await sleep(2500);
+    const at = /Pombo \[[^\]]*\] (\d+)x(\d+) at (-?\d+),(-?\d+)/.exec(visible("while he thinks"));
+    assert.ok(at, "his bar is not there");
     screen("5b-using");
-    press("{F9}");
-    const stopped = await until("the stop", async () => { const m = await last(); return m.status !== "streaming" && m; }, 10000);
-    await sleep(700);
-    const typed = paper().length;
-    await sleep(900);
-    console.log(`      F9 after ${typed} letters: ${stopped.status}`);
-    assert.equal(stopped.status, "stopped");
-    assert.ok(paper().length === typed && typed < 3900, `${typed} then ${paper().length}`);
+    pointer("click", +at[3] + +at[1] - 55, +at[4] + Math.round(+at[2] / 2));
+    const m2 = await until("the stop by his button", async () => { const m = await last(); return m.status !== "streaming" && m; }, 5000);
+    console.log(`      his Stop button: ${m2.status}`);
+    assert.equal(m2.status, "stopped");
+    assert.ok(!paper().includes("never"));
+    wait = 0;
+    queue.length = 0;
+    const before = asked;
+    for (const [say, sign] of [["Open Google", /google|edge|chrome/i], ["bro open a new tab please", /new tab|google|edge|chrome/i], ["open calculator", /calculator/i]]) {
+      await main.invoke("send_message", { request: { conversationId: c.id, content: say, images: [], documents: [] } });
+      const d = await until(say, async () => { const m = await last(); return m.status !== "streaming" && m; }, 20000);
+      await sleep(1500);
+      const all = visible(`after “${say}”`, true);
+      console.log(`      “${say}”: ${d.status}, ${d.content}, ${d.steps.map((x) => `${x.title} [${x.state}]`)}`);
+      assert.deepEqual([d.status, d.content, d.steps.length, d.steps[0].state], ["done", "Done.", 1, "done"]);
+      assert.match(all, sign);
+    }
+    assert.equal(asked, before, "the model was asked");
+    screen("5c-opened");
     assert.ok(!/Pombo \[/.test(left), `Pombo's small window stayed: ${left}`);
     await main.invoke("set_settings", { settings: { ...(await main.invoke("get_settings")), usePc: false, customServers: [] } });
   } finally { queue.length = 0; other.kill(); server.close(); server.closeAllConnections(); }
@@ -208,6 +251,6 @@ await step("the installer updates the open program, which opens again with every
   await main.shot("7-after");
 });
 for (const p of pids()) shell(`Stop-Process -Id ${p} -Force`);
-for (const n of ["2-home", "4-marked", "5-replaced", "5a-after", "5b-using", "7-after"]) if (existsSync(join(shots, `${n}.png`))) picture(n);
+for (const n of ["2-home", "4-marked", "5-replaced", "5a-after", "5b-using", "5c-opened", "7-after"]) if (existsSync(join(shots, `${n}.png`))) picture(n);
 console.log(results.every(Boolean) ? "All steps passed" : "Some steps failed");
 process.exit(results.every(Boolean) ? 0 : 1);

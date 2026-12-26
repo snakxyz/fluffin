@@ -64,6 +64,7 @@ The registry's parameter count describes one file, which can be a helper or the 
 
 - `web.rs` reads the plain DuckDuckGo results page and the Wikipedia API. Results are data for the model, marked as such in the prompt; links are checked and only `http` or `https` is kept.
 - `memory.rs` finds facts by fixed sentence patterns, not by a model, so nothing is learned that the person cannot see.
+- `pc/watch.rs` watches the keyboard and mouse with low-level hooks only while Pombo uses the PC. His own input carries a tag, so any other key, click or move stops him while he acts, and Esc or F9 stop him at any time. `pc::direct` turns plain requests into one step without a model. Both follow ideas from Freefall (MIT, see THIRD-PARTY.md).
 - `pc.rs` holds the tools for using the PC, checks every request before it is shown, and turns the screen into a numbered list. `pc/windows.rs` reads it with UI Automation, adds text recognition when a window says little about itself, and sends input with `SendInput`. The shell (`keys.rs`) registers `F9`, minimises Fluffin and shows the sign; without a free `F9` nothing starts. The tools are added only to chats with `params.pc`, since their descriptions cost time on slow computers.
 - `ocr.rs` uses `Windows.Media.Ocr` and `Windows.Data.Pdf`. Other systems return a clear error.
 - `backup.rs` writes a zip with one JSON line per row, without temporary conversations and extensions. Restoring adds rows with unknown ids only.

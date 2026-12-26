@@ -13,7 +13,8 @@ use tauri::{
 use tauri_plugin_global_shortcut::{Builder, Code, GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
 
 pub const LITTLE: &str = "pombo";
-const EAR: &str = "ear";
+pub const EAR: &str = "ear";
+const BAR: (f64, f64) = (470.0, 88.0);
 const WIDTH: f64 = 600.0;
 const BLINK: Duration = Duration::from_millis(400);
 const PERMIT: Duration = Duration::from_secs(120);
@@ -36,6 +37,7 @@ struct State {
     problems: Vec<String>,
     left: Option<Instant>,
     stop: Option<Arc<dyn Fn() + Send + Sync>>,
+    sign: Option<String>,
 }
 
 #[derive(Clone, Default, serde::Serialize)]
@@ -65,11 +67,7 @@ fn pressed(app: &AppHandle, key: &Shortcut, e: ShortcutEvent) {
     let keys = app.state::<Keys>();
     let mut s = keys.0.lock();
     let down = e.state() == ShortcutState::Pressed;
-    if let Some(stop) = s.stop.clone().filter(|_| *key == stop_key()) {
-        drop(s);
-        if down {
-            stop();
-        }
+    if s.stop.is_some() {
         return;
     }
     if s.little.as_ref() == Some(key) {
@@ -219,49 +217,48 @@ pub fn hide_little(app: &AppHandle) {
     }
 }
 
-fn stop_key() -> Shortcut {
-    Shortcut::new(None, Code::F9)
+pub fn stop_pc(app: &AppHandle) {
+    let stop = app.state::<Keys>().0.lock().stop.clone();
+    if let Some(stop) = stop {
+        stop();
+    }
 }
 #[cfg(windows)]
-fn stop_key_is_ours(app: &AppHandle) -> bool {
-    let keys = app.state::<Keys>();
-    let s = keys.0.lock();
-    [s.little, s.talk, s.mark].contains(&Some(stop_key()))
-}
-#[cfg(windows)]
-pub struct Hands(pub AppHandle);
+pub struct Hands(pub AppHandle, pub std::sync::atomic::AtomicBool);
 #[cfg(windows)]
 impl muse_core::pc::Desk for Hands {
     fn begin(&self, stop: Arc<dyn Fn() + Send + Sync>) -> Result<()> {
-        if !stop_key_is_ours(&self.0) {
-            self.0.global_shortcut().register(stop_key()).map_err(|_| Error::Invalid("F9 must be free so you can stop Pombo, but another program uses it. He did not touch anything.".into()))?;
-        }
+        muse_core::pc::watch::start(stop.clone())?;
+        self.1.store(false, std::sync::atomic::Ordering::SeqCst);
         self.0.state::<Keys>().0.lock().stop = Some(stop);
         ear(&self.0, Some("using".into()));
-        if let Some(w) = self.0.get_webview_window(EAR) {
-            let _ = w.set_content_protected(true);
-        }
         Ok(())
     }
-    fn step_aside(&self) {
+    fn step_aside(&self) -> bool {
+        use std::sync::atomic::Ordering::SeqCst;
         hide_little(&self.0);
-        if let Some(w) = self.0.get_webview_window("main") {
-            if w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false) {
-                let _ = w.minimize();
-                std::thread::sleep(Duration::from_millis(450));
-            }
+        let Some(w) = self.0.get_webview_window("main") else { return true };
+        if !w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(false) {
+            return true;
         }
-    }
-    fn come_back(&self) {
-        reveal(&self.0);
-    }
-    fn end(&self) {
-        if !stop_key_is_ours(&self.0) {
-            let _ = self.0.global_shortcut().unregister(stop_key());
+        if self.1.swap(true, SeqCst) {
+            return false;
         }
+        let _ = w.minimize();
+        std::thread::sleep(Duration::from_millis(450));
+        true
+    }
+    fn end(&self, end: muse_core::pc::End) {
+        muse_core::pc::watch::end();
         self.0.state::<Keys>().0.lock().stop = None;
-        ear(&self.0, None);
-        reveal(&self.0);
+        match end {
+            muse_core::pc::End::Looked => {
+                ear(&self.0, None);
+                reveal(&self.0);
+            }
+            muse_core::pc::End::Done => ear(&self.0, Some("done".into())),
+            muse_core::pc::End::Stopped => ear(&self.0, Some("stopped".into())),
+        }
     }
     fn look(&self, picture: bool) -> Result<muse_core::pc::Look> {
         muse_core::pc::windows::look(picture)
@@ -271,23 +268,58 @@ impl muse_core::pc::Desk for Hands {
     }
 }
 
+pub fn ear_state(app: &AppHandle) -> Option<String> {
+    app.state::<Keys>().0.lock().sign.clone()
+}
 pub fn ear(app: &AppHandle, state: Option<String>) {
-    match state {
-        None => {
-            if let Some(w) = app.get_webview_window(EAR) {
-                let _ = w.hide();
-            }
+    app.state::<Keys>().0.lock().sign = state.clone();
+    let Some(s) = state else {
+        if let Some(w) = app.get_webview_window(EAR) {
+            let _ = w.hide();
         }
-        Some(s) => match floating(app, EAR, 250.0, 56.0, false) {
-            Ok(w) => {
-                place(&w, 250.0, 56.0, 0.94);
-                let _ = w.show();
-                let _ = w.emit_to(EAR, "ear:state", s);
+        return;
+    };
+    let new = app.get_webview_window(EAR).is_none();
+    match floating(app, EAR, BAR.0, BAR.1, false) {
+        Ok(w) => {
+            if new {
+                let _ = w.set_content_protected(true);
+                round(&w);
             }
-            Err(e) => tracing::error!("the listening sign did not open: {e}"),
-        },
+            if !w.is_visible().unwrap_or(false) {
+                sit(&w, BAR.1);
+                let _ = w.show();
+            }
+            let _ = w.emit_to(EAR, "ear:state", s);
+        }
+        Err(e) => tracing::error!("Pombo's bar did not open: {e}"),
     }
 }
+pub fn ear_height(app: &AppHandle, height: f64) {
+    if let (Some(w), true) = (app.get_webview_window(EAR), height.is_finite()) {
+        sit(&w, height.clamp(BAR.1, 260.0));
+    }
+}
+fn sit(w: &WebviewWindow, height: f64) {
+    let _ = w.set_size(LogicalSize::new(BAR.0, height));
+    let screen = if w.is_visible().unwrap_or(false) { w.current_monitor().ok().flatten() } else { w.cursor_position().ok().and_then(|p| w.monitor_from_point(p.x, p.y).ok().flatten()) };
+    if let Some(m) = screen.or_else(|| w.primary_monitor().ok().flatten()) {
+        let (area, scale) = (m.work_area(), m.scale_factor());
+        let x = area.position.x + ((area.size.width as f64 - BAR.0 * scale) / 2.0) as i32;
+        let y = area.position.y + (area.size.height as f64 - (height + 24.0) * scale) as i32;
+        let _ = w.set_position(PhysicalPosition::new(x, y));
+    }
+}
+#[cfg(windows)]
+fn round(w: &WebviewWindow) {
+    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+    if let Ok(h) = w.hwnd() {
+        let v = DWMWCP_ROUND;
+        unsafe { DwmSetWindowAttribute(h.0 as _, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&v as *const i32).cast(), 4) };
+    }
+}
+#[cfg(not(windows))]
+fn round(_: &WebviewWindow) {}
 
 pub fn type_text(app: &AppHandle, text: &str) -> Result<()> {
     let allowed = app.state::<Keys>().0.lock().permit.take().is_some_and(|t| t.elapsed() < PERMIT);

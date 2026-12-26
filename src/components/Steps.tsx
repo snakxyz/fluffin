@@ -39,10 +39,10 @@ function Ask({ s }: { s: Step }) {
       <section ref={ref} role="group" aria-label={`Let Pombo do this? ${s.title}`} className="pop my-3 rounded-xl bg-panel px-5 py-4">
         <p className="text-sm text-muted">Let Pombo do this on your PC?</p>
         <p className="mt-0.5 text-lg font-semibold tracking-tight break-words">{s.title}</p>
-        <p className="mt-1.5 text-sm text-muted">{s.reads ? "He sees the window in front, on this computer only unless your model runs elsewhere." : "Fluffin steps aside while he does it."} F9 stops him at any time.</p>
+        <p className="mt-1.5 text-sm text-muted">{s.reads ? "He sees the window in front, on this computer only unless your model runs elsewhere." : "Fluffin steps aside while he does it."} Esc stops him at any time.</p>
         <div className="mt-4 flex flex-wrap gap-2">
           <Button variant="primary" disabled={busy} onClick={() => say("once")}>Just this step</Button>
-          <Button disabled={busy} onClick={() => say("chat")}>Allow for this task</Button>
+          <Button disabled={busy} onClick={() => say("chat")}>Next steps too</Button>
           <Button variant="ghost" disabled={busy} onClick={() => say("no")}>Don't allow</Button>
         </div>
       </section>

@@ -23,6 +23,7 @@
     "allow-open-chat",
     "allow-marked-text",
     "allow-replace-text",
-    "allow-update-conversation"
+    "allow-update-conversation",
+    "allow-answer-tool"
   ]
 }

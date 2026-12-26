@@ -51,7 +51,7 @@ fn main() {
             }
             let settings = muse.settings.read().clone();
             #[cfg(windows)]
-            muse.chats.set_desk(Arc::new(keys::Hands(app.handle().clone())));
+            muse.chats.set_desk(Arc::new(keys::Hands(app.handle().clone(), Default::default())));
             app.manage(muse);
             keys::start(app.handle(), &settings);
             Ok(())

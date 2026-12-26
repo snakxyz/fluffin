@@ -15,7 +15,7 @@ test("every command the interface calls is offered by the app and permitted", ()
   expect(names(build.split("fn main")[0]!, /"(\w+)"/g)).toEqual(offered);
   const allowed = (file: string): string[] => JSON.parse(file).permissions.filter((p: string) => p.startsWith("allow-")).map((p: string) => p.slice(6).replaceAll("-", "_"));
   expect([...new Set([main, pombo, ear].flatMap(allowed))].sort()).toEqual(offered);
-  expect(allowed(ear)).toEqual(["get_settings"]);
-  for (const c of ["type_text", "set_settings", "remove_model", "undo_change", "answer_tool"]) expect(allowed(pombo)).not.toContain(c);
+  expect(allowed(ear)).toEqual(["get_settings", "ear_state", "ear_height", "show_ear", "stop_pc", "show_main", "answer_tool"]);
+  for (const c of ["type_text", "set_settings", "remove_model", "undo_change"]) expect(allowed(pombo)).not.toContain(c);
   for (const c of names(api, /call<.*?>\("(\w+)"/g)) expect(offered).toContain(c);
 });

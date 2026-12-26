@@ -31,7 +31,16 @@ export function talkToType(): () => void {
       const status = await api.hearingStatus();
       if (!status.ready) throw new Error("Talk to type needs Pombo's hearing. Get it under Settings, Pombo.");
       void api.startHearing().catch(() => {});
-      const mic = await openMicrophone((f) => { if (!h.over && h.frames.length < LONGEST) h.frames.push(f); });
+      let told = 0;
+      const mic = await openMicrophone((f) => {
+        if (h.over) return;
+        if (h.frames.length < LONGEST) h.frames.push(f);
+        if (performance.now() - told < 50) return;
+        told = performance.now();
+        let sum = 0;
+        for (const v of f) sum += v * v;
+        void api.earLevel(Math.min(1, Math.sqrt(sum / f.length) * 7)).catch(() => {});
+      });
       if (h.over) return mic.stop();
       h.mic = mic;
       await api.showEar("listening");

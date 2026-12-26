@@ -97,6 +97,7 @@ export interface Settings {
   webSearch: boolean;
   usePc: boolean;
   exact: boolean;
+  instructions: string;
   playful: boolean;
   onboarded: boolean;
 }
