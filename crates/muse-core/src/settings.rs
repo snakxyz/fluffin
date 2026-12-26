@@ -118,7 +118,7 @@ impl Default for Settings {
             voice: "F2".into(),
             voice_speed: 1.05,
             voice_volume: 0.9,
-            check_updates: true,
+            check_updates: false,
             text_key: Some("Ctrl+Shift+KeyE".into()),
             memory: true,
             web_search: false,

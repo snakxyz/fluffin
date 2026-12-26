@@ -254,7 +254,7 @@ function Application({ s, info }: { s: S; info: AppInfo | null }) {
   return (
     <>
       <Group title="About">
-        <Row title={`Fluffin ${info?.version ?? ""}`} hint={up?.newer ? `Version ${up.latest} is ready.` : looked ? "This is the newest version." : "Nothing is installed before you say yes."}>{up?.newer ? <Button variant="primary" onClick={() => useStore.setState({ updateOpen: true })}>See version {up.latest}</Button> : <Button busy={busy} disabled={s.localOnly} onClick={check}>Check for updates</Button>}</Row>
+        <Row title={`Fluffin ${info?.version ?? ""}`} hint={up?.newer ? `Version ${up.latest} is ready.` : looked ? (up?.latest ? "This is the newest version." : "Fluffin's download page is private, so newer versions cannot be seen. Run a newer installer to update.") : "Nothing is installed before you say yes."}>{up?.newer ? <Button variant="primary" onClick={() => useStore.setState({ updateOpen: true })}>See version {up.latest}</Button> : <Button busy={busy} disabled={s.localOnly} onClick={check}>Check for updates</Button>}</Row>
         <Row title="Look for new versions" hint="Once a day, on Fluffin's GitHub page. It only tells you; you decide."><Toggle label="Look for new versions" checked={s.checkUpdates} onChange={(checkUpdates) => updateSettings({ checkUpdates })} /></Row>
       </Group>
       <Backup />

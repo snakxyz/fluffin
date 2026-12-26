@@ -106,7 +106,9 @@ Off until you press the globe in a chat and agree. Then Fluffin sends your quest
 
 *Settings > Application > Save a backup* writes chats, workspaces, reminders, skills, settings and what Pombo remembers into one file. It has no password. *Bring a backup back* adds to what is there and deletes nothing. Models and things made in *Create* are not in it.
 
-Fluffin looks for a new version once a day on its GitHub page and tells you. Nothing is downloaded or installed until you press *Update*; the file is checked against its SHA-256 before it runs.
+The installers are kept in a private GitHub project, so Fluffin cannot see new versions there. To update, run a newer installer over the old one; chats, models and settings stay.
+
+If that project is made public, turn on *Settings > Application > Look for new versions*: Fluffin then looks once a day on its GitHub page and tells you. Nothing is downloaded or installed until you press *Update*; the file is checked against its SHA-256 before it runs.
 
 ## What the ratings mean
 

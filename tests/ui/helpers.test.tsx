@@ -73,6 +73,15 @@ test("an update is shown, and installed only after a yes", async () => {
   expect(screen.getByRole("progressbar", { name: "Update download" }).getAttribute("aria-valuenow")).toBe("50");
 });
 
+test("an unseen download page is not called the newest version", async () => {
+  const { user } = await start({ check_update: () => ({ current: "1.0.0", latest: null, newer: false, url: null, notes: "", size: null }) });
+  await user.click(nav("Settings"));
+  await user.click(await screen.findByRole("tab", { name: "Application" }));
+  await user.click(await screen.findByRole("button", { name: "Check for updates" }));
+  await screen.findByText(/cannot be seen/);
+  expect(screen.queryByText("This is the newest version.")).toBeNull();
+});
+
 test("a backup says what is in it before it is brought back", async () => {
   const { user, of } = await start({ pick_backup: () => ({ version: "1.0.0", createdAt: new Date().toISOString(), conversations: 3, messages: 9, reminders: 1, memories: 0, workspaces: 0, skills: 0 }), restore_backup: () => ({}) });
   await user.click(nav("Settings"));
