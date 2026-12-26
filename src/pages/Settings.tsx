@@ -239,7 +239,7 @@ function Backup() {
       <Row title="Save a backup" hint="One file with your chats, workspaces, reminders, skills, settings and what Pombo remembers. It has no password, so keep it where only you can read it. Models, extensions and things made in Create are not in it."><Button busy={busy && !found} onClick={save}>Save backup</Button></Row>
       <Row title="Bring a backup back" hint="Works on another computer too. It adds to what is here, and never deletes or replaces your chats."><Button onClick={async () => { const f = await attempt(api.pickBackup()); if (f) setFound(f); }}>Choose file</Button></Row>
       <Confirm open={!!found} title="Bring this backup back?" action="Bring back" busy={busy} onClose={() => setFound(null)} onConfirm={restore}>
-        {found && <>Made {ago(found.createdAt)} with Fluffin {found.version}. It has {[count(found.conversations, "chat", "chats"), count(found.workspaces, "workspace", "workspaces"), count(found.reminders, "reminder", "reminders"), count(found.memories, "thing Pombo remembers", "things Pombo remembers"), count(found.skills, "skill", "skills")].join(", ")}.
+        {found && <>Made {ago(found.createdAt)} with Fluffin {found.version}. It has {[count(found.conversations, "chat", "chats"), count(found.workspaces, "workspace", "workspaces"), count(found.reminders, "reminder", "reminders"), count(found.memories, "thing Pombo remembers", "things Pombo remembers"), count(found.skills, "skill", "skills")].filter((x) => !x.startsWith("0 ")).join(", ") || "only settings"}.
           <label className="mt-5 flex items-center gap-4 text-text"><span className="flex-1">Also use its settings</span><Toggle label="Also use its settings" checked={mine} onChange={setMine} /></label></>}
       </Confirm>
     </Group>

@@ -78,7 +78,7 @@ test("a backup says what is in it before it is brought back", async () => {
   await user.click(nav("Settings"));
   await user.click(await screen.findByRole("tab", { name: "Application" }));
   await user.click(await screen.findByRole("button", { name: "Choose file" }));
-  await screen.findByText(/3 chats, 0 workspaces, 1 reminder,/);
+  await screen.findByText(/It has 3 chats, 1 reminder\./);
   expect(of("restore_backup")).toHaveLength(0);
   await user.click(screen.getByRole("switch", { name: "Also use its settings" }));
   await user.click(screen.getByRole("button", { name: "Bring back" }));
