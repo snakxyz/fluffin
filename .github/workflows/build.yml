@@ -104,11 +104,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch the installer
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.installer }}
-        run: gh release download $env:TAG --dir ready --pattern *-setup.exe
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.installer }}
+          path: ready
       - name: The installed app
         env:
           FLUFFIN_SETUP: ready
