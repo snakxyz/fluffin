@@ -581,7 +581,7 @@ impl Chats {
         let mut out = Buffer { text: String::new(), reasoning: String::new(), sent: (0, 0), at: Instant::now(), saved: Instant::now() };
         let (conv, id) = (m.conversation_id.clone(), m.id.clone());
         let mut total: Option<ChatStats> = None;
-        let (mut round, mut nudged) = (0, false);
+        let (mut round, mut nudges, mut last_push) = (0, 0, None);
         let mut drive = Drive { desk: self.desk.get().cloned(), started: false, task: false, making: false, seen: None, pictures: false, fresh: None, direct: false, small: false, left: 0, acted: false, token: token.clone(), past: vec![] };
         let hands = offers.iter().any(|o| o.extension == pc::ID);
         let rounds = if hands || offers.iter().any(|o| o.function == maker::RUN) { PC_ROUNDS } else { ROUNDS };
@@ -651,18 +651,21 @@ impl Chats {
                 }
             }
             if calls.is_empty() {
-                let able = !req.tools.is_empty() && m.steps.is_empty() && (hands || offers.iter().any(|o| o.function == maker::RUN));
-                if able && maker::only_promised(&asked, &out.text[from..]) {
+                let able = !req.tools.is_empty() && !token.is_cancelled() && (hands || offers.iter().any(|o| o.function == maker::RUN));
+                let steps: Vec<_> = m.steps.iter().map(|s| (s.function.as_str(), s.state.as_str())).collect();
+                if let Some(push) = able.then(|| maker::unfinished(&asked, &out.text[from..], &steps)).flatten() {
                     if !out.text.ends_with('\n') {
                         out.text += "\n\n";
                     }
-                    if !nudged {
-                        nudged = true;
+                    if nudges < 3 && last_push != Some((push, steps.len())) {
+                        (nudges, last_push) = (nudges + 1, Some((push, steps.len())));
                         req.messages.push(Msg { role: "assistant".into(), content: out.text[from..].trim().into(), ..Default::default() });
-                        req.messages.push(Msg { role: "user".into(), content: maker::NUDGE.into(), ..Default::default() });
+                        req.messages.push(Msg { role: "user".into(), content: push.into(), ..Default::default() });
                         continue;
                     }
-                    out.text += maker::NOTHING_DONE;
+                    if steps.is_empty() {
+                        out.text += maker::NOTHING_DONE;
+                    }
                 }
                 break Ok(total.take().unwrap_or_default());
             }

@@ -80,6 +80,17 @@ pub fn plan(w: &Workspace, args: &Value) -> Result<Run> {
     if !dir.is_dir() {
         return Err(Error::NotFound(format!("There is no folder {folder}. Write a file in it first.")));
     }
+    if !matches!(folder, "" | ".") {
+        let twice = [format!("{folder}/"), format!("./{folder}/")];
+        for word in words.iter_mut() {
+            let plain = word.replace('\\', "/");
+            if let Some(rest) = twice.iter().find_map(|t| plain.strip_prefix(t.as_str())).filter(|r| !r.is_empty()) {
+                if !dir.join(&plain).exists() && dir.join(rest).exists() {
+                    *word = rest.into();
+                }
+            }
+        }
+    }
     let first = words.remove(0);
     let name = first.to_lowercase();
     let name = name.trim_end_matches(".exe").trim_end_matches(".cmd");
@@ -254,7 +265,7 @@ pub async fn run(r: Run, token: &CancellationToken) -> Result<(String, bool)> {
         let t = String::from_utf8_lossy(&out.lock()).replace("\r\n", "\n");
         let n = t.chars().count();
         let t: String = t.chars().skip(n.saturating_sub(6000)).collect();
-        if t.trim().is_empty() { "It printed nothing.".to_string() } else { format!("It printed:\n{}{}", if n > 6000 { "[start cut off]\n" } else { "" }, t.trim_end()) }
+        if t.trim().is_empty() { if r.build || r.window { "It printed nothing.".to_string() } else { "It printed nothing. If it should show a result, the code is not complete: read it, correct it and run it again.".to_string() } } else { format!("It printed:\n{}{}", if n > 6000 { "[start cut off]\n" } else { "" }, t.trim_end()) }
     };
     match ended {
         Ok(s) => {
@@ -356,11 +367,21 @@ pub fn wants_files(text: &str) -> bool {
 }
 pub const NUDGE: &str = "You have not done it yet, you only talked about it. Do it now with the tools: call the first tool. Write no text before the call.";
 pub const NOTHING_DONE: &str = "To be honest, I did not do anything on your PC. A bigger model is better at this.";
-pub fn only_promised(asked: &str, reply: &str) -> bool {
+pub const RUN_IT: &str = "You have not run it yet. Do it now: call run_program or open_file. Write no text before the call.";
+pub const REPAIR: &str = "The last step failed and nothing was corrected. Read its error, then correct it and try again now with a tool call. Write no text before the call.";
+pub fn unfinished(asked: &str, reply: &str, steps: &[(&str, &str)]) -> Option<&'static str> {
     let start: String = spoken(reply).chars().take(240).collect();
     let says = ["i'll ", "i will ", "i'm going to", "i am going to", "i've ", "i have ", "i created", "i made", "let me "].iter().any(|p| start.contains(p));
-    let done = asks_for_the_pc(asked) && !reply.trim_end().ends_with('?');
-    done && (says || reply.contains("```"))
+    if !asks_for_the_pc(asked) || reply.trim_end().ends_with('?') {
+        return None;
+    }
+    let shown = |f: &str| f == RUN || f == SHOW;
+    match steps.last() {
+        None => (says || reply.contains("```")).then_some(NUDGE),
+        Some((_, "failed")) => says.then_some(REPAIR),
+        Some((_, "done")) if words(asked).iter().any(|w| matches!(w.as_str(), "run" | "open" | "test" | "start" | "show")) => (says && steps.iter().any(|s| s.0 == "write_file") && !steps.iter().any(|s| shown(s.0))).then_some(RUN_IT),
+        _ => None,
+    }
 }
 fn spoken(reply: &str) -> String {
     reply.rsplit("</think>").next().unwrap_or(reply).trim().to_lowercase().replace('’', "'")
@@ -381,11 +402,23 @@ mod tests {
     #[test]
     fn a_promise_is_not_work() {
         let ask = "Make a Python program that prints prime numbers, and run it.";
-        assert!(only_promised(ask, "I’ll create a Python program and run it."));
-        assert!(only_promised(ask, "Here it is:\n```python\nprint(2)\n```"));
-        assert!(!only_promised(ask, "I will do that. Which folder should I use?"));
-        assert!(!only_promised("What is a Python program?", "I will explain it."));
-        assert!(!only_promised("Hello, how are you?", "I've been well!"));
+        assert_eq!(unfinished(ask, "I’ll create a Python program and run it.", &[]), Some(NUDGE));
+        assert_eq!(unfinished(ask, "Here it is:\n```python\nprint(2)\n```", &[]), Some(NUDGE));
+        assert_eq!(unfinished(ask, "I've made it.", &[("write_file", "done")]), Some(RUN_IT));
+        assert_eq!(unfinished(ask, "Let me fix the path.", &[("write_file", "done"), (RUN, "failed")]), Some(REPAIR));
+        for (asked, reply, steps) in [(ask, "I will do that. Which folder should I use?", vec![]), ("What is a Python program?", "I will explain it.", vec![]), ("Hello, how are you?", "I've been well!", vec![]), (ask, "I've made it and it works.", vec![("write_file", "done"), (RUN, "done")]), (ask, "I will leave it.", vec![("write_file", "refused")])] {
+            assert_eq!(unfinished(asked, reply, &steps), None, "{reply}");
+        }
+    }
+    #[test]
+    fn a_folder_named_twice_is_understood() {
+        let (d, w) = space();
+        std::fs::create_dir(d.path().join("a")).unwrap();
+        std::fs::write(d.path().join("a/x.py"), "").unwrap();
+        for c in ["python a/x.py", "python ./a/x.py", "python a\\x.py", "python x.py"] {
+            assert_eq!(plan(&w, &json!({"command": c, "folder": "a"})).unwrap().args, ["x.py"], "{c}");
+        }
+        assert_eq!(plan(&w, &json!({"command": "python a/none.py", "folder": "a"})).unwrap().args, ["a/none.py"]);
     }
     #[test]
     fn only_plain_commands_inside_the_folder() {
