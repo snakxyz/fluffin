@@ -410,7 +410,7 @@ async fn ollama_chat_streams_stops_and_reports_errors() {
     assert!(local.models.iter().any(|m| m.reference == "ollama:tiny:1b" && m.context_length == Some(4096)));
     assert!(local.models.iter().any(|m| m.reference == "lmstudio:lm-model"));
     let c = e.m.chats.create(Some("ollama:tiny:1b".into()), ChatParams { system_prompt: "Be brief".into(), temperature: Some(0.5), ..Default::default() }).unwrap();
-    let send = |t: &str| e.m.send(SendRequest { conversation_id: c.id.clone(), content: t.into(), images: vec![] });
+    let send = |t: &str| e.m.send(SendRequest { conversation_id: c.id.clone(), content: t.into(), images: vec![], documents: vec![] });
     send("hello").unwrap();
     assert!(send("again").is_err(), "one reply at a time");
     let r = finish(&e, &c.id).await;
