@@ -1,12 +1,17 @@
 name: Build
 on:
   workflow_dispatch:
+    inputs:
+      only_app:
+        type: boolean
+        default: false
   push:
   pull_request:
 permissions:
   contents: read
 jobs:
   windows:
+    if: ${{ !inputs.only_app }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +57,16 @@ jobs:
           if (Get-Command node -ErrorAction SilentlyContinue) { throw "node is still on PATH" }
           cargo test -p muse-core --lib -- --nocapture ready_made_ones_work
           exit $LASTEXITCODE
+  app:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal
+      - run: npm ci
       - run: npm run tauri build
       - uses: actions/upload-artifact@v4
         with:

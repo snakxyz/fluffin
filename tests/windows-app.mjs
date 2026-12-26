@@ -49,12 +49,21 @@ async function windowNamed(label, ms = 30000) {
     }
   }, ms);
 }
+function picture(name) {
+  try {
+    const b = shell(`Add-Type -AssemblyName System.Drawing; $i=[System.Drawing.Image]::FromFile('${join(shots, name + ".png")}'); $h=[int](900*$i.Height/$i.Width); $n=New-Object System.Drawing.Bitmap $i,900,$h; $m=New-Object IO.MemoryStream; $c=[System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $p=New-Object System.Drawing.Imaging.EncoderParameters 1; $p.Param[0]=New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality),[long]45; $n.Save($m,$c,$p); [Convert]::ToBase64String($m.ToArray())`);
+    console.log(`PICTURE ${name} ${b}`);
+  } catch (e) { console.log(`no picture: ${e.message.slice(0, 300)}`); }
+}
+function facts() {
+  console.log(shell(`Get-Process fluffin,msedgewebview2 -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,MainWindowTitle,Responding | Format-Table | Out-String -Width 160; Get-NetTCPConnection -State Listen -LocalPort ${PORT} -ErrorAction SilentlyContinue | Out-String; Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 1 -ExpandProperty CommandLine; Get-WinEvent -FilterHashtable @{LogName='Application';Level=2} -MaxEvents 3 -ErrorAction SilentlyContinue | Format-List TimeCreated,Message | Out-String -Width 200; Get-ChildItem "$env:APPDATA\\app.museai.desktop","$env:LOCALAPPDATA\\app.museai.desktop" -Recurse -Filter *.log* -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch 'EBWebView' } | ForEach-Object { $_.FullName; Get-Content $_ -Tail 15 }`));
+}
 const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` };
 const open = () => spawn(app, [], { env, detached: true, stdio: "ignore" }).unref();
 const results = [];
 async function step(name, fn) {
   const t = Date.now();
-  try { await fn(); console.log(`ok    ${name} (${Date.now() - t} ms)`); results.push(true); } catch (e) { console.log(`FAIL  ${name}: ${e.message}`); results.push(false); try { screen(`fail-${results.length}`); } catch {} }
+  try { await fn(); console.log(`ok    ${name} (${Date.now() - t} ms)`); results.push(true); } catch (e) { console.log(`FAIL  ${name}: ${e.message}`); results.push(false); try { screen(`fail-${results.length}`); picture(`fail-${results.length}`); facts(); } catch (x) { console.log(x.message.slice(0, 400)); } }
 }
 
 let main;
@@ -131,5 +140,6 @@ await step("the installer updates the open program, which opens again with every
   await main.shot("7-after");
 });
 for (const p of pids()) shell(`Stop-Process -Id ${p} -Force`);
+for (const n of ["2-home", "4-marked", "5-replaced", "7-after"]) if (existsSync(join(shots, `${n}.png`))) picture(n);
 console.log(results.every(Boolean) ? "All steps passed" : "Some steps failed");
 process.exit(results.every(Boolean) ? 0 : 1);
