@@ -69,7 +69,7 @@ export function Explore() {
           <Pick<Level> label="Compatibility" any="Any fit" value={q.level} options={[["excellent", LEVEL.excellent.label], ["good", "Good or better"], ["limited", "Limited or better"]]} onChange={(level) => change({ level })} />
           <Button variant="ghost" aria-expanded={wide} onClick={() => setWide(!wide)}>{wide ? "Fewer filters" : "More filters"}</Button>
           <span className="flex-1" />
-          <label className="mr-3 flex h-8 items-center gap-2 text-sm text-muted"><Toggle label="Only models Muse AI can run" checked={!!q.runnableOnly} onChange={(runnableOnly) => change({ runnableOnly })} />Runs in Muse AI</label>
+          <label className="mr-3 flex h-8 items-center gap-2 text-sm text-muted"><Toggle label="Only models Fluffin can run" checked={!!q.runnableOnly} onChange={(runnableOnly) => change({ runnableOnly })} />Runs in Fluffin</label>
           {filtered && <Button variant="ghost" onClick={() => setQ(START)}>Reset filters</Button>}
         </div>
         <div className="fold" data-open={wide} inert={!wide}><div><div className="flex flex-wrap items-center gap-2 pt-1">

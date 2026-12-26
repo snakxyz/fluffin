@@ -83,7 +83,7 @@ impl Ollama {
                 let _ = c.kill().await;
                 Ok(())
             }
-            None => Err(Error::Invalid("Ollama was not started by Muse AI. Quit it from its icon in the notification area.".into())),
+            None => Err(Error::Invalid("Ollama was not started by Fluffin. Quit it from its icon in the notification area.".into())),
         }
     }
     pub fn kill_now(&self) {
@@ -179,7 +179,7 @@ impl Runtime for Ollama {
             installed: running || bin.is_some(),
             running,
             detail: match (&ver, &bin) {
-                (Ok(_), _) if managed => "Running, started by Muse AI".into(),
+                (Ok(_), _) if managed => "Running, started by Fluffin".into(),
                 (Ok(_), _) => "Running".into(),
                 (_, Some(_)) => "Installed, not running".into(),
                 (Err(Error::Runtime(m)), _) => m.clone(),

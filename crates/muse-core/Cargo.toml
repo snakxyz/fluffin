@@ -2,7 +2,7 @@
 name = "muse-core"
 version = "1.0.0"
 edition = "2021"
-description = "Hardware detection, compatibility, catalogue, downloads and local inference for Muse AI"
+description = "Hardware detection, compatibility, catalogue, downloads and local inference for Fluffin"
 
 [dependencies]
 async-trait = "0.1"

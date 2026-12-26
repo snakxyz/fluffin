@@ -17,7 +17,7 @@ export async function remember(said: string): Promise<Reminder | null> {
   if (!w) return null;
   const r = await api.addReminder(w.text, w.at.toISOString(), w.repeat);
   toast(`I will remind you ${when(r.at)}${r.repeat === "never" ? "" : `, ${EVERY[r.repeat]}`}: ${r.text}`, "good");
-  if (!useStore.getState().settings.stay) toast("Reminders ring while Muse AI is open. To close the window and still hear them, turn on \"Stay by the clock\" in Reminders.");
+  if (!useStore.getState().settings.stay) toast("Reminders ring while Fluffin is open. To close the window and still hear them, turn on \"Stay by the clock\" in Reminders.");
   return r;
 }
 
@@ -48,7 +48,7 @@ export function RemindersDialog() {
         {list.map((r) => <li key={r.id} className="flex items-center gap-3 py-2.5"><div className="min-w-0 flex-1"><p className="truncate">{r.text}</p><p className="tnum text-sm text-muted">{r.ringing ? "Now" : when(r.at)}{r.repeat === "never" ? "" : `, ${EVERY[r.repeat]}`}</p></div><IconButton label={`Remove ${r.text}`} onClick={() => void api.removeReminder(r.id).catch((e) => setError(errorText(e)))}><X size={15} /></IconButton></li>)}
       </ul>}
       <div className="mt-5 space-y-4 border-t border-line pt-4">
-        <label className="flex items-center gap-4"><span className="flex-1"><span className="block text-sm font-medium">Stay by the clock</span><span className="text-sm text-muted">Reminders ring only while Muse AI runs. With this on, closing the window keeps it running.</span></span><Toggle label="Stay by the clock" checked={stay} onChange={(stay) => void updateSettings({ stay })} /></label>
+        <label className="flex items-center gap-4"><span className="flex-1"><span className="block text-sm font-medium">Stay by the clock</span><span className="text-sm text-muted">Reminders ring only while Fluffin runs. With this on, closing the window keeps it running.</span></span><Toggle label="Stay by the clock" checked={stay} onChange={(stay) => void updateSettings({ stay })} /></label>
         {voice && <label className="flex items-center gap-4"><span className="flex-1 text-sm font-medium">Pombo says them aloud</span><Toggle label="Pombo says them aloud" checked={say} onChange={(sayReminders) => void updateSettings({ sayReminders })} /></label>}
       </div>
       </div>

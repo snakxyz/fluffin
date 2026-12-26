@@ -117,7 +117,7 @@ export function Create() {
       {models && !models.length ? (
         <div className="rise mt-10 max-w-xl">
           <h2 className="text-2xl font-semibold tracking-tight">Pick a model to begin</h2>
-          <p className="mt-2 text-muted">Pictures and videos each need their own kind of model. Muse AI looks at this computer and suggests one that runs well.</p>
+          <p className="mt-2 text-muted">Pictures and videos each need their own kind of model. Fluffin looks at this computer and suggests one that runs well.</p>
           <div className="mt-6 flex gap-2"><Button variant="primary" onClick={() => find("image")}>Find a picture model</Button><Button onClick={() => find("video")}>Find a video model</Button></div>
         </div>
       ) : (

@@ -6,7 +6,7 @@ pub enum Error {
     Invalid(String),
     #[error("{0}")]
     NotFound(String),
-    #[error("Local-only mode is on, so Muse AI did not contact {0}. Turn it off in Settings > Privacy to use online features.")]
+    #[error("Local-only mode is on, so Fluffin did not contact {0}. Turn it off in Settings > Privacy to use online features.")]
     LocalOnly(String),
     #[error("Could not reach {host}: {reason}")]
     Network { host: String, reason: String },

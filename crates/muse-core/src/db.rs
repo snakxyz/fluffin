@@ -45,7 +45,7 @@ impl Db {
         c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF;")?;
         let v: usize = c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? as usize;
         if v > MIGRATIONS.len() {
-            return Err(Error::Invalid("This data was created by a newer version of Muse AI. Update the app to open it.".into()));
+            return Err(Error::Invalid("This data was created by a newer version of Fluffin. Update the app to open it.".into()));
         }
         for (i, m) in MIGRATIONS.iter().enumerate().skip(v) {
             let tx = c.transaction()?;

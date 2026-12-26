@@ -332,7 +332,7 @@ impl Extensions {
         let own = self.dir.parent().unwrap_or(&self.dir);
         let windows = std::env::var_os("SystemRoot").map(PathBuf::from);
         if real.parent().is_none() || holds(own) || own.canonicalize().is_ok_and(|o| real.starts_with(o)) || windows.is_some_and(|w| holds(&w) || w.canonicalize().is_ok_and(|w| real.starts_with(w))) || home_dir().is_some_and(|h| holds(&h)) {
-            return Err(Error::Invalid("That folder is too wide: it holds system files, your whole account or Muse AI's own data. Choose a smaller one, such as a folder in Documents.".into()));
+            return Err(Error::Invalid("That folder is too wide: it holds system files, your whole account or Fluffin's own data. Choose a smaller one, such as a folder in Documents.".into()));
         }
         Ok(f.into())
     }
@@ -513,7 +513,7 @@ fn parse_config(text: &str) -> Result<Vec<Program>> {
     let mut out = vec![];
     for (name, s) in named.as_object().ok_or_else(|| bad("No extension was found in this text."))? {
         if s.get("url").is_some() {
-            return Err(bad("This extension runs on a web server. Muse AI can only use ones that run on this computer."));
+            return Err(bad("This extension runs on a web server. Fluffin can only use ones that run on this computer."));
         }
         let command = s["command"].as_str().map(str::trim).filter(|c| !c.is_empty()).ok_or_else(|| bad("The configuration does not say which program to run."))?;
         if !Path::new(command).is_absolute() && command.contains(['/', '\\']) {
@@ -666,7 +666,7 @@ impl Client {
             *w.lock() = None;
         });
         let mut me = Self { child: Mutex::new(Some(child)), stdin, waiting, next: AtomicU64::new(1), said, tools: vec![] };
-        me.ask("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "Muse AI", "version": env!("CARGO_PKG_VERSION")}})).await?;
+        me.ask("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "Fluffin", "version": env!("CARGO_PKG_VERSION")}})).await?;
         write(&me.stdin, &json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).await?;
         let mut cursor = Value::Null;
         for _ in 0..20 {

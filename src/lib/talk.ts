@@ -15,7 +15,7 @@ export function join(frames: Float32Array[]): Float32Array {
 
 const fail = (e: unknown) => {
   const name = (e as DOMException)?.name;
-  const why = name === "NotAllowedError" ? "The microphone is blocked. Allow it for Muse AI in the Windows privacy settings." : name === "NotFoundError" ? "No microphone was found." : errorText(e);
+  const why = name === "NotAllowedError" ? "The microphone is blocked. Allow it for Fluffin in the Windows privacy settings." : name === "NotFoundError" ? "No microphone was found." : errorText(e);
   toast(why, "bad");
   void api.showEar(`!${why}`).catch(() => {});
   setTimeout(() => void api.showEar(null).catch(() => {}), 3200);

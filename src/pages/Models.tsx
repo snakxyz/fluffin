@@ -42,7 +42,7 @@ export function LlamaInstall({ open, onClose }: { open: boolean; onClose: () => 
   return (
     <Modal open={open} onClose={() => !busy && onClose()} title="Install llama.cpp" footer={busy ? <Button onClick={() => attempt(api.cancelInstall())}>Cancel install</Button> : <><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!plan || !build} onClick={install}>Download and install</Button></>}>
       <div className="space-y-4 px-7 py-2">
-        <p className="text-muted">llama.cpp is a free, open-source program that runs GGUF models. Muse AI downloads the official build from GitHub, checks it, and unpacks it into its own folder. No administrator rights are needed.</p>
+        <p className="text-muted">llama.cpp is a free, open-source program that runs GGUF models. Fluffin downloads the official build from GitHub, checks it, and unpacks it into its own folder. No administrator rights are needed.</p>
         {error && <Notice tone="bad">{error}</Notice>}
         {!plan && !error && <Skeleton className="h-36" />}
         {plan && !busy && (
@@ -69,8 +69,8 @@ function OllamaGuide({ open, onClose }: { open: boolean; onClose: () => void }) 
   return (
     <Modal open={open} onClose={onClose} title="Set up Ollama" footer={<><Button onClick={() => { void refreshEngines(); onClose(); }}>I installed it</Button><Button variant="primary" onClick={() => attempt(api.openLink("https://ollama.com/download"))}><ExternalLink size={14} />Open the official download page</Button></>}>
       <div className="space-y-3 px-7 py-2 text-muted">
-        <p>Ollama is a separate, free program that runs models on this computer. Muse AI never installs it for you.</p>
-        <ol className="list-decimal space-y-1.5 pl-5"><li>Open the official page and download the installer for your system.</li><li>Run it. Ollama starts by itself afterwards.</li><li>Return here. Muse AI finds it within a few seconds.</li></ol>
+        <p>Ollama is a separate, free program that runs models on this computer. Fluffin never installs it for you.</p>
+        <ol className="list-decimal space-y-1.5 pl-5"><li>Open the official page and download the installer for your system.</li><li>Run it. Ollama starts by itself afterwards.</li><li>Return here. Fluffin finds it within a few seconds.</li></ol>
       </div>
     </Modal>
   );
@@ -165,7 +165,7 @@ export function Models() {
           : groups.map(([rt, ms]) => <Panel key={rt} title={<>{engineName(rt)} <span className="tnum font-normal text-faint">{ms.length} {ms.length === 1 ? "model" : "models"}, {bytes(ms.reduce((a, m) => a + (m.size ?? 0), 0))}</span></>}><ul className="divide-y divide-line">{ms.map((m) => <ModelRow key={m.reference} m={m} onRemove={() => setGone(m)} />)}</ul></Panel>)}
         <Engines />
       </div>
-      <Confirm open={!!gone} title={keeps ? "Remove from Muse AI?" : "Delete this model?"} action={keeps ? "Remove from list" : "Delete model"} danger busy={busy} onConfirm={remove} onClose={() => setGone(null)}>
+      <Confirm open={!!gone} title={keeps ? "Remove from Fluffin?" : "Delete this model?"} action={keeps ? "Remove from list" : "Delete model"} danger busy={busy} onConfirm={remove} onClose={() => setGone(null)}>
         {gone && (keeps ? <>{gone.name} leaves the list. The file stays at <span className="selectable break-all text-text">{gone.path}</span>.</> : <>{gone.name} is deleted from this computer, freeing about {bytes(gone.size)}. Your conversations are kept. You can download it again later.</>)}
       </Confirm>
     </div>

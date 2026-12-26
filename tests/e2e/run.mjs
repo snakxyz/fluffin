@@ -32,8 +32,8 @@ await step("first run scans real hardware", async () => {
   const cpu = /model name\s*:\s*(.+)/.exec(execFileSync("cat", ["/proc/cpuinfo"], { encoding: "utf8" }))?.[1].trim();
   if (cpu) await a.see(cpu.replace(/\s+/g, " "));
   await a.shot("02-ready");
-  await a.click("Open Muse AI");
-  await a.see("Welcome to Muse AI.");
+  await a.click("Open Fluffin");
+  await a.see("Welcome to Fluffin.");
   await sleep(1500);
   await a.shot("03-home");
 });
@@ -61,7 +61,7 @@ await step("settings change the app", async () => {
   await a.see("Default context");
   await a.shot("11-settings-performance");
   await a.click("Privacy", "[role=tablist]");
-  await a.see("What Muse AI may connect to");
+  await a.see("What Fluffin may connect to");
   await a.shot("12-privacy");
   await a.click("Application", "[role=tablist]");
   await a.click("Show recent");
@@ -403,7 +403,7 @@ await step("data survives a restart and nothing is left running", async () => {
   assert.deepEqual(alive.filter((l) => /^\S+\s+\S+\s+\S*node .*server-filesystem/.test(l)), [], "an extension was left running");
   assert.ok(existsSync(home));
   a = await launch({ home, bin: bin && resolve(bin) });
-  await a.see("Welcome to Muse AI.");
+  await a.see("Welcome to Fluffin.");
   await a.go("Settings");
   await a.click("Performance", "[role=tablist]");
   assert.equal(await a.js(`return document.querySelector('[aria-label="Processor threads"]').value`), "3");

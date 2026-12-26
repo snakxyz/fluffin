@@ -1,11 +1,11 @@
 import { memo } from "react";
 import { cx } from "./ui";
 
-const M: [y: number, h: number][] = [[2, 12], [2, 7], [5, 7], [2, 7], [2, 12]];
+const F = [[3, 2, 3, 12], [7, 2, 6.5, 3], [7, 6.5, 4.5, 3]] as const;
 export function Mark({ size = 16, className, busy }: { size?: number; className?: string; busy?: boolean }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden className={className}>
-      {M.map(([y, h], i) => <rect key={i} x={1 + i * 3} y={y} width={2} height={h} rx={0.6} className={i === 2 ? "fill-accent" : "fill-text"} style={{ transformOrigin: "50% 100%", transformBox: "fill-box", ...(busy && { animation: "voice 0.9s ease-in-out infinite", animationDelay: `${i * 110 - 900}ms` }) }} />)}
+      {F.map(([x, y, w, h], i) => <rect key={i} x={x} y={y} width={w} height={h} rx={0.7} className={i === 2 ? "fill-accent" : "fill-text"} style={{ transformOrigin: "50% 100%", transformBox: "fill-box", ...(busy && { animation: "voice 0.9s ease-in-out infinite", animationDelay: `${i * 110 - 900}ms` }) }} />)}
     </svg>
   );
 }

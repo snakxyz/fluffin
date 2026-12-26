@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Muse AI",
+  "productName": "Fluffin",
   "version": "1.0.0",
   "identifier": "app.museai.desktop",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Muse AI",
+        "title": "Fluffin",
         "width": 1280,
         "height": 820,
         "minWidth": 940,
@@ -41,7 +41,7 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
-    "publisher": "Muse AI",
+    "publisher": "Fluffin",
     "shortDescription": "Local AI workspace",
     "longDescription": "Discover, download and run AI models on your own computer.",
     "category": "Productivity",
@@ -53,8 +53,9 @@
       },
       "nsis": {
         "installMode": "currentUser",
+        "installerHooks": "installer.nsh",
         "installerIcon": "icons/icon.ico",
-        "startMenuFolder": "Muse AI",
+        "startMenuFolder": "Fluffin",
         "sidebarImage": "icons/installer-side.bmp",
         "headerImage": "icons/installer-top.bmp"
       }

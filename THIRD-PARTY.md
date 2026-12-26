@@ -1,6 +1,6 @@
 # Third-party components
 
-Muse AI is built with the work of others. Each part keeps its own licence.
+Fluffin is built with the work of others. Each part keeps its own licence.
 
 | Component | Licence |
 | --- | --- |

@@ -179,7 +179,7 @@ export async function setupEngine() {
     await api.setupEngine();
     await refreshEngines();
     set({ setup: { state: "done" } });
-    if (get().settings.onboarded) toast("Muse AI is set up and can run models", "good");
+    if (get().settings.onboarded) toast("Fluffin is set up and can run models", "good");
   } catch (e) {
     const cancelled = /cancel/i.test(errorText(e));
     set({ setup: cancelled ? { state: "idle" } : { state: "error", error: errorText(e) } });

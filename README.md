@@ -1,14 +1,16 @@
-# Muse AI
+# Fluffin
 
 A Windows app that finds, downloads and runs AI models on your own computer: chat, coding, pictures, short videos and voice calls. No account, no subscription, no paid API.
 
 ## Install
 
-1. Run `Muse AI_1.0.0_x64-setup.exe`. It installs for your user only and does not ask for administrator rights.
+1. Run `Fluffin_1.0.0_x64-setup.exe`. It installs for your user only and does not ask for administrator rights.
 2. Windows may show "Windows protected your PC", because the installer is not signed with a paid certificate. Choose **More info**, then **Run anyway**.
 3. If Microsoft Edge WebView2 is missing (it is part of Windows 11 and most Windows 10 systems), the installer downloads it from Microsoft.
 
-Uninstall from **Settings > Apps**. Conversations and settings are kept unless you tick **Delete the application data**. The model folder (`Muse AI\Models` in your user folder, or the one you chose) is never deleted by the uninstaller.
+Uninstall from **Settings > Apps**. Conversations and settings are kept unless you tick **Delete the application data**. The model folder (`Fluffin\Models` in your user folder, or the one you chose) is never deleted by the uninstaller.
+
+Fluffin was called Muse AI before. The installer removes the old program and keeps your conversations and settings. If you have a `Muse AI\Models` folder, Fluffin keeps using it.
 
 ## The models
 
@@ -29,10 +31,10 @@ Videos need a graphics card with its own memory. Without one they can take hours
 
 1. **Set up this computer.** One button does two things, and shows each step:
    - It reads the processor, graphics cards, memory, free space and acceleration support. This is read-only and does not open your files.
-   - It installs **llama.cpp**, the program that runs the models. Muse AI picks the official build for your hardware from GitHub and checks its SHA-256. If Windows lacks Microsoft's Visual C++ runtime, that is downloaded from Microsoft, its signature is checked, and Windows asks for your permission. A switch under the button turns this off. If it is missing later, it is installed again on start (*Settings > Performance*).
+   - It installs **llama.cpp**, the program that runs the models. Fluffin picks the official build for your hardware from GitHub and checks its SHA-256. If Windows lacks Microsoft's Visual C++ runtime, that is downloaded from Microsoft, its signature is checked, and Windows asks for your permission. A switch under the button turns this off. If it is missing later, it is installed again on start (*Settings > Performance*).
 2. **Other programs are optional.** *Models > Installed* links to **Ollama**. **LM Studio**, or another program with an OpenAI-compatible address on your computer, is found when its server runs.
 3. **Choose a model** with *Find my best model* or on *Models*. Before anything is downloaded you see the size, free space, estimated memory and how well it fits.
-4. **Chat.** Replies are made on your computer. You can attach pictures, or a video (MP4 with H.264, or WebM): Muse AI takes 8 pictures from it and shows the model those, without sound.
+4. **Chat.** Replies are made on your computer. You can attach pictures, or a video (MP4 with H.264, or WebM): Fluffin takes 8 pictures from it and shows the model those, without sound.
 
 ## Workspaces
 
@@ -47,7 +49,7 @@ A workspace is a folder on your computer with its own chats, model and instructi
 
 Pombo is the fluffy one on *Home* and in chats. His face follows what the model does and the words in its reply; this is acting from keywords and punctuation, not real feelings. He walks, dozes off when you are away, and reacts when you stroke or click him.
 
-He talks in calls and when you click him, in 31 languages, with [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), which runs on the processor of your computer. The voice is optional: Muse AI asks before it downloads the files (about 460 MB, pinned versions, checksums verified). The model has an OpenRAIL-M licence with use restrictions. Everything is under *Settings > Companion*.
+He talks in calls and when you click him, in 31 languages, with [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), which runs on the processor of your computer. The voice is optional: Fluffin asks before it downloads the files (about 460 MB, pinned versions, checksums verified). The model has an OpenRAIL-M licence with use restrictions. Everything is under *Settings > Companion*.
 
 Typed chats stay silent unless you turn on *Read chat replies aloud*.
 
@@ -57,7 +59,7 @@ Typed chats stay silent unless you turn on *Read chat replies aloud*.
 
 **Talk to type** is off until you choose keys for it. Hold them and speak; when you let go, your words are typed where the cursor is. The microphone is on only while you hold the keys, the speech is turned into text on this computer, and line breaks are never typed, so nothing is sent by accident. It uses the same hearing files as calls. It cannot type into programs that run as administrator, because Windows does not allow that.
 
-**Reminders:** write "remind me at 6 to call mom" in a chat, say it in a call, or use the bell. The sentences are understood in English. Reminders ring only while Muse AI runs; *Stay by the clock* keeps it running when you close the window.
+**Reminders:** write "remind me at 6 to call mom" in a chat, say it in a call, or use the bell. The sentences are understood in English. Reminders ring only while Fluffin runs; *Stay by the clock* keeps it running when you close the window.
 
 His colour, hat and the mood of his voice are under *Settings > Pombo*.
 
@@ -79,18 +81,18 @@ Extensions give a model tools, under *Settings > Extensions*. They speak the Mod
 | Code documentation | Looks up programming libraries on context7.com | Yes |
 
 - **You are asked before a tool is used**, and see exactly what it gets. For tools that only read, by the extension's own word, you can allow the rest of the conversation.
-- The ready-made ones come from the npm registry in fixed versions with checksums for every part, and install scripts are not run. They need Node.js; if yours is missing or older than version 20, Muse AI downloads its own copy from nodejs.org.
-- **Add your own** takes the configuration block from an extension's page. Muse AI shows the exact program first. It does not check such programs, and they run with your rights: only add what you trust. Keys in the configuration are encrypted for your Windows account.
+- The ready-made ones come from the npm registry in fixed versions with checksums for every part, and install scripts are not run. They need Node.js; if yours is missing or older than version 20, Fluffin downloads its own copy from nodejs.org.
+- **Add your own** takes the configuration block from an extension's page. Fluffin shows the exact program first. It does not check such programs, and they run with your rights: only add what you trust. Keys in the configuration are encrypted for your Windows account.
 - Extensions that run on a web server, with a sign-in, are not supported.
 - Every tool takes room in the conversation and makes the first reply slower. Switch off what you do not need, next to the message box. Small models use tools less reliably.
 
 ### Skills and extensions from GitHub
 
-Paste the address of a GitHub project and Muse AI looks inside. It reads text files only and runs nothing.
+Paste the address of a GitHub project and Fluffin looks inside. It reads text files only and runs nothing.
 
 - **Skills** (`SKILL.md`) are instructions that teach a model a way of working. You see the full text and how much room it takes before you add it.
 - **Extensions** with an MCP configuration in their README can be set up from there, after you confirm the exact program.
-- Tools made for a terminal or for one other app, such as RTK, cannot work here. Muse AI says so when it finds nothing it can use.
+- Tools made for a terminal or for one other app, such as RTK, cannot work here. Fluffin says so when it finds nothing it can use.
 
 ## What the ratings mean
 
@@ -107,7 +109,7 @@ A rating adds up the model file, the memory for the conversation at the chosen c
 
 - Conversations, settings and results are in a SQLite database in your user profile. They are not sent anywhere.
 - There is no telemetry, analytics or crash reporting.
-- Muse AI only connects to Hugging Face, Ollama and GitHub, for the catalogue, downloads, skills and update checks, to Microsoft if the Visual C++ runtime is missing, and to nodejs.org and the npm registry when you add an extension. *Settings > Privacy* lists each host, and **Local-only mode** blocks them all.
+- Fluffin only connects to Hugging Face, Ollama and GitHub, for the catalogue, downloads, skills and update checks, to Microsoft if the Visual C++ runtime is missing, and to nodejs.org and the npm registry when you add an extension. *Settings > Privacy* lists each host, and **Local-only mode** blocks them all.
 - Adding an OpenAI-compatible server that is not on this computer sends the messages of chats that use it to that server. The app warns you.
 - Extensions are other people's programs. Those that use the internet can send what a model gives them; you see that before you allow it. In Local-only mode they stay off.
 

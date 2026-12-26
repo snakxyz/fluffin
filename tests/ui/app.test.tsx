@@ -9,8 +9,8 @@ test("first run asks before scanning and shows what was found", async () => {
   expect(of("scan_hardware")).toHaveLength(0);
   await user.click(screen.getByRole("button", { name: "Set up this computer" }));
   expect(await screen.findByText("Test CPU 9")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Open Muse AI" }));
-  expect(await screen.findByRole("heading", { name: "Welcome to Muse AI." })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Open Fluffin" }));
+  expect(await screen.findByRole("heading", { name: "Welcome to Fluffin." })).toBeTruthy();
   expect(of("set_settings").at(-1).settings.onboarded).toBe(true);
 });
 

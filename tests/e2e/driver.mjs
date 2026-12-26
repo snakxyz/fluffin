@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const windows = process.platform === "win32";
-export const APP = resolve(process.env.MUSE_E2E_APP ?? `target/release/muse-ai${windows ? ".exe" : ""}`);
+export const APP = resolve(process.env.MUSE_E2E_APP ?? `target/release/fluffin${windows ? ".exe" : ""}`);
 const PORT = +(process.env.MUSE_E2E_PORT ?? 4444);
 
 export async function launch({ home, bin, size = [1280, 820] } = {}) {

@@ -71,7 +71,7 @@ function OwnDialog({ open, start, onClose }: { open: boolean; start: string; onC
           {bad && <Notice tone="bad">{bad}</Notice>}
         </> : <>
           {found.map((f) => <div key={f.name}><p className="font-medium">{f.name}</p><p className="selectable mt-1 rounded-lg bg-(--code) px-4 py-3 font-mono text-xs break-all">{f.command}</p>{f.secrets.length > 0 && <p className="mt-1 text-sm text-muted">Gets these values: {f.secrets.join(", ")}. They are stored encrypted for your Windows account.</p>}</div>)}
-          <Notice tone="warn">Muse AI has not checked this program. It runs with your rights, so it could read, change or send any of your files, even without the model asking. Only continue if you trust who made it.</Notice>
+          <Notice tone="warn">Fluffin has not checked this program. It runs with your rights, so it could read, change or send any of your files, even without the model asking. Only continue if you trust who made it.</Notice>
           {size > 0 && <p className="text-sm text-muted">It needs Node.js, which is downloaded from nodejs.org first ({bytes(size)}).</p>}
         </>}
       </div>

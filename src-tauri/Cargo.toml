@@ -1,11 +1,11 @@
 [package]
-name = "muse-ai"
+name = "fluffin"
 version = "1.0.0"
 edition = "2021"
 description = "Discover, download and run AI models on your own computer"
 
 [[bin]]
-name = "muse-ai"
+name = "fluffin"
 path = "src/main.rs"
 
 [build-dependencies]

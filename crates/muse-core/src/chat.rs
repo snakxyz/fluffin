@@ -322,7 +322,7 @@ impl Chats {
             }
         }
         match format {
-            "json" => Ok(serde_json::to_string_pretty(&serde_json::json!({"app": "Muse AI", "exportedAt": now_iso(), "conversations": js}))?),
+            "json" => Ok(serde_json::to_string_pretty(&serde_json::json!({"app": "Fluffin", "exportedAt": now_iso(), "conversations": js}))?),
             "markdown" => Ok(md),
             _ => Err(Error::Invalid("Unknown export format.".into())),
         }

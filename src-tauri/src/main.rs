@@ -37,14 +37,14 @@ fn main() {
         .setup(|app| {
             let data = app.path().app_local_data_dir()?;
             diag::init(&data.join("logs"))?;
-            let default_models = app.path().home_dir()?.join("Muse AI").join("Models");
+            let default_models = models_folder(&app.path().home_dir()?);
             let sink = Arc::new(Window(app.handle().clone()));
             let muse = tauri::async_runtime::block_on(async { Muse::new(Paths { data, default_models }, sink, Endpoints::default(), false) })
                 .map_err(|e| {
                     tracing::error!("start-up failed: {e}");
                     e
                 })?;
-            tracing::info!("Muse AI {VERSION} started");
+            tracing::info!("Fluffin {VERSION} started");
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_content_protected(muse.settings.read().hide_from_capture);
             }
@@ -54,7 +54,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("Muse AI could not start its window");
+        .expect("Fluffin could not start its window");
     app.run(|app, e| {
         if let RunEvent::Exit = e {
             if let Some(m) = app.try_state::<Arc<Muse>>() {
@@ -62,4 +62,23 @@ fn main() {
             }
         }
     });
+}
+
+fn models_folder(home: &std::path::Path) -> std::path::PathBuf {
+    let before = home.join("Muse AI").join("Models");
+    if before.is_dir() { before } else { home.join("Fluffin").join("Models") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn models_from_before_the_new_name_are_kept() {
+        let home = std::env::temp_dir().join(format!("fluffin-home-{}", std::process::id()));
+        assert_eq!(models_folder(&home), home.join("Fluffin").join("Models"));
+        let before = home.join("Muse AI").join("Models");
+        std::fs::create_dir_all(&before).unwrap();
+        assert_eq!(models_folder(&home), before);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 }

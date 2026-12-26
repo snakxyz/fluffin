@@ -60,7 +60,7 @@ export function HardwareReport({ h }: { h: Hardware }) {
   const rec = h.drives.find((d) => d.recommended);
   const inUse = h.drives.filter((d) => dir.toLowerCase().startsWith(d.mount.toLowerCase())).sort((a, b) => b.mount.length - a.mount.length)[0];
   const sep = dir.includes("\\") ? "\\" : "/";
-  const suggested = rec && `${rec.mount.replace(/[\\/]$/, "")}${sep}Muse AI${sep}Models`;
+  const suggested = rec && `${rec.mount.replace(/[\\/]$/, "")}${sep}Fluffin${sep}Models`;
   return (
     <div className="space-y-9">
       {h.notes.map((n) => <Notice key={n}>{n}</Notice>)}
@@ -136,11 +136,11 @@ export function FirstRun() {
       <div className="mt-12 grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <div key={String(ready)} className="rise">
           <h1 className="display text-4xl text-balance">{ready ? "This computer is ready" : setup.state === "running" ? "Adding what runs the models" : "Your own AI, on this computer"}</h1>
-          <p className="mt-4 max-w-md text-lg text-muted">{!ready ? (setup.state === "running" ? "llama.cpp runs the models. It comes from its official GitHub page, and every file is checked before use." : "Muse AI looks at your hardware, picks what fits and sets everything up. Nothing about this computer is sent anywhere.")
-            : best ? <><span className="mr-2 inline-block h-4 w-1 bg-accent align-[-0.1em]" aria-hidden />{plain(best.card.name)} fits, using about {bytes(best.card.pick?.compat.total)} of its memory.</> : "These bars are its memory. Muse AI rates every model against them."}</p>
+          <p className="mt-4 max-w-md text-lg text-muted">{!ready ? (setup.state === "running" ? "llama.cpp runs the models. It comes from its official GitHub page, and every file is checked before use." : "Fluffin looks at your hardware, picks what fits and sets everything up. Nothing about this computer is sent anywhere.")
+            : best ? <><span className="mr-2 inline-block h-4 w-1 bg-accent align-[-0.1em]" aria-hidden />{plain(best.card.name)} fits, using about {bytes(best.card.pick?.compat.total)} of its memory.</> : "These bars are its memory. Fluffin rates every model against them."}</p>
           {ready && setup.state === "error" && <div className="mt-5 max-w-lg"><Notice tone="warn" action={<Button onClick={() => void setupEngine()}>Try again</Button>}>The engine could not be installed: {setup.error}</Notice></div>}
           <div className="mt-8 flex flex-wrap gap-2">
-            {ready ? <>{best && have ? <><Button variant="primary" onClick={open}>Get {plain(best.card.name)}</Button><Button onClick={finish}>Open Muse AI</Button></> : <Button variant="primary" onClick={finish}>Open Muse AI</Button>}</>
+            {ready ? <>{best && have ? <><Button variant="primary" onClick={open}>Get {plain(best.card.name)}</Button><Button onClick={finish}>Open Fluffin</Button></> : <Button variant="primary" onClick={finish}>Open Fluffin</Button>}</>
               : <><Button variant="primary" busy={working} onClick={() => void setUpComputer()}>{setup.state === "running" ? "Installing" : started ? "Scanning" : "Set up this computer"}</Button>{setup.state === "running" ? <Button variant="ghost" onClick={() => void api.cancelInstall()}>Cancel</Button> : <Button variant="ghost" onClick={finish} disabled={working}>Skip for now</Button>}</>}
           </div>
           {!started && !ready && <div className="mt-8 flex max-w-md items-center gap-3 text-sm text-muted"><Toggle label="Install llama.cpp" checked={settings.autoSetup} onChange={(autoSetup) => updateSettings({ autoSetup })} /><span>Also install llama.cpp, the free program that runs the models. If Windows lacks Microsoft's Visual C++ runtime, that is added too.</span></div>}

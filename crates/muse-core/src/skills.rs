@@ -176,7 +176,7 @@ impl Skills {
         let source = format!("https://github.com/{owner}/{repo}");
         let mut f = tokio::task::spawn_blocking(move || read_zip(bytes, &source, &folder)).await.map_err(|e| Error::Runtime(e.to_string()))??;
         if f.skills.is_empty() && f.programs.is_empty() {
-            return Err(Error::NotFound(format!("{owner}/{repo} has no skill and no extension settings that Muse AI can use. It may be a program for a terminal.")));
+            return Err(Error::NotFound(format!("{owner}/{repo} has no skill and no extension settings that Fluffin can use. It may be a program for a terminal.")));
         }
         let have = self.list();
         for s in &mut f.skills {
@@ -190,7 +190,7 @@ impl Skills {
         let mut v = self.list();
         v.retain(|x| x.id != id);
         if v.len() >= 50 {
-            return Err(Error::Invalid("50 skills are the most Muse AI keeps. Remove one first.".into()));
+            return Err(Error::Invalid("50 skills are the most Fluffin keeps. Remove one first.".into()));
         }
         v.push(Skill { enabled: true, added: true, ..s });
         self.save(&v)

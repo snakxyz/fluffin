@@ -78,7 +78,7 @@ impl Net {
             return Err(Error::LocalOnly(host));
         }
         if !(self.allow_plain_loopback && crate::settings::is_loopback(url)) && (u.scheme() != "https" || !host_allowed(&host)) {
-            return Err(Error::Invalid(format!("Muse AI does not download from {host}.")));
+            return Err(Error::Invalid(format!("Fluffin does not download from {host}.")));
         }
         self.note(&host);
         let c = self.external.read();
@@ -149,7 +149,7 @@ fn clients(allow_plain_loopback: bool, proxy: &str) -> Result<(Client, Client)> 
                 a.error(format!("redirect to an unexpected host ({host}) was blocked"))
             }
         });
-        let mut b = Client::builder().user_agent("MuseAI").connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(30)).redirect(policy);
+        let mut b = Client::builder().user_agent("Fluffin").connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(30)).redirect(policy);
         if !proxy.is_empty() {
             b = b.proxy(reqwest::Proxy::all(proxy).map_err(|_| Error::Invalid("That proxy address cannot be used.".into()))?);
         }

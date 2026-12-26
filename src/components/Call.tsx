@@ -169,7 +169,7 @@ function Live() {
         speakText("call", hello);
       } catch (e) {
         const name = (e as DOMException)?.name;
-        setError(name === "NotAllowedError" ? "The microphone is blocked. Allow it for Muse AI in the Windows privacy settings, then call again." : name === "NotFoundError" ? "No microphone was found. Plug one in, then call again." : errorText(e));
+        setError(name === "NotAllowedError" ? "The microphone is blocked. Allow it for Fluffin in the Windows privacy settings, then call again." : name === "NotFoundError" ? "No microphone was found. Plug one in, then call again." : errorText(e));
       }
     };
     void start();

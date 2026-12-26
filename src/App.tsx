@@ -109,7 +109,7 @@ export function App() {
     return (
       <div className="flex h-full flex-col">
         <TopBar bare />
-        <div className="flex flex-1 items-center justify-center p-10">{fatal ? <Notice tone="bad">Muse AI could not start: {fatal}</Notice> : <Pulse size={28} className="text-muted" />}</div>
+        <div className="flex flex-1 items-center justify-center p-10">{fatal ? <Notice tone="bad">Fluffin could not start: {fatal}</Notice> : <Pulse size={28} className="text-muted" />}</div>
       </div>
     );
   return (

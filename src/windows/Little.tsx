@@ -55,11 +55,11 @@ export function Little() {
       const w = readWish(q);
       if (w) {
         const r = await api.addReminder(w.text, w.at.toISOString(), w.repeat);
-        setReply(`I will remind you ${when(r.at)}: ${r.text}${useStore.getState().settings.stay ? "" : ". Keep Muse AI open so I can ring."}`);
+        setReply(`I will remind you ${when(r.at)}: ${r.text}${useStore.getState().settings.stay ? "" : ". Keep Fluffin open so I can ring."}`);
         return setBusy(false);
       }
       const model = callModel();
-      if (!model) throw new Error("There is no model yet. Open Muse AI and get one first.");
+      if (!model) throw new Error("There is no model yet. Open Fluffin and get one first.");
       conv.current ??= (await api.createConversation(model, { ...emptyParams(), systemPrompt: MANNER, thinking: "none" })).id;
       await api.send(conv.current, q, []);
     } catch (e) {
@@ -89,7 +89,7 @@ export function Little() {
             </div>
             <div className="flex shrink-0 justify-end gap-1 px-4 pb-3">
               <IconButton label="Start over" onClick={fresh}><RotateCcw size={16} /></IconButton>
-              {conv.current && <IconButton label="Open in Muse AI" onClick={() => void api.openChat(conv.current!).catch((e) => setError(errorText(e)))}><ExternalLink size={16} /></IconButton>}
+              {conv.current && <IconButton label="Open in Fluffin" onClick={() => void api.openChat(conv.current!).catch((e) => setError(errorText(e)))}><ExternalLink size={16} /></IconButton>}
             </div>
           </div>
         )}

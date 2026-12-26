@@ -268,7 +268,7 @@ impl Muse {
         let blocked = if e.cloud {
             Some("This is a cloud service, not a model you can download.".to_string())
         } else if e.gated {
-            Some("The publisher requires you to accept their terms on Hugging Face first. Muse AI does not sign in on your behalf; download the file from the model page, then import it.".into())
+            Some("The publisher requires you to accept their terms on Hugging Face first. Fluffin does not sign in on your behalf; download the file from the model page, then import it.".into())
         } else if ollama && !self.ollama.status().await.running {
             Some("This model is stored by Ollama, so Ollama must be running.".into())
         } else if v.size.is_none() {
@@ -656,7 +656,7 @@ impl Muse {
         let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
         let s = self.settings.read().clone();
         let v = serde_json::json!({
-            "app": {"name": "Muse AI", "version": VERSION, "createdAt": now_iso()},
+            "app": {"name": "Fluffin", "version": VERSION, "createdAt": now_iso()},
             "hardware": self.hardware(),
             "runtimes": self.runtime_status().await,
             "settings": s,
@@ -679,7 +679,7 @@ pub fn is_newer(a: &str, b: &str) -> bool {
 }
 
 fn check_writable(d: &Path) -> Result<()> {
-    let bad = |e: std::io::Error| Error::Invalid(format!("Muse AI cannot save files in that folder: {e}"));
+    let bad = |e: std::io::Error| Error::Invalid(format!("Fluffin cannot save files in that folder: {e}"));
     std::fs::create_dir_all(d).map_err(bad)?;
     let t = d.join(format!(".muse-{}", new_id()));
     std::fs::write(&t, b"").map_err(bad)?;

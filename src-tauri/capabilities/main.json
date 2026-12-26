@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "What the Muse AI window may do. No file system, shell or HTTP access.",
+  "description": "What the Fluffin window may do. No file system, shell or HTTP access.",
   "windows": [
     "main"
   ],

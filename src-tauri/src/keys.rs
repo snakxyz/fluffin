@@ -249,11 +249,11 @@ pub fn stay(app: &AppHandle, on: bool) {
     }
 }
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItemBuilder::with_id("open", "Open Muse AI").build(app)?;
+    let open = MenuItemBuilder::with_id("open", "Open Fluffin").build(app)?;
     let little = MenuItemBuilder::with_id("little", "Ask Pombo").build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
     let menu = MenuBuilder::new(app).items(&[&open, &little]).separator().item(&quit).build()?;
-    let mut t = TrayIconBuilder::with_id("muse").tooltip("Muse AI").menu(&menu).show_menu_on_left_click(false);
+    let mut t = TrayIconBuilder::with_id("muse").tooltip("Fluffin").menu(&menu).show_menu_on_left_click(false);
     if let Some(i) = app.default_window_icon() {
         t = t.icon(i.clone());
     }

@@ -90,7 +90,7 @@ export function Home() {
       <section aria-label="This computer">
         <div className="mb-11 flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
           <div>
-            <h1 className="display text-4xl" aria-label="Welcome to Muse AI.">{["Welcome", "to", "Muse", "AI."].map((w, i) => <span key={w} className="rise inline-block whitespace-pre" style={{ "--i": i } as CSSProperties}>{w}{i < 3 && " "}</span>)}</h1>
+            <h1 className="display text-4xl" aria-label="Welcome to Fluffin.">{["Welcome", "to", "Fluffin."].map((w, i) => <span key={w} className="rise inline-block whitespace-pre" style={{ "--i": i } as CSSProperties}>{w}{i < 2 && " "}</span>)}</h1>
             <p className="mt-3 text-lg text-muted">Your local AI workspace.</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
@@ -100,7 +100,7 @@ export function Home() {
             <Button variant="primary" onClick={() => useStore.setState({ finder: "" })}><Target size={15} />Find my best model</Button>
           </div>
         </div>
-        {!h ? <Empty title="Hardware has not been scanned" action={<Button variant="primary" onClick={rescan}>Scan this computer</Button>}>Muse AI needs these numbers to say which models fit.</Empty>
+        {!h ? <Empty title="Hardware has not been scanned" action={<Button variant="primary" onClick={rescan}>Scan this computer</Button>}>Fluffin needs these numbers to say which models fit.</Empty>
           : memory.length > 0 && <MemoryField regions={memory} model={need} rows={4} busy={busy} />}
         {h && <p className="mt-1 text-sm text-muted" aria-live="polite">{shown && need ? <><span className="mr-2 inline-block h-3 w-1 bg-accent align-[-0.1em]" aria-hidden />{plain(shown.name)} would take about <span className="tnum font-medium text-text">{bytes(need.total)}</span>{need.level === "not_recommended" ? ", more than this computer can give it." : " of it."}</> : "Each bar is an equal share of this computer's memory."}</p>}
       </section>

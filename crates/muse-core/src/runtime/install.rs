@@ -220,7 +220,7 @@ pub mod vc {
         let _ = std::fs::remove_file(&file);
         match status.map_err(|_| Error::Runtime("The Visual C++ runtime installer did not finish.".into()))??.code() {
             Some(0 | 1638 | 3010) => Ok(()),
-            Some(1602 | 1223) => Err(Error::Invalid("The Visual C++ runtime was not installed because permission was refused. Muse AI needs it to run models.".into())),
+            Some(1602 | 1223) => Err(Error::Invalid("The Visual C++ runtime was not installed because permission was refused. Fluffin needs it to run models.".into())),
             c => Err(Error::Runtime(format!("The Visual C++ runtime could not be installed (code {}).", c.unwrap_or(-1)))),
         }
     }

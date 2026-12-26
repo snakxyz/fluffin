@@ -48,7 +48,7 @@ pub fn init(dir: &Path) -> Result<()> {
     let path = dir.join("muse.log");
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     let w: &'static Mutex<Rotating> = Box::leak(Box::new(Mutex::new(Rotating { path, file: None, size })));
-    let filter = tracing_subscriber::EnvFilter::new("warn,muse_core=info,muse_ai=info");
+    let filter = tracing_subscriber::EnvFilter::new("warn,muse_core=info,fluffin=info");
     let _ = tracing_subscriber::fmt().with_env_filter(filter).with_ansi(false).with_writer(move || Shared(w)).try_init();
     std::panic::set_hook(Box::new(|p| tracing::error!("internal error: {p}")));
     Ok(())

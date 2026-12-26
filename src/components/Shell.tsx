@@ -93,7 +93,7 @@ export function TopBar({ bare }: { bare?: boolean }) {
   const pct = total ? Math.round((done / total) * 100) : 0;
   return (
     <header data-tauri-drag-region className="relative z-10 flex h-14 shrink-0 items-center">
-      <button type="button" aria-label={bare ? "Muse AI" : "Home"} data-tip={bare ? undefined : "Home"} onClick={() => !bare && go("home")} className="flex h-14 w-16 shrink-0 items-center justify-center"><Mark size={20} busy={engine.busy} /></button>
+      <button type="button" aria-label={bare ? "Fluffin" : "Home"} data-tip={bare ? undefined : "Home"} onClick={() => !bare && go("home")} className="flex h-14 w-16 shrink-0 items-center justify-center"><Mark size={20} busy={engine.busy} /></button>
       {!bare && (
         <>
           <Nav />

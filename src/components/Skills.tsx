@@ -22,7 +22,7 @@ function Found({ f, prefer, onClose, onProgram }: { f: FoundSkills | null; prefe
   return (
     <Modal open={!!f} onClose={onClose} width="max-w-4xl" title={f?.source.replace("https://github.com/", "") ?? ""} footer={<><Button variant="ghost" onClick={() => attempt(api.openLink(f!.source))}>Open on GitHub</Button><span className="flex-1" />{s && <Button variant="primary" disabled={added.includes(s.id)} onClick={async () => { if ((await attempt(api.addSkill(s.id).then(() => true), `${s.name} added`))) setAdded([...added, s.id]); }}>{added.includes(s.id) ? "Added" : `Add ${s.name}`}</Button>}</>}>
       {f && <div className="px-7 pb-2">
-        <p className="text-muted">Licence: {f.license}. Muse AI read only the text files. Nothing from this project was run.</p>
+        <p className="text-muted">Licence: {f.license}. Fluffin read only the text files. Nothing from this project was run.</p>
         {f.programs.length > 0 && <div className="mt-4"><Notice action={<Button onClick={() => onProgram(f.programs[0]!)}>Set it up</Button>}>This project offers a program that gives a model tools. You see exactly what will run before you agree.</Notice></div>}
         {f.skills.length > 0 && <div className="mt-5 grid h-[46vh] grid-cols-[14rem_minmax(0,1fr)] gap-6">
           <ul className="-ml-3 overflow-y-auto">{f.skills.map((x) => <li key={x.id}><button type="button" aria-pressed={x.id === at} onClick={() => setAt(x.id)} className={cx("w-full rounded-lg px-3 py-2 text-left transition-colors", x.id === at ? "bg-raised font-medium" : "text-muted hover:text-text")}><span className="block truncate">{x.name}</span></button></li>)}</ul>

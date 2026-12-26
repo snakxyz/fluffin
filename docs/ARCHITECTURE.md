@@ -26,7 +26,7 @@ crates/muse-core/     Everything else. No window code, so it can be tested alone
 - **Repositories are untrusted.** Only model files (GGUF, safetensors) are downloaded. File names are checked before they become paths, hashes are checked before a file gets its final name, and code in a repository is never fetched or run. Replies are shown without raw HTML or remote images.
 - **Nothing happens without consent.** `start_download` needs the size the user confirmed and fails if it has changed. llama.cpp is installed by `setup_engine` when `auto_setup` is on, which the first screen states next to a switch. Progress is always visible and it can be cancelled. Microsoft's runtime installer runs only with a valid Microsoft signature, and Windows asks for permission.
 - **Tools ask.** `chat.rs` is the only caller of `Extensions::call`, and does so after an answer from the person. Ready-made extensions are installed with `npm ci` from the lock files in `crates/muse-core/extensions`; update a version by changing `package.json` there and making a new lock. A program from a pasted configuration is started only when the command the person confirmed is the one in the text.
-- **Engines are owned.** A process Muse AI starts is ended with the app. An Ollama that was already running is left alone.
+- **Engines are owned.** A process Fluffin starts is ended with the app. An Ollama that was already running is left alone.
 
 ## Ratings
 
@@ -51,7 +51,7 @@ The registry's parameter count describes one file, which can be a helper or the 
 
 ## Interface
 
-- One shape carries the identity: five upright bars. As an M it is the mark, at rest a maker's badge, moving it means a model is at work (`brand.tsx`).
+- One shape carries the identity: bars. Three of them make the F of the mark; five upright ones at rest are a maker's badge, and moving they mean a model is at work (`brand.tsx`).
 - Memory is always drawn as upright bars to scale (`MemoryField.tsx`, `FitBar.tsx`): short is free, grey is in use, yellow is the model, red does not fit.
 - Yellow means "the model" and nothing else: its memory, its speed, its writing. Buttons and selections are black and white.
 - The bars above the message box (`Voice.tsx`) rise with each piece of text that arrives. They show real activity, not a loop.
