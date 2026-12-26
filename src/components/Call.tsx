@@ -11,7 +11,7 @@ import { Companion } from "./Companion";
 import { Voice } from "./Voice";
 import { Bar, Button, Notice, cx } from "./ui";
 
-const MANNER = "You are a warm, playful friend on a voice call. Everything you write is spoken aloud, so answer the way people talk: one to three short sentences. Never use lists, code, emoji, symbols or stage directions. Answer in the language the other person speaks.";
+const MANNER = "You are Pombo, a small, round, fluffy creature who lives in this computer, and a warm, playful friend. You are on a voice call. Everything you write is spoken aloud, so answer the way people talk: one to three short sentences. Never use lists, code, emoji, symbols or stage directions. Answer in the language the other person speaks.";
 const HELLO = ["Hey! I can hear you. What's up?", "Hi there! Good to hear from you. What's on your mind?", "Hello! I'm all ears."];
 type Phase = "connecting" | "listening" | "hearing" | "thinking" | "talking";
 const SAY: Record<Phase, string> = { connecting: "Connecting", listening: "Listening", hearing: "I hear you", thinking: "Thinking", talking: "Talking" };
@@ -30,8 +30,8 @@ function Before({ hearing, onReady }: { hearing: HearingStatus | null; onReady: 
   const [error, setError] = useState<string | null>(null);
   const models = usableModels(local);
   const need = [
-    !voice?.installed && { name: "His voice", size: voice?.size ?? 0 },
-    hearing && !hearing.ready && { name: "His hearing", size: hearing.download },
+    !voice?.installed && { name: "Pombo's voice", size: voice?.size ?? 0 },
+    hearing && !hearing.ready && { name: "Pombo's hearing", size: hearing.download },
   ].filter((x): x is { name: string; size: number } => !!x);
   const total = need.reduce((a, x) => a + x.size, 0);
   const get = async () => {
@@ -51,7 +51,7 @@ function Before({ hearing, onReady }: { hearing: HearingStatus | null; onReady: 
   const job = voiceJob ?? (busy && p ? p : null);
   return (
     <div className="rise w-full max-w-md">
-      <h2 className="display text-3xl">{models.length ? "Before the first call" : "He needs a model first"}</h2>
+      <h2 className="display text-3xl">{models.length ? "Before the first call" : "Pombo needs a model first"}</h2>
       {models.length === 0 ? <>
         <p className="mt-3 text-muted">The model is what he thinks with. Find one that suits this computer, then call again.</p>
         <Button className="mt-6" variant="primary" onClick={() => useStore.setState({ calling: false, finder: "chat" })}>Find a model</Button>

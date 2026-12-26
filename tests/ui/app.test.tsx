@@ -52,7 +52,7 @@ test("the finder asks what for, scans, and offers the best model without downloa
 
 test("a call asks before it downloads his voice and hearing", async () => {
   const { user, of } = await start();
-  await user.click(await screen.findByRole("button", { name: "Call him" }));
+  await user.click(await screen.findByRole("button", { name: "Call Pombo" }));
   expect(await screen.findByRole("heading", { name: "Before the first call" })).toBeTruthy();
   expect(of("setup_hearing")).toHaveLength(0);
   await user.click(screen.getByRole("button", { name: "Not now" }));
@@ -207,8 +207,8 @@ test("the companion sleeps without an engine and can be switched off", async () 
   const { user, of } = await start({ runtime_status: () => none });
   await waitFor(() => expect(document.querySelector("[data-fluff=sleepy]")).toBeTruthy());
   await user.click(nav("Settings"));
-  await user.click(await screen.findByRole("tab", { name: "Companion" }));
-  await user.click(await screen.findByRole("switch", { name: "Companion" }));
+  await user.click(await screen.findByRole("tab", { name: /Pombo/ }));
+  await user.click(await screen.findByRole("switch", { name: /Pombo/ }));
   await waitFor(() => expect(of("set_settings").at(-1).settings.companion).toBe(false));
   await user.click(nav("Home"));
   expect(document.querySelector("[data-fluff]")).toBeNull();
@@ -237,7 +237,7 @@ test("the voice is downloaded only after the size and licence were confirmed", a
   const status = () => ({ installed: got, supported: true, size: got ? 0 : 480e6, folder: "C:\\data\\voice", license: "https://huggingface.co/x" });
   const { user, of } = await start({ voice_status: status, install_voice: () => { got = true; return null; } });
   await user.click(nav("Settings"));
-  await user.click(await screen.findByRole("tab", { name: "Companion" }));
+  await user.click(await screen.findByRole("tab", { name: /Pombo/ }));
   await user.click(await screen.findByRole("button", { name: "Get the voice" }));
   expect(await screen.findByText(/OpenRAIL-M/)).toBeTruthy();
   expect(of("install_voice")).toHaveLength(0);

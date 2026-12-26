@@ -74,7 +74,7 @@ if (process.env.MUSE_E2E_VOICE) {
     await a.js(`window.before=true;location.reload()`);
     await a.until("the welcome to end", () => a.js(`return !window.before&&!!document.querySelector('nav')&&!document.querySelector('.intro')`));
     await a.go("Settings");
-    await a.click("Companion", "[role=tablist]");
+    await a.click("Pombo", "[role=tablist]");
     await a.find("Listen", undefined, 10000);
     await a.until("the page to settle", () => a.js(`return document.getAnimations().every(x=>x.playState!=='running'||x.effect.getComputedTiming().endTime===Infinity)`));
     await a.click("Listen");

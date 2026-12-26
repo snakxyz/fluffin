@@ -193,7 +193,7 @@ export async function installVoice() {
   try {
     await api.installVoice();
     await refreshVoice();
-    if (get().voice?.installed) { await updateSettings({ voiceOn: true }); toast("The companion can talk now", "good"); }
+    if (get().voice?.installed) { await updateSettings({ voiceOn: true }); toast("Pombo can talk now", "good"); }
   } catch (e) {
     if (!/cancel/i.test(errorText(e))) toast(errorText(e), "bad");
     void refreshVoice();

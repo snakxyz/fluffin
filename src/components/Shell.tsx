@@ -132,7 +132,7 @@ export function Palette() {
       ...NAV.map((n) => ({ id: n.id, group: "Go to", label: n.label, run: () => go(n.id) })),
       { id: "new", group: "Actions", label: "New conversation", icon: <Plus size={15} className="mx-1 text-faint" />, run: () => void startChat(null) },
       { id: "best", group: "Actions", label: "Find my best model", icon: <Target size={15} className="mx-1 text-faint" />, run: () => useStore.setState({ finder: "" }) },
-      { id: "call", group: "Actions", label: "Call the companion", icon: <Phone size={15} className="mx-1 text-faint" />, run: () => useStore.setState({ calling: true }) },
+      { id: "call", group: "Actions", label: "Call Pombo", icon: <Phone size={15} className="mx-1 text-faint" />, run: () => useStore.setState({ calling: true }) },
       { id: "scan", group: "Actions", label: "Rescan hardware", icon: <ScanLine size={15} className="mx-1 text-faint" />, run: () => { go("home"); void scan(); } },
     ].filter((i) => i.label.toLowerCase().includes(low));
     return [

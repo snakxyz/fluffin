@@ -95,7 +95,7 @@ export function Home() {
           </div>
           <div className="flex flex-wrap items-end gap-2">
             {settings.companion && <Companion size={190} live={busy} asleep={!!runtimes && !installed.length} className="pop mr-3 -mb-3 -mt-10" />}
-            {settings.companion && <Button onClick={() => useStore.setState({ calling: true })}><Phone size={15} />Call him</Button>}
+            {settings.companion && <Button onClick={() => useStore.setState({ calling: true })}><Phone size={15} />Call Pombo</Button>}
             <Button onClick={() => (models.length ? startChat(null) : go("chat"))}><MessageSquare size={15} />Open chat</Button>
             <Button variant="primary" onClick={() => useStore.setState({ finder: "" })}><Target size={15} />Find my best model</Button>
           </div>

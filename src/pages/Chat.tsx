@@ -300,7 +300,7 @@ export function Chat() {
             <StateDot model={conv.model} />
             <span className="flex-1" />
             {!saveHistory && <span className="text-sm text-limited">New conversations are not kept</span>}
-            {companion && <IconButton label="Call the companion" disabled={live} onClick={() => useStore.setState({ calling: true })}><Phone size={15} /></IconButton>}
+            {companion && <IconButton label="Call Pombo" disabled={live} onClick={() => useStore.setState({ calling: true })}><Phone size={15} /></IconButton>}
             <IconButton label="Export conversation" disabled={!msgs.length} onClick={() => attempt(api.exportConversations(conv.id, "markdown")).then((p) => p && toast(`Saved to ${p}`, "good"))}><Download size={15} /></IconButton>
             <IconButton label="Conversation settings" active={open} onClick={() => setOpen(!open)}><SlidersHorizontal size={15} /></IconButton>
           </div>

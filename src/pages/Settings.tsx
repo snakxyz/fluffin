@@ -14,7 +14,7 @@ import type { AppInfo, Contact, Settings as S, UpdateInfo } from "../lib/types";
 import { THINK } from "./Chat";
 import { engineName } from "./Models";
 
-const TABS = [["appearance", "Appearance"], ["companion", "Companion"], ["extensions", "Extensions"], ["models", "Models"], ["performance", "Performance"], ["privacy", "Privacy"], ["application", "Application"], ["hardware", "Hardware"]] as const;
+const TABS = [["appearance", "Appearance"], ["companion", "Pombo"], ["extensions", "Extensions"], ["models", "Models"], ["performance", "Performance"], ["privacy", "Privacy"], ["application", "Application"], ["hardware", "Hardware"]] as const;
 
 const Row = ({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) => (
   <div className="flex min-h-14 items-center justify-between gap-8 py-3.5"><div className="min-w-0"><p className="font-medium">{title}</p>{hint && <p className="selectable max-w-xl text-sm break-words text-muted">{hint}</p>}</div><div className="flex shrink-0 items-center gap-2">{children}</div></div>
@@ -56,12 +56,12 @@ function CompanionTab({ s }: { s: S }) {
   const v = useStore((x) => x.voice), job = useStore((x) => x.voiceJob);
   const talking = useSpeech((x) => x.id === "try");
   const [gone, setGone] = useState(false);
-  const say = () => (talking ? stopSpeaking() : speakText("try", "Hello! I am so happy you are here. What should we make today?"));
+  const say = () => (talking ? stopSpeaking() : speakText("try", "Hello! I am Pombo, and I am so happy you are here. What should we make today?"));
   return (
     <>
       {s.companion && <Companion size={200} className="-mt-10 mb-3! -ml-6" />}
-      <Group title="Companion">
-        <Row title="Companion" hint="The fluffy one on Home and in chats. His face follows what the model does and the words in its reply. Stroke him, or click him."><Toggle label="Companion" checked={s.companion} onChange={(companion) => updateSettings({ companion })} /></Row>
+      <Group title="Pombo">
+        <Row title="Show Pombo" hint="The fluffy one on Home and in chats. His face follows what the model does and the words in its reply. Stroke him, or click him."><Toggle label="Show Pombo" checked={s.companion} onChange={(companion) => updateSettings({ companion })} /></Row>
       </Group>
       <Group title="Voice">
         {!v?.installed ? (

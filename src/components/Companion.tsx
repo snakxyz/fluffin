@@ -48,7 +48,7 @@ export function VoiceDialog() {
   const close = () => useStore.setState({ voiceAsk: false });
   if (!v) return null;
   return (
-    <Confirm open={open} title="Give the companion a voice?" action={`Download ${bytes(v.size)}`} onClose={close} onConfirm={() => { close(); if (!offline) void installVoice(); }}>
+    <Confirm open={open} title="Give Pombo a voice?" action={`Download ${bytes(v.size)}`} onClose={close} onConfirm={() => { close(); if (!offline) void installVoice(); }}>
       {offline ? "Local-only mode is on, so nothing can be downloaded. Turn it off under Settings, Privacy first." : <>
         He reads replies aloud with Supertonic 3, a speech model that runs on this computer. What he says never leaves it.
         <span className="mt-3 block">Downloads {bytes(v.size)} from Hugging Face and Microsoft's GitHub page, and checks every file. Saved in {v.folder}.</span>
