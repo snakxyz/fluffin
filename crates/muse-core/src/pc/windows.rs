@@ -286,7 +286,30 @@ fn tab(new: bool, stopped: &dyn Fn() -> bool) -> Result<()> {
             if stopped() {
                 return Err(Error::Cancelled);
             }
-            tap(&[0x11, if new { b'T' } else { b'W' } as u16])
+            let start = Instant::now();
+            while (title(w).is_empty() || title(w).starts_with("Untitled")) && start.elapsed() < Duration::from_secs(8) {
+                if stopped() {
+                    return Err(Error::Cancelled);
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            front(w)?;
+            let before = title(w);
+            tap(&[0x11, if new { b'T' } else { b'W' } as u16])?;
+            let start = Instant::now();
+            while new && title(w) == before {
+                if start.elapsed() > Duration::from_secs(4) {
+                    if before.to_lowercase().contains("tab") {
+                        break;
+                    }
+                    return Err(Error::Runtime("I pressed the keys for a new tab, but the browser did not show one.".into()));
+                }
+                if stopped() {
+                    return Err(Error::Cancelled);
+                }
+                std::thread::sleep(Duration::from_millis(80));
+            }
+            Ok(())
         }
         None if new => open("https://www.google.com/", stopped),
         None => Err(Error::NotFound("No browser window is open.".into())),
