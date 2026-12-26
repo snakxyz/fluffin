@@ -4,6 +4,7 @@ import { Fragment, memo, useCallback, useEffect, useRef, useState, type CSSPrope
 import { PcConfirm } from "../components/PcConfirm";
 import { Pulse } from "../components/brand";
 import { ClearChats } from "../components/Cleanup";
+import { measure } from "../components/Snack";
 import { Companion } from "../components/Companion";
 import { ExtensionsButton } from "../components/Extensions";
 import { Glide } from "../components/Glide";
@@ -77,7 +78,11 @@ function List({ current, rev, onChanged }: { current: string | null; rev: number
   };
   const remove = async () => {
     if (!gone) return;
-    if ((await attempt(api.deleteConversation(gone.id).then(() => true))) && current === gone.id) useStore.setState({ conversationId: null });
+    const row = measure(gone.id);
+    if (await attempt(api.deleteConversation(gone.id).then(() => true))) {
+      if (current === gone.id) useStore.setState({ conversationId: null });
+      if (row) useStore.setState({ snack: { ...row, title: gone.title } });
+    }
     setGone(null);
     onChanged();
   };

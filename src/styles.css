@@ -500,3 +500,27 @@ main > * {
     inset 0 0 0 1px color-mix(in srgb, var(--text) 24%, transparent),
     0 -2px 5px rgb(0 0 0 / 0.22);
 }
+.snack-in {
+  transform-origin: 50% 90%;
+  animation: snack-in 300ms cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+}
+.snack-out {
+  transform-origin: 50% 90%;
+  animation: snack-in 180ms ease-in reverse forwards;
+}
+@keyframes snack-in {
+  from {
+    opacity: 0;
+    transform: translateX(34px) scale(0.5);
+  }
+}
+.bitten {
+  mask: radial-gradient(circle at 100% 50%, transparent 7px, #000 7.5px) right center / 100% 13px repeat-y;
+}
+.crumb {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 1.5px;
+  background: color-mix(in srgb, var(--raised) 60%, var(--text));
+}

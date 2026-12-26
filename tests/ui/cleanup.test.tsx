@@ -35,3 +35,28 @@ test("a failed delete shows no trash can and keeps the chats", async () => {
   expect(document.querySelector(".sweep")).toBeNull();
   expect(screen.getByText("Chat 1")).toBeTruthy();
 });
+
+test("deleting one chat removes only that one, and a failed delete gives Pombo nothing", async () => {
+  let rows = [chat(1), chat(2)], broken = true;
+  const { user, of } = await start({ list_conversations: () => rows, delete_conversation: (a) => { if (broken) throw { kind: "db", message: "The disk is full." }; rows = rows.filter((c) => c.id !== a.id); return null; } });
+  const { useStore } = await import("../../src/lib/store");
+  const real = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = () => ({ left: 16, top: 100, right: 240, bottom: 152, width: 224, height: 52, x: 16, y: 100, toJSON: () => ({}) });
+  document.documentElement.dataset.animation = "full";
+  try {
+    await user.click(nav("Chat"));
+    const remove = async () => {
+      const row = (await screen.findByText("Chat 2")).closest("li")!;
+      await user.click(within(row).getByRole("button", { name: "Delete" }));
+      await user.click(within(await screen.findByRole("dialog", { name: "Delete this conversation?" })).getByRole("button", { name: "Delete conversation" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+    await remove();
+    expect(useStore.getState().snack).toBeNull();
+    broken = false;
+    await remove();
+    expect(of("delete_conversation").map((a) => a.id)).toEqual(["c2", "c2"]);
+    expect(screen.getByText("Chat 1")).toBeTruthy();
+    await waitFor(() => expect(useStore.getState().snack).toBeNull(), { timeout: 5000 });
+  } finally { Element.prototype.getBoundingClientRect = real; }
+});

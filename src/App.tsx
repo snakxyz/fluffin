@@ -1,6 +1,7 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { MotionConfig } from "motion/react";
 import { Cleanup } from "./components/Cleanup";
+import { Snack } from "./components/Snack";
 import { useEffect, useRef, type ComponentType, type CSSProperties } from "react";
 import { Call } from "./components/Call";
 import { VoiceDialog } from "./components/Companion";
@@ -138,6 +139,7 @@ export function App() {
       <Toasts />
       <VoiceDialog />
       <Cleanup />
+      <Snack />
       <Finder />
       <RemindersDialog />
       <Ringing />

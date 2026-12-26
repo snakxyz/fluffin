@@ -45,6 +45,7 @@ interface State {
   voice: T.VoiceStatus | null;
   voiceAsk: boolean;
   sweep: import("../components/Cleanup").Sweep | null;
+  snack: import("../components/Snack").Bite | null;
   voiceJob: { done: number; total: number } | null;
   extensions: T.Extension[] | null;
   extensionJob: { id: string; step: string; done: number; total: number } | null;
@@ -94,6 +95,7 @@ export const useStore = create<State>(() => ({
   voice: null,
   voiceAsk: false,
   sweep: null,
+  snack: null,
   voiceJob: null,
   extensions: null,
   extensionJob: null,

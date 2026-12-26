@@ -16,6 +16,7 @@ export interface FluffProps {
   playful?: boolean;
   to?: number;
   carry?: boolean;
+  gaze?: [number, number];
   ride?: RefObject<HTMLElement | null>;
   className?: string;
 }
@@ -115,6 +116,7 @@ export function Fluff(props: FluffProps) {
       if (doing === "juggle") to = [Math.sin(actT * 5.2) * 0.35, 0.95];
       if (pace > 0.2) to = [Math.sign(vx) * 1.5, 0];
       if (asleep) to = [0, -0.4];
+      if (p.gaze) to = p.gaze;
       const ease = <K extends keyof typeof s>(k: K, v: number) => (calm ? (s[k].set(v), v) : s[k].to(v, dt));
       ease("yaw", to[0] * 0.5 + talk * 0.1); ease("pitch", to[1] * 0.3 + talk * 0.06);
       ease("ex", to[0]); ease("ey", to[1]);
