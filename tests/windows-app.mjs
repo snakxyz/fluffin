@@ -147,7 +147,11 @@ await step("Pombo sees another program and types into it after a yes, and F9 sto
   }).listen(9444, "127.0.0.1");
   const file = join(tmpdir(), "used.txt");
   const exe = join(tmpdir(), "paper.exe");
-  shell(`Add-Type -OutputAssembly '${exe}' -OutputType WindowsApplication -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition 'using System; using System.IO; using System.Windows.Forms; class P { [STAThread] static void Main(string[] a) { var f=new Form{Text="Paper",Width=700,Height=300}; var t=new TextBox{Multiline=true,Dock=DockStyle.Fill,Text="start "}; f.Controls.Add(t); f.Shown+=(s,e)=>{f.Activate();t.Focus();t.Select(6,0);}; var c=new Timer{Interval=200}; c.Tick+=(s,e)=>File.WriteAllText(a[0],t.Text); c.Start(); Application.Run(f); } }'`.replace(/"/g, '\\"'));
+  const build = join(tmpdir(), "paper.ps1");
+  writeFileSync(build, `Add-Type -OutputAssembly '${exe}' -OutputType WindowsApplication -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition @'
+using System; using System.IO; using System.Windows.Forms; class P { [STAThread] static void Main(string[] a) { var f=new Form{Text="Paper",Width=700,Height=300}; var t=new TextBox{Multiline=true,Dock=DockStyle.Fill,Text="start "}; f.Controls.Add(t); f.Shown+=(s,e)=>{f.Activate();t.Focus();t.Select(6,0);}; var c=new Timer{Interval=200}; c.Tick+=(s,e)=>File.WriteAllText(a[0],t.Text); c.Start(); Application.Run(f); } }
+'@`);
+  execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", build]);
   const other = spawn(exe, [file], { stdio: "ignore" });
   visible("before the PC is used");
   const paper = () => readFileSync(file, "utf8");
