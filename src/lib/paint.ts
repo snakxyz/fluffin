@@ -8,6 +8,8 @@ export function color(name: string): RGB {
   return (cache[name] ??= parse(getComputedStyle(document.documentElement).getPropertyValue(`--${name}`)));
 }
 function parse(v: string): RGB {
+  const n = v.trim().startsWith("rgb") && v.match(/[\d.]+/g);
+  if (n) return [+n[0]!, +n[1]!, +n[2]!];
   const h = v.trim().replace("#", "").replace(/^(.)(.)(.)$/, "$1$1$2$2$3$3");
   return h.length >= 6 ? [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)] : [128, 128, 128];
 }

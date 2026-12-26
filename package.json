@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "site": "vite build --config site/vite.config.ts",
     "test": "vitest run",
     "tauri": "tauri",
     "test:e2e": "node tests/e2e/run.mjs"
