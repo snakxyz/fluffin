@@ -2,6 +2,9 @@ name: Build
 on:
   workflow_dispatch:
     inputs:
+      only_pc:
+        type: boolean
+        default: false
       only_app:
         type: boolean
         default: false
@@ -11,7 +14,7 @@ permissions:
   contents: read
 jobs:
   windows:
-    if: ${{ !inputs.only_app }}
+    if: ${{ !inputs.only_app && !inputs.only_pc }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +72,7 @@ jobs:
           MUSE_EXTENSIONS: "1"
         run: cargo test -p muse-core --lib -- --nocapture ready_made_ones_work
   app:
+    if: ${{ !inputs.only_pc }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
