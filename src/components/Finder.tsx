@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { ArrowLeft, BookOpen, Brain, Clapperboard, Code2, Image, Languages, MessageSquare, ScanEye, Zap, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errorText } from "../lib/api";

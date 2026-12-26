@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { still } from "../lib/paint";

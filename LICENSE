@@ -1,25 +1,62 @@
-Fluffin
+Fluffin Source Notice and Licence
 
 Copyright (c) 2026 Fluffin. All rights reserved.
 
-This software, including its source code, design, artwork, name and
-documentation ("the Software"), is the property of the copyright holder.
+This software, including its source code, design, artwork, characters, name
+and documentation ("the Software"), belongs to the copyright holder. It is not
+open source. Being able to see the source code gives no right to use it.
+
+WHAT YOU MAY DO
+
+1. Read the source code on GitHub.
+2. Use the functions GitHub gives every user for public repositories, such as
+   viewing and forking on GitHub, as far as GitHub's Terms of Service require
+   the copyright holder to allow it. This gives no right to use, change or
+   publish the Software anywhere else.
+3. Install and use the application for yourself, if you received the installer
+   from the copyright holder.
+
+WHAT YOU MAY NOT DO
 
 Without written permission from the copyright holder, nobody may:
 
-1. copy, publish, distribute, sell, rent or sublicense the Software or any
-   part of it;
-2. change the Software, or make other works from it;
-3. use its source code, in whole or in part, in another product;
-4. remove or alter this notice.
+1. copy, publish, mirror, distribute, sell, rent or sublicense the Software or
+   any part of it;
+2. change or translate the Software, or make other works from it;
+3. use its source code, in whole or in part, in another product or service,
+   whether or not money is involved;
+4. present the Software, or a changed copy of it, as their own, or use the
+   name Fluffin, the character Pombo or the artwork for another product;
+5. use the Software to train, tune or test a machine learning model, or put it
+   in a data set for that purpose;
+6. remove or alter this notice or the copyright lines in the source files.
 
-Having access to the source code gives no right to use it. People who receive
-an installer from the copyright holder may install and use the application
-for themselves.
+IF YOU BREAK THESE TERMS
+
+Every permission given here ends at once, and you must stop using the Software
+and delete your copies. The copyright holder may have copies taken down, for
+example with a notice under the Digital Millennium Copyright Act or the
+equivalent law elsewhere, and may take legal action to stop the use and to
+claim damages, profits and costs, as far as the law provides for them.
+
+Not acting on one breach does not give up the right to act on it later, or on
+another.
+
+PERMISSION
+
+Ask by opening an issue at
+https://github.com/Fluffin/fluffin/issues
+Permission counts only when the copyright holder gives it in writing.
+
+WHAT THIS NOTICE DOES NOT COVER
+
+Third-party components, programs and models, and code taken or adapted from
+others, keep their own licences and belong to their owners. See
+THIRD-PARTY.md. Nothing here limits rights that the law gives you and that
+cannot be taken away by a notice.
+
+NO WARRANTY
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED. TO THE EXTENT THE LAW ALLOWS, THE COPYRIGHT HOLDER IS NOT LIABLE FOR
 ANY CLAIM OR DAMAGE THAT ARISES FROM THE SOFTWARE OR ITS USE.
-
-Third-party components, programs and models keep their own licences and
-belong to their owners. This notice does not cover them. See THIRD-PARTY.md.

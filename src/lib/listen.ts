@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 export const HEARING_RATE = 16000;
 const FRAME = 320;
 const START = 5, WINDOW = 8, PAUSE = 11, HANG = 28, PRE = 18, SHORTEST = 14, LONGEST = 1400;

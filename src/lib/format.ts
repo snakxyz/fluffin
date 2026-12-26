@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import type { Level, LicenseClass, ModelEntry } from "./types";
 
 export const UNKNOWN = "Unknown";

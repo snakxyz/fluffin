@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 export type Feeling = "calm" | "happy" | "excited" | "love" | "proud" | "curious" | "thinking" | "surprised" | "sad" | "worried" | "sleepy";
 
 export interface Look {

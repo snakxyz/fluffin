@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { ChevronLeft, ChevronRight, RefreshCw, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ModelRow } from "../components/ModelCard";

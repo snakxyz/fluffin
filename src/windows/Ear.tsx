@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { listen } from "@tauri-apps/api/event";
 import { Check, PanelsTopLeft, PhoneOff, Square, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";

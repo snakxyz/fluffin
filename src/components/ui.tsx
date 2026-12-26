@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { AnimatePresence, motion } from "motion/react";
 import { Check, Info, TriangleAlert, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";

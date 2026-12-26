@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { useEffect, useId, useRef, useState } from "react";
 import { UNKNOWN } from "../lib/format";
 import { color, css, fit, loop, still } from "../lib/paint";

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{error::*, net::{read_capped, send, Net}};
 use regex::Regex;
 use serde::{Deserialize, Serialize};

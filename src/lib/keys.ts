@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 const NAMES: Record<string, string> = { Control: "Ctrl", Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right" };
 export const keyLabel = (k: string) => k.split("+").map((p) => NAMES[p] ?? p.replace(/^(Key|Digit)(?=.)/, "")).join(" + ");
 

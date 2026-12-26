@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use std::path::{Path, PathBuf};
 
 pub fn now_iso() -> String {

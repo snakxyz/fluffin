@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 pub mod install;
 pub mod llamacpp;
 pub mod ollama;

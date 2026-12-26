@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { errorText } from "./api";
 
 export interface Clip { name: string; frames: string[]; seconds: number }

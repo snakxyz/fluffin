@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use super::{classify, quant, ModelEntry, Page, Variant};
 use crate::{error::*, net::*};
 use regex::Regex;

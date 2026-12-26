@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{error::*, events::Events, net::*, runtime::install, util::new_id};
 use ort::{environment::Environment, session::Session, value::Tensor};
 use parking_lot::Mutex;

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 /// <reference types="vite/client" />
 import { expect, test } from "vitest";
 import build from "../../src-tauri/build.rs?raw";

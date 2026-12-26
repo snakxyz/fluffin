@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use super::*;
 use crate::{net::*, util::*};
 use parking_lot::{Mutex, RwLock};

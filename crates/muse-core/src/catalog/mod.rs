@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 pub mod classify;
 pub mod hf;
 pub mod ollama;

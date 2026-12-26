@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use serde::{Deserialize, Serialize};
 
 pub const CATEGORIES: &[&str] = &["chat", "reasoning", "coding", "vision", "audio", "embedding", "specialised", "image", "video"];

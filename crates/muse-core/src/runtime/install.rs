@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{error::*, events::Events, hardware::HardwareReport, net::*, util::human_bytes};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

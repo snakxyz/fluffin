@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 export function chime(volume: number) {
   const c = new AudioContext(), out = new GainNode(c, { gain: 0.22 * volume });
   out.connect(c.destination);

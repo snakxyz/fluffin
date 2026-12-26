@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 

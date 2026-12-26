@@ -66,6 +66,10 @@ npm run tauri dev
 
 ## Licence
 
-You can read the code, but it is not open source: all rights are reserved, and copying or reusing it needs written permission. See [LICENSE](LICENSE). Parts made by others keep their own licences, listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+This is not open source. You can read the code here, but you may not copy, change, sell or republish it, use it in another project or train a model on it without written permission. Copies get reported and taken down, and may lead to legal action. The full terms are in [LICENSE](LICENSE).
+
+Want to use a part of it, or found a copy somewhere? [Open an issue](https://github.com/Fluffin/fluffin/issues).
+
+Parts made by others keep their own licences, listed in [THIRD-PARTY.md](THIRD-PARTY.md).
 
 The pictures above show the real interface with example data.

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{events::Events, hardware::*, util::now_iso};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};

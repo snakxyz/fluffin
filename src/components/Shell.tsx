@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { RemindersButton } from "./Reminders";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Bell, Copy, CornerDownLeft, Download, MessageSquare, Minus, Phone, Plus, ScanLine, Search, Square, Target, X } from "lucide-react";

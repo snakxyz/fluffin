@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{catalog::*, db::Db, error::*, events::Events, gguf, installed::*, net::*, settings::Settings, util::*};
 use futures_util::StreamExt;
 use parking_lot::{Mutex, RwLock};

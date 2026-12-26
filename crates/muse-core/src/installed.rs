@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{catalog::FileRef, db::Db, error::*, gguf::{self, GgufMeta}, util::*};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};

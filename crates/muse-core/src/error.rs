@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use serde::{Serialize, Serializer};
 
 #[derive(Debug, thiserror::Error)]

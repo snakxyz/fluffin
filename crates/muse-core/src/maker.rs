@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{error::*, extensions::{Offer, Tool}, pc, runtime::llamacpp::tie_to_app, util::*, workspaces::{Workspace, ID}};
 use parking_lot::Mutex;
 use serde_json::{json, Value};

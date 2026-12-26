@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { listen } from "@tauri-apps/api/event";
 import { ArrowUp, ChevronRight, Download, FileText, FolderOpen, Globe, Paperclip, Pencil, Phone, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, Volume2, X } from "lucide-react";
 import { Fragment, memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";

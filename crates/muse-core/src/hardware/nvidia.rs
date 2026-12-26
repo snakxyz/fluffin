@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use super::Gpu;
 use nvml_wrapper::{enum_wrappers::device::TemperatureSensor, Nvml};
 

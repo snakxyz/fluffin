@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { expect, test } from "vitest";
 import { feel } from "../../src/lib/feelings";
 import { opening, language, lips, sentences, split, spoken } from "../../src/lib/speech";

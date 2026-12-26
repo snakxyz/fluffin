@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{compat::*, db::Db, error::*, events::Events, installed::*, runtime::{install, llamacpp::tie_to_app, *}, settings::Settings, util::*};
 use async_trait::async_trait;
 use parking_lot::{Mutex, RwLock};

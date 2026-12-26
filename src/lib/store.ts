@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api, errorText } from "./api";

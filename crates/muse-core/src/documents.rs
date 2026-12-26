@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{chat::rough_tokens, error::*, ocr};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};

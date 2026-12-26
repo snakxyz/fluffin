@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Bar, Button, Confirm, Empty, IconButton, Notice, Panel, Roll, Segmented, Title, cx } from "../components/ui";

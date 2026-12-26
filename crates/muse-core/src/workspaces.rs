@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{db::Db, error::*, extensions::{Extensions, Offer, Tool}, util::*};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};

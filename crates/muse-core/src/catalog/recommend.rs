@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use super::{pick, popularity, quant, Card, Catalog, ModelEntry, Pick, LOW_BITS};
 use crate::compat::{Level, Machine};
 use crate::media::recipe_for_repo;

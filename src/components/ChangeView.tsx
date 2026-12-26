@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { useMemo } from "react";
 import { diff } from "../lib/diff";
 import type { Change } from "../lib/types";

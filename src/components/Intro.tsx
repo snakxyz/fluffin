@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { useEffect, useState, type CSSProperties } from "react";
 import { useStore } from "../lib/store";
 import { Fluff } from "./Fluff";

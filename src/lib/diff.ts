@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 export interface Line { kind: "same" | "gone" | "new"; text: string }
 export interface Hunk { at: number; lines: Line[] }
 const ROOM = 3, LIMIT = 1_500_000;

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use super::{code, instead, is_careful, tidy, Act, Item, Look};
 use super::watch::{Busy, TAG};
 use crate::error::*;

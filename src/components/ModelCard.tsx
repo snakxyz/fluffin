@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { Columns2, Download } from "lucide-react";
 import { memo } from "react";
 import { CATEGORY, LICENSE, RUNTIME, access, ago, bytes, count, params, tokens } from "../lib/format";

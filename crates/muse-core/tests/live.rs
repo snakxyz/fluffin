@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use muse_core::{app::*, catalog::*, chat::*, downloads::State, events::*, settings::*};
 use std::path::Path;
 use std::sync::Arc;

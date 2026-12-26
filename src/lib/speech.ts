@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import type { Mouth } from "./face";
 
 export function spoken(md: string): string {

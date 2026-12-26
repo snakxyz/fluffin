@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{
     backup::{self, Summary}, bench::*, catalog::{recommend::*, *}, chat::*, compat::*, db::Db, diag, downloads::*, error::*, events::*, hardware::{self, HardwareReport}, installed::*, net::Net, perf::*,
     runtime::{install, llamacpp::LlamaCpp, ollama::Ollama, openai::OpenAi, *},

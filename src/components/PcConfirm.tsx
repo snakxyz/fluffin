@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { updateSettings, useStore } from "../lib/store";
 import { api } from "../lib/api";
 import { Confirm } from "./ui";

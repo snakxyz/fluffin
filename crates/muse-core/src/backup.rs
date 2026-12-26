@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{app::VERSION, db::Db, error::*, settings::Settings, skills::Skill, util::*};
 use rusqlite::types::{Value as Sql, ValueRef};
 use serde::{Deserialize, Serialize};

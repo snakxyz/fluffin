@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { expect, test, vi } from "vitest";
 import { Turns, wav } from "../../src/lib/listen";
 

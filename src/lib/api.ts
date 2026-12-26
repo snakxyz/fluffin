@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { invoke } from "@tauri-apps/api/core";
 import type * as T from "./types";
 

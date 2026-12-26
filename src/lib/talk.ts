@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText } from "./api";
 import { openMicrophone, wav, type Microphone } from "./listen";

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{error::*, extensions::{Offer, Tool}};
 use serde_json::{json, Value};
 use std::sync::Arc;

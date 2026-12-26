@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 export type RGB = [number, number, number];
 let theme = "";
 let cache: Record<string, RGB> = {};

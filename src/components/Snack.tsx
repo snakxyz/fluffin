@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { useEffect, useRef, useState } from "react";
 import { SHUT, type Mouth } from "../lib/face";
 import { still } from "../lib/paint";

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use arboard::Clipboard;
 use enigo::{Direction, Enigo, Key, Keyboard};
 use muse_core::{app::Muse, error::*, settings::Settings};

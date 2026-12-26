@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { useEffect, useRef, type RefObject } from "react";
 import { drawFace, LOOKS, SHUT, type Feeling, type Look, type Mouth, type Spot } from "../lib/face";
 import { css, drawFur, furIsCostly, furOf, type Coat, type Part } from "../lib/fur";

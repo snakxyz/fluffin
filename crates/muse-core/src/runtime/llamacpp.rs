@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use super::{openai::OpenAi, *};
 use crate::{installed::Store, net::*, util::*};
 use parking_lot::{Mutex, RwLock};

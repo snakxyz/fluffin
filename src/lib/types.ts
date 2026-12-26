@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 export type Level = "unknown" | "not_recommended" | "limited" | "good" | "excellent";
 export type LicenseClass = "open-source" | "open-weight" | "restricted" | "unknown";
 

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { Blocks, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../lib/api";

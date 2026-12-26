@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { useEffect, useRef } from "react";
 import { bytes } from "../lib/format";
 import { color, css, fit, loop, mix, still, type RGB } from "../lib/paint";

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use muse_core::{app::*, catalog::*, chat::*, downloads::*, events::*, runtime::*, settings::*};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};

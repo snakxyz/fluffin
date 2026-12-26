@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { bytes } from "../lib/format";
 import { api } from "../lib/api";
 import { attempt, installUpdate, useStore } from "../lib/store";

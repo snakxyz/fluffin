@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use regex::Regex;
 use std::sync::LazyLock;
 

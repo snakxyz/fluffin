@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { Card, Compat, Hardware, LocalModel, Extension, Message, Settings } from "../../src/lib/types";
 

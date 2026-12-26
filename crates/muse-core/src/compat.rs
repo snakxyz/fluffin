@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{gguf::GgufMeta, hardware::HardwareReport, settings::Settings, util::human_bytes};
 use serde::{Deserialize, Serialize};
 

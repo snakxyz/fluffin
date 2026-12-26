@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::keys;
 use muse_core::{
     app::*, backup::{self, Summary}, memory::Memory, update::UpdateInfo, bench::BenchResult, catalog::{recommend::Recommendation, *}, chat::*, diag, downloads::Job, error::*, hearing::{Heard, HearingStatus}, media::{Creation, MakeProgress, MakeRequest, MediaModel}, net::Contact, skills::{Found, Skill}, extensions::{Custom, Extension}, hardware::HardwareReport, perf::Sample,

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::error::*;
 
 pub const MOST_PAGES: usize = 300;

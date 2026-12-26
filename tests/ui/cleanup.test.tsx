@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { model } from "./fake";

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { listen } from "@tauri-apps/api/event";
 import { Download, Shuffle, Square, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";

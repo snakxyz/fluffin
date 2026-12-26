@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{db::Db, error::*, events::Events, util::*};
 use chrono::{DateTime, Local, Months, SubsecRound, Utc};
 use rusqlite::{params, Row};

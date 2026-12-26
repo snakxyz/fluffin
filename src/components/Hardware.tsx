@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { Check } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useRef } from "react";

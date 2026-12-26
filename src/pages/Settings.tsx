@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { css, FURS, type FurName } from "../lib/fur";
 import { HATS } from "../lib/hats";
 import { KeyField } from "../components/KeyField";

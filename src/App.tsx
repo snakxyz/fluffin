@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { MotionConfig } from "motion/react";
 import { Cleanup } from "./components/Cleanup";

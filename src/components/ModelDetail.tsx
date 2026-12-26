@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { Columns2, Download, ExternalLink, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errorText } from "../lib/api";

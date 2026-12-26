@@ -1,3 +1,4 @@
+; Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 !macro NSIS_HOOK_PREINSTALL
   ${If} $UpdateMode = 1
   ${AndIf} ${FileExists} "$INSTDIR\fluffin.exe"

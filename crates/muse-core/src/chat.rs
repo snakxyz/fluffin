@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{pc, skills::Skills, db::Db, memory::Memories, web::{self, Source, Web}, maker, documents::{self, Document, DocumentInfo}, error::*, events::Events, extensions::{self, Extensions, Offer}, perf::Live, runtime::*, settings::Settings, util::*, workspaces::{self, Change, Workspace, Workspaces}};
 use parking_lot::{Mutex, RwLock};
 use rusqlite::{params, OptionalExtension, Row};

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 export const HATS = { none: "No hat", beanie: "Beanie", party: "Party hat", top: "Top hat", crown: "Crown", flower: "Flower", bow: "Bow", headphones: "Headphones", chef: "Chef's hat", cowboy: "Cowboy hat", wizard: "Wizard hat", santa: "Winter hat" } as const;
 type G = CanvasRenderingContext2D;
 

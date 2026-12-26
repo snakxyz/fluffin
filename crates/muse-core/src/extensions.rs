@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{db::Db, error::*, events::Events, net::*, runtime::{install, llamacpp::tie_to_app}, util::*};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};

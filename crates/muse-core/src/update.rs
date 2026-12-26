@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{app::{is_newer, VERSION}, error::*, events::Events, net::{read_capped, Net}, runtime::install};
 use serde::Serialize;
 use std::path::{Path, PathBuf};

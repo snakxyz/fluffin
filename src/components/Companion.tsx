@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api } from "../lib/api";
 import type { Feeling } from "../lib/face";

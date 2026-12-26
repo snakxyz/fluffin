@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { createRoot } from "react-dom/client";
 import { App, useAppearance } from "./App";
 import { boot, bootEar, bootLittle, useStore } from "./lib/store";

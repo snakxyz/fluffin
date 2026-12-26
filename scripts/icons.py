@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 from pathlib import Path
 from PIL import Image, ImageDraw
 

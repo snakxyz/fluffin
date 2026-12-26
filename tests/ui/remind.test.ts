@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { expect, test } from "vitest";
 import { promise, readWish } from "../../src/lib/remind";
 

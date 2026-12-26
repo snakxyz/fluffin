@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { ExternalLink, FolderOpen, Import, MessageSquare, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Glyph } from "../components/brand";

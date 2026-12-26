@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { listen } from "@tauri-apps/api/event";
 import { ArrowUp, Copy, ExternalLink, RotateCcw, Square, TextCursorInput } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";

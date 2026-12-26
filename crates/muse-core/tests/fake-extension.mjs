@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import { createInterface } from "node:readline";
 const mode = process.argv[2];
 if (mode === "exit") { console.error("starting\nerror: no licence\nbye"); process.exit(3); }

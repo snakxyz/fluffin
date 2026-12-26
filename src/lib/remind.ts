@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 import type { Repeat } from "./types";
 export type Lang = "en" | "el" | "es" | "fr" | "de" | "it" | "pt";
 export interface Wish { text: string; at: Date; repeat: Repeat; lang: Lang }

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Fluffin. All rights reserved. See LICENSE.
 use crate::{error::*, events::Events, extensions::download, net::*, runtime::{install, llamacpp::tie_to_app}, util::*};
 use serde::Serialize;
 use std::path::PathBuf;
