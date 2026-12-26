@@ -526,7 +526,8 @@ async fn a_real_model_writes_and_runs_code_in_a_call() {
     std::env::set_var("HOME", d.path());
     let m = open(d.path());
     with_llama(&m);
-    m.set_settings(Settings { use_pc: true, ..m.settings.read().clone() }).unwrap();
+    let s = Settings { use_pc: true, ..m.settings.read().clone() };
+    m.set_settings(s).unwrap();
     let i = m.import_model(Path::new(&std::env::var("MUSE_GGUF").unwrap())).unwrap();
     let manner = "You are Pombo, a small, warm, playful friend on a voice call. Answer in one to three short sentences, without lists, code or symbols.";
     let c = m.chats.create(Some(format!("llamacpp:{}", i.id)), ChatParams { system_prompt: manner.into(), temperature: Some(0.0), max_tokens: Some(260), thinking: Some("none".into()), plain: true, ..Default::default() }).unwrap();
@@ -541,7 +542,7 @@ async fn a_real_model_writes_and_runs_code_in_a_call() {
             if let Some(s) = m.chats.messages(&c.id).unwrap().pop().unwrap().steps.into_iter().find(|s| s.state == "asking") {
                 let _ = m.chats.answer(&s.id, Answer::Chat);
             }
-            if t.elapsed() > Duration::from_secs(400) {
+            if t.elapsed() > Duration::from_secs(420) {
                 m.chats.stop(&c.id);
             }
             tokio::time::sleep(Duration::from_millis(50)).await;

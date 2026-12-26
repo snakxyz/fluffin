@@ -354,6 +354,17 @@ pub fn wants_pc(text: &str) -> bool {
 pub fn wants_files(text: &str) -> bool {
     any(text, MAKE_WORDS)
 }
+pub const NUDGE: &str = "You have not done it yet, you only talked about it. Do it now with the tools: call the first tool. Write no text before the call.";
+pub const NOTHING_DONE: &str = "To be honest, I did not do anything on your PC. A bigger model is better at this.";
+pub fn only_promised(asked: &str, reply: &str) -> bool {
+    let start: String = spoken(reply).chars().take(240).collect();
+    let says = ["i'll ", "i will ", "i'm going to", "i am going to", "i've ", "i have ", "i created", "i made", "let me "].iter().any(|p| start.contains(p));
+    let done = asks_for_the_pc(asked) && !reply.trim_end().ends_with('?');
+    done && (says || reply.contains("```"))
+}
+fn spoken(reply: &str) -> String {
+    reply.rsplit("</think>").next().unwrap_or(reply).trim().to_lowercase().replace('’', "'")
+}
 pub fn asks_for_the_pc(text: &str) -> bool {
     let mine = ["my screen", "my pc", "my computer"].iter().any(|m| text.to_lowercase().contains(m));
     pc::direct(text).is_some() || mine || ((wants_pc(text) || wants_files(text)) && !text.contains("```") && !words(text).first().is_some_and(|w| ASKING.contains(&w.as_str())))
@@ -366,6 +377,15 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let w = Workspace { name: "T".into(), folder: d.path().to_string_lossy().into_owned(), ..Default::default() };
         (d, w)
+    }
+    #[test]
+    fn a_promise_is_not_work() {
+        let ask = "Make a Python program that prints prime numbers, and run it.";
+        assert!(only_promised(ask, "I’ll create a Python program and run it."));
+        assert!(only_promised(ask, "Here it is:\n```python\nprint(2)\n```"));
+        assert!(!only_promised(ask, "I will do that. Which folder should I use?"));
+        assert!(!only_promised("What is a Python program?", "I will explain it."));
+        assert!(!only_promised("Hello, how are you?", "I've been well!"));
     }
     #[test]
     fn only_plain_commands_inside_the_folder() {

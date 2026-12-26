@@ -581,7 +581,7 @@ impl Chats {
         let mut out = Buffer { text: String::new(), reasoning: String::new(), sent: (0, 0), at: Instant::now(), saved: Instant::now() };
         let (conv, id) = (m.conversation_id.clone(), m.id.clone());
         let mut total: Option<ChatStats> = None;
-        let mut round = 0;
+        let (mut round, mut nudged) = (0, false);
         let mut drive = Drive { desk: self.desk.get().cloned(), started: false, task: false, making: false, seen: None, pictures: false, fresh: None, direct: false, small: false, left: 0, acted: false, token: token.clone(), past: vec![] };
         let hands = offers.iter().any(|o| o.extension == pc::ID);
         let rounds = if hands || offers.iter().any(|o| o.function == maker::RUN) { PC_ROUNDS } else { ROUNDS };
@@ -651,6 +651,19 @@ impl Chats {
                 }
             }
             if calls.is_empty() {
+                let able = !req.tools.is_empty() && m.steps.is_empty() && (hands || offers.iter().any(|o| o.function == maker::RUN));
+                if able && maker::only_promised(&asked, &out.text[from..]) {
+                    if !out.text.ends_with('\n') {
+                        out.text += "\n\n";
+                    }
+                    if !nudged {
+                        nudged = true;
+                        req.messages.push(Msg { role: "assistant".into(), content: out.text[from..].trim().into(), ..Default::default() });
+                        req.messages.push(Msg { role: "user".into(), content: maker::NUDGE.into(), ..Default::default() });
+                        continue;
+                    }
+                    out.text += maker::NOTHING_DONE;
+                }
                 break Ok(total.take().unwrap_or_default());
             }
             let said = out.text[from..].to_string();
@@ -1237,6 +1250,10 @@ mod tests {
         async fn chat(&self, r: &ChatRequest, on: OnChunk<'_>, _: &CancellationToken) -> Result<ChatStats> {
             self.seen.lock().push(r.clone());
             let next = self.rounds.lock().pop();
+            if let Some(("say", words)) = next {
+                on(Chunk::Text(words.into()));
+                return Ok(ChatStats::default());
+            }
             on(Chunk::Text(if next.is_some() { "Let me look." } else { "All done." }.into()));
             if let Some((tool, args)) = next {
                 let name = r.tools.iter().filter_map(|t| t["function"]["name"].as_str()).find(|n| n.ends_with(tool)).unwrap_or(tool);
@@ -1496,6 +1513,14 @@ mod tests {
         assert!(seen[0].messages[0].content.contains("really make it") && seen[0].load.context >= MAKE_ROOM);
         c.undo_change(&m.id, &m.steps[2].id).unwrap();
         assert_eq!(std::fs::read_to_string(d.path().join("a/main.py")).unwrap(), "print(1/0)");
+        let promise = ("say", "I'll write the script now and run it!");
+        let (m, asked, seen) = play(vec![promise, ("write_file", r#"{"path":"b.py","content":"print(2)"}"#)], vec![Answer::Once]).await;
+        assert_eq!((asked, m.steps.len(), seen.len()), (1, 1, 3));
+        assert_eq!(seen[1].messages.last().unwrap().content, maker::NUDGE);
+        assert!(!m.content.contains(maker::NOTHING_DONE));
+        let (m, _, seen) = play(vec![promise, promise], vec![]).await;
+        assert_eq!((m.steps.len(), seen.len()), (0, 2));
+        assert!(m.content.ends_with(maker::NOTHING_DONE));
         settings.write().use_pc = false;
         let (m, asked, _) = play(vec![("run_program", r#"{"command":"python main.py","folder":"a"}"#)], vec![]).await;
         assert_eq!((asked, m.steps[0].state.as_str()), (0, "failed"));
