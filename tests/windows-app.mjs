@@ -30,8 +30,8 @@ async function connect(target) {
   ws.onmessage = ({ data }) => { const m = JSON.parse(data), w = waiting.get(m.id); if (w) { waiting.delete(m.id); m.error ? w[1](new Error(m.error.message)) : w[0](m.result); } };
   const send = (method, params = {}) => new Promise((ok, no) => { waiting.set(++n, [ok, no]); ws.send(JSON.stringify({ id: n, method, params })); });
   const js = async (code) => {
-    const r = await send("Runtime.evaluate", { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true, userGesture: true });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.exception?.value?.message ?? JSON.stringify(r.exceptionDetails.exception?.value));
+    const r = await send("Runtime.evaluate", { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true, generatePreview: true, userGesture: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.preview?.properties?.map((p) => p.value).join(": ") ?? r.exceptionDetails.exception?.description ?? r.exceptionDetails.exception?.value?.message ?? JSON.stringify(r.exceptionDetails.exception?.value));
     return r.result.value;
   };
   return {
@@ -141,7 +141,7 @@ $c=New-Object System.Windows.Forms.Timer;$c.Interval=200;$c.Add_Tick({[IO.File]:
     await pombo.see("i has a mistake", 8000).catch((e) => { console.log(`      after: ${front()}`); screen("4-marked"); shell("(Get-Process fluffin).MainWindowTitle"); void pombo.invoke("hide_little").catch(() => {}); throw e; });
     screen("4-marked");
     assert.equal(shell("Get-Clipboard"), "my own clipboard");
-    await pombo.invoke("replace_text", { text: "I made a mistake" });
+    await pombo.js("return window.__TAURI_INTERNALS__.invoke('replace_text',{text:'I made a mistake'}).catch(e=>{throw new Error(JSON.stringify(e))})").catch((e) => { console.log(`      after: ${front()}`); throw e; });
     await until("the new text", () => readFileSync(file, "utf8") === "keep this. I made a mistake", 8000).catch((e) => { throw new Error(`${e.message}: ${readFileSync(file, "utf8")}`); });
     screen("5-replaced");
     assert.equal(shell("Get-Clipboard"), "my own clipboard");
@@ -156,6 +156,7 @@ await step("Pombo sees another program and types into it after a yes, and stops 
       if (q.url.endsWith("/models")) return r.setHeader("content-type", "application/json").end(JSON.stringify({ object: "list", data: [{ id: "scripted", object: "model" }] }));
       asked++;
       if (wait) await sleep(wait);
+      if (r.destroyed || r.socket?.destroyed) return;
       const next = queue.shift(), seen = JSON.parse(body).messages.at(-1).content;
       console.log(`      the model gets: ${JSON.stringify(seen).slice(0, 260)}`);
       const delta = next ? { role: "assistant", tool_calls: [{ index: 0, id: `c${Date.now()}`, type: "function", function: { name: next[0], arguments: JSON.stringify(next[1]) } }] } : { role: "assistant", content: "It is written." };
