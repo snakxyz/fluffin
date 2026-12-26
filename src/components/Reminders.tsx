@@ -38,6 +38,7 @@ export function RemindersDialog() {
   };
   return (
     <Modal open={open} title="Reminders" onClose={close}>
+      <div className="px-7 pt-1 pb-7">
       <form onSubmit={(e) => { e.preventDefault(); void add(); }} className="flex gap-2">
         <input autoFocus aria-label="Remind me" className="field min-w-0 flex-1" placeholder="At 6 to call mom" value={text} onChange={(e) => { setText(e.target.value); setError(null); }} />
         <Button type="submit" variant="primary">Add</Button>
@@ -49,6 +50,7 @@ export function RemindersDialog() {
       <div className="mt-5 space-y-4 border-t border-line pt-4">
         <label className="flex items-center gap-4"><span className="flex-1"><span className="block text-sm font-medium">Stay by the clock</span><span className="text-sm text-muted">Reminders ring only while Muse AI runs. With this on, closing the window keeps it running.</span></span><Toggle label="Stay by the clock" checked={stay} onChange={(stay) => void updateSettings({ stay })} /></label>
         {voice && <label className="flex items-center gap-4"><span className="flex-1 text-sm font-medium">Pombo says them aloud</span><Toggle label="Pombo says them aloud" checked={say} onChange={(sayReminders) => void updateSettings({ sayReminders })} /></label>}
+      </div>
       </div>
     </Modal>
   );
@@ -71,7 +73,7 @@ export function Ringing() {
   return (
     <aside role="alertdialog" aria-label="Reminder" className="rise fixed right-6 bottom-6 z-50 w-96 rounded-2xl border border-line bg-panel p-5 shadow-2xl">
       <div className="flex items-center gap-4">
-        <Companion size={92} reply="Hey, it is time!" className="-my-2 -ml-2" />
+        <Companion size={92} reply="Hey, it is time!" className="-my-2 -mr-4 -ml-3" />
         <div className="min-w-0"><p className="text-sm text-muted">Pombo reminds you</p>{due.length > 1 && <p className="text-sm text-faint">{due.length} reminders</p>}</div>
       </div>
       <ul className="mt-2 max-h-72 space-y-4 overflow-y-auto">
