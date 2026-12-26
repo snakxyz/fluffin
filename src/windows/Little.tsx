@@ -42,7 +42,7 @@ export function Little() {
     const b = box.current;
     if (!b) return;
     let last = 0;
-    const watch = new ResizeObserver(() => { const h = Math.ceil(b.offsetHeight); if (h !== last) { last = h; void api.littleHeight(h).catch(() => {}); } });
+    const watch = new ResizeObserver(() => { const h = Math.ceil(b.offsetHeight) + 2; if (h !== last) { last = h; void api.littleHeight(h).catch(() => {}); } });
     watch.observe(b);
     return () => watch.disconnect();
   }, []);
@@ -74,11 +74,11 @@ export function Little() {
     field.current?.focus();
   };
   return (
-    <div className="h-full overflow-hidden bg-bg">
-      <div ref={box} className="flex max-h-[520px] flex-col">
+    <div className="h-full overflow-hidden border border-line bg-panel">
+      <div ref={box} className="flex max-h-[518px] flex-col">
         <div className="flex h-24 shrink-0 items-center gap-3 pr-4 pl-3">
           <Companion size={76} live={busy} reply={reply} typing={!!text} trouble={!!error} />
-          <textarea ref={field} rows={1} aria-label="Ask Pombo" placeholder="Ask Pombo anything" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void ask(); } }} className="min-w-0 flex-1 resize-none bg-transparent text-xl tracking-tight outline-none placeholder:text-faint" />
+          <textarea ref={field} rows={1} aria-label="Ask Pombo" placeholder="Ask Pombo anything" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void ask(); } }} style={{ outline: "none" }} className="min-w-0 flex-1 resize-none bg-transparent text-xl tracking-tight outline-none placeholder:text-faint" />
           {busy ? <IconButton label="Stop" onClick={() => conv.current && void api.stop(conv.current).catch(() => {})}><Square size={16} /></IconButton> : <IconButton label="Ask" onClick={() => void ask()}><ArrowUp size={18} /></IconButton>}
         </div>
         {(asked || error) && (

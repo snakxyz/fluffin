@@ -322,7 +322,7 @@ const windowOf = (name) => { try { return execFileSync("xdotool", ["search", "--
 const screenshot = (n) => execFileSync("import", ["-window", "root", `tests/e2e/shots/${n}.png`]);
 const invoke = (cmd, args = {}) => a.js(`return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])`, cmd, args);
 await step("a reminder is set from a sentence, and rings", async () => {
-  await a.click("Reminders", "header");
+  await a.click("Reminders", "header[data-tauri-drag-region]");
   await a.type("Remind me", "in 4 seconds to check the oven");
   await a.see("Check the oven, today at");
   await a.click("Add", "[role=dialog]");
@@ -338,7 +338,7 @@ await step("the talk key gives one permission to type, and only then", async () 
   await invoke("set_settings", { settings: { ...s, talkKey: "F9" } });
   const refused = (t) => a.js(`return window.__TAURI_INTERNALS__.invoke('type_text',{text:arguments[0]}).then(()=>false,()=>true)`, t);
   assert.equal(await refused("nobody asked"), true);
-  await a.click("Reminders", "header");
+  await a.click("Reminders", "header[data-tauri-drag-region]");
   await a.find("Remind me");
   await a.js(`document.querySelector('[aria-label="Remind me"]').focus()`);
   execFileSync("xdotool", ["keydown", "F9"]);

@@ -14,6 +14,7 @@ use tauri_plugin_global_shortcut::{Builder, Code, GlobalShortcutExt, Shortcut, S
 pub const LITTLE: &str = "pombo";
 const EAR: &str = "ear";
 const WIDTH: f64 = 600.0;
+const BLINK: Duration = Duration::from_millis(400);
 const PERMIT: Duration = Duration::from_secs(120);
 const LONGEST: usize = 8000;
 
@@ -26,6 +27,7 @@ struct State {
     held: bool,
     permit: Option<Instant>,
     problems: Vec<String>,
+    left: Option<Instant>,
 }
 
 pub fn parse(s: &str) -> Result<Shortcut> {
@@ -143,12 +145,12 @@ fn floating(app: &AppHandle, label: &str, width: f64, height: f64, takes_focus: 
         .content_protected(hidden)
         .build()
 }
-fn place(w: &WebviewWindow, down: f64) {
+fn place(w: &WebviewWindow, width: f64, height: f64, down: f64) {
     let screen = w.cursor_position().ok().and_then(|p| w.monitor_from_point(p.x, p.y).ok().flatten()).or_else(|| w.primary_monitor().ok().flatten());
-    if let (Some(m), Ok(size)) = (screen, w.outer_size()) {
-        let area = m.work_area();
-        let x = area.position.x + (area.size.width as i32 - size.width as i32) / 2;
-        let y = area.position.y + ((area.size.height as f64 - size.height as f64) * down) as i32;
+    if let Some(m) = screen {
+        let (area, scale) = (m.work_area(), m.scale_factor());
+        let x = area.position.x + ((area.size.width as f64 - width * scale) / 2.0) as i32;
+        let y = area.position.y + ((area.size.height as f64 - height * scale) * down) as i32;
         let _ = w.set_position(PhysicalPosition::new(x, y));
     }
 }
@@ -159,9 +161,12 @@ fn toggle_little(app: &AppHandle) {
             return;
         }
     }
+    if app.state::<Keys>().0.lock().left.take().is_some_and(|t| t.elapsed() < BLINK) {
+        return;
+    }
     match floating(app, LITTLE, WIDTH, 112.0, true) {
         Ok(w) => {
-            place(&w, 0.24);
+            place(&w, WIDTH, 112.0, 0.24);
             let _ = w.show();
             let _ = w.set_focus();
             let _ = w.emit_to(LITTLE, "little:open", ());
@@ -189,7 +194,7 @@ pub fn ear(app: &AppHandle, state: Option<String>) {
         }
         Some(s) => match floating(app, EAR, 250.0, 56.0, false) {
             Ok(w) => {
-                place(&w, 0.94);
+                place(&w, 250.0, 56.0, 0.94);
                 let _ = w.show();
                 let _ = w.emit_to(EAR, "ear:state", s);
             }
@@ -269,6 +274,9 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 pub fn window_event(w: &Window, e: &WindowEvent) {
     match (w.label(), e) {
         (LITTLE, WindowEvent::Focused(false)) => {
+            if w.is_visible().unwrap_or(false) {
+                w.app_handle().state::<Keys>().0.lock().left = Some(Instant::now());
+            }
             let _ = w.hide();
         }
         ("main", WindowEvent::CloseRequested { api, .. }) => {
