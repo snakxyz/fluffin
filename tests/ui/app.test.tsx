@@ -239,7 +239,7 @@ test("the voice is downloaded only after the size and licence were confirmed", a
 });
 test("a reply is read aloud, without its code, and can be stopped", async () => {
   class Node { buffer: unknown; onended = null; connect() {} start() {} stop() {} }
-  for (const n of ["DynamicsCompressorNode", "GainNode"]) vi.stubGlobal(n, class { connect(x: unknown) { return x; } });
+  for (const n of ["DynamicsCompressorNode", "GainNode", "BiquadFilterNode"]) vi.stubGlobal(n, class { connect(x: unknown) { return x; } });
   vi.stubGlobal("AudioContext", class { currentTime = 0; destination = {}; resume() { return Promise.resolve(); } createGain() { return { gain: { value: 1, setTargetAtTime() {} }, connect(x: unknown) { return x; } }; } createBufferSource() { return new Node(); } createBuffer(_: number, n: number, r: number) { return { duration: n / r, copyToChannel() {} }; } });
   const c = { id: "c1", title: "Sorting", model: model.reference, params: { systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null }, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", snippet: null };
   const { user, of } = await start({
@@ -249,7 +249,8 @@ test("a reply is read aloud, without its code, and can be stopped", async () => 
   await user.click(nav("Chat"));
   await user.click(await screen.findByRole("button", { name: "Read aloud" }));
   await waitFor(() => expect(of("speak").map((x) => x.text)).toEqual(["Congratulations, well done.", "That is all of it."]));
-  expect(of("speak")[0]).toMatchObject({ voice: "F2", lang: "en" });
+  expect(of("speak")[0]).toMatchObject({ voice: "M1", lang: "en" });
+  expect(of("speak")[0].speed).toBeLessThan(0.95);
   await user.click(await screen.findByRole("button", { name: "Stop reading" }));
   expect(await screen.findByRole("button", { name: "Read aloud" })).toBeTruthy();
 });

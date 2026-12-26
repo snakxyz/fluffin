@@ -50,7 +50,7 @@ function Appearance({ s }: { s: S }) {
     </Group>
   );
 }
-const VOICES = [["F1", "Voice 1", "high"], ["F2", "Voice 2", "high, lively"], ["F4", "Voice 3", "high"], ["F3", "Voice 4", "medium high"], ["F5", "Voice 5", "medium"], ["M1", "Voice 6", "medium, lively"], ["M4", "Voice 7", "low"], ["M3", "Voice 8", "low"], ["M2", "Voice 9", "low, lively"], ["M5", "Voice 10", "very low"]] as const;
+const VOICES = [["pombo", "Pombo", "small and furry"], ["F1", "Voice 1", "high"], ["F2", "Voice 2", "high, lively"], ["F4", "Voice 3", "high"], ["F3", "Voice 4", "medium high"], ["F5", "Voice 5", "medium"], ["M1", "Voice 6", "medium, lively"], ["M4", "Voice 7", "low"], ["M3", "Voice 8", "low"], ["M2", "Voice 9", "low, lively"], ["M5", "Voice 10", "very low"]] as const;
 
 function Slider({ label, value, min, max, onSave, onMove }: { label: string; value: number; min: number; max: number; onSave: (v: number) => void; onMove?: (v: number) => void }) {
   const [v, setV] = useState(value);

@@ -118,7 +118,7 @@ impl Default for Settings {
             hat: "none".into(),
             voice_mood: "natural".into(),
             call_model: None,
-            voice: "F2".into(),
+            voice: "pombo".into(),
             voice_speed: 1.05,
             voice_volume: 0.9,
             check_updates: false,
@@ -192,7 +192,7 @@ impl Settings {
         self.instructions = self.instructions.trim().chars().filter(|c| *c == '\n' || !c.is_control()).take(4000).collect();
         self.proxy = clean_proxy(&self.proxy)?;
         one_of(&mut self.default_runtime, &["auto", "ollama", "llamacpp"]);
-        one_of(&mut self.voice, &["F2", "F1", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"]);
+        one_of(&mut self.voice, &["pombo", "F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"]);
         self.voice_speed = if self.voice_speed.is_finite() { self.voice_speed.clamp(0.8, 1.3) } else { 1.05 };
         self.voice_volume = if self.voice_volume.is_finite() { self.voice_volume.clamp(0.0, 1.0) } else { 0.9 };
         self.ui_scale = if self.ui_scale.is_finite() { self.ui_scale.clamp(0.8, 1.5) } else { 1.0 };
@@ -241,10 +241,24 @@ pub fn check_llama_server_path(p: &str) -> Result<()> {
     Ok(())
 }
 
+fn own_voice(db: &Db, mut s: Settings) -> Settings {
+    if !matches!(db.kv_get("own-voice"), Ok(None)) {
+        return s;
+    }
+    s.voice = "pombo".into();
+    if let Err(e) = save(db, &s).and_then(|_| db.kv_set("own-voice", "1")) {
+        tracing::warn!("the new voice was not saved: {e}");
+    }
+    s
+}
 pub fn load(db: &Db) -> Settings {
     let raw: Option<String> = db.kv_get("settings").ok().flatten();
+    if raw.is_none() {
+        let _ = db.kv_set("own-voice", "1");
+    }
     raw.and_then(|s| serde_json::from_str::<Settings>(&s).map_err(|e| tracing::warn!("settings unreadable: {e}")).ok())
         .and_then(|s| s.validate().map_err(|e| tracing::warn!("settings invalid: {e}")).ok())
+        .map(|s| own_voice(db, s))
         .unwrap_or_default()
 }
 
@@ -255,6 +269,19 @@ pub fn save(db: &Db, s: &Settings) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn his_own_voice_comes_once_and_a_later_choice_stays() {
+        let db = Db::open_in_memory().unwrap();
+        save(&db, &Settings { voice: "F2".into(), hat: "crown".into(), ..Default::default() }).unwrap();
+        let s = load(&db);
+        assert_eq!((s.voice.as_str(), s.hat.as_str()), ("pombo", "crown"));
+        save(&db, &Settings { voice: "F4".into(), ..s }).unwrap();
+        assert_eq!(load(&db).voice, "F4");
+        let new = Db::open_in_memory().unwrap();
+        assert_eq!(load(&new).voice, "pombo");
+        save(&new, &Settings { voice: "F1".into(), ..Default::default() }).unwrap();
+        assert_eq!(load(&new).voice, "F1");
+    }
     #[test]
     fn clamps_and_rejects() {
         let s = Settings { theme: "neon".into(), ui_scale: 99.0, max_parallel_downloads: 0, default_context: 9_999_999, ..Default::default() }.validate().unwrap();

@@ -8,7 +8,9 @@ import { toast, useStore } from "./store";
 export const useSpeech = create<{ id: string | null; feeling: Feeling | null }>(() => ({ id: null, feeling: null }));
 
 interface Line { text: string; feeling: Feeling; gap: number }
-interface Sound { from: number; to: number; mouth: Mouth[] }
+interface Sound { from: number; to: number; mouth: Mouth[]; size: number }
+const SMALL = { base: "M1", size: 1.42 };
+export const voiced = (voice: string) => (voice === "pombo" ? SMALL : { base: voice, size: 1 });
 export const MOODS = { natural: { name: "Natural", pace: 1, rest: 1, manner: "" }, lively: { name: "Lively", pace: 1.08, rest: 0.7, manner: " Be upbeat, quick and full of energy." }, gentle: { name: "Gentle", pace: 0.9, rest: 1.7, manner: " Be soft, slow and soothing, like someone speaking late in the evening." } } as const;
 const mood = () => MOODS[useStore.getState().settings.voiceMood] ?? MOODS.natural;
 const RATE = 44100;
@@ -92,9 +94,9 @@ async function make() {
     if (!lg) { toast("The voice cannot read this language.", "bad"); stopSpeaking(); return; }
     lang = l.text.length > 24 || !/^\p{Script=Latin}/u.test(l.text) ? lg : /^(en|es|fr|de|it|pt|nl|pl|tr)$/.test(lang) ? lang : lg;
     try {
-      const pcm = new Int16Array(await api.speak(l.text, s.voice, lang, s.voiceSpeed * (PACE[l.feeling] ?? 1) * mood().pace));
+      const v = voiced(s.voice), pcm = new Int16Array(await api.speak(l.text, v.base, lang, (s.voiceSpeed * (PACE[l.feeling] ?? 1) * mood().pace) / v.size));
       if (mine !== run) return;
-      play(pcm, l, mine);
+      play(pcm, l, mine, v.size);
     } catch (e) {
       if (mine !== run) return;
       stopSpeaking();
@@ -111,19 +113,24 @@ export function level(f: Float32Array): number {
   for (const x of f) if (Math.abs(x) > 0.01) { sum += x * x; n++; }
   return n ? Math.max(0.5, Math.min(6, 0.16 / Math.sqrt(sum / n))) : 1;
 }
-function play(pcm: Int16Array, { feeling, gap }: Line, mine: number) {
+function soft(c: BaseAudioContext, to: AudioNode): AudioNode {
+  const warm = new BiquadFilterNode(c, { type: "peaking", frequency: 320, Q: 0.8, gain: 2 });
+  warm.connect(new BiquadFilterNode(c, { type: "highshelf", frequency: 6500, gain: -3 })).connect(to);
+  return warm;
+}
+function play(pcm: Int16Array, { feeling, gap }: Line, mine: number, size: number) {
   const c = audio(), f = new Float32Array(pcm.length);
   for (let i = 0; i < f.length; i++) f[i] = pcm[i]! / 32768;
-  const mouth = lips(f, RATE), loud = level(f), b = c.createBuffer(1, Math.max(1, f.length), RATE), n = c.createBufferSource();
+  const mouth = lips(f, RATE), loud = level(f), b = c.createBuffer(1, Math.max(1, f.length), Math.round(RATE * size)), n = c.createBufferSource();
   for (let i = 0; i < f.length; i++) f[i] = f[i]! * loud;
   b.copyToChannel(f, 0);
   n.buffer = b;
   if (!bus) { bus = c.createGain(); bus.connect(input!); }
-  n.connect(bus);
+  n.connect(size === 1 ? bus : soft(c, bus));
   const from = Math.max(c.currentTime + 0.04, free);
   n.start(from);
   free = from + b.duration + gap * mood().rest;
-  sounds.push({ from, to: from + b.duration, mouth });
+  sounds.push({ from, to: from + b.duration, mouth, size });
   nodes.push(n);
   timers.push(window.setTimeout(() => mine === run && useSpeech.setState({ feeling }), (from - c.currentTime) * 1000));
   n.onended = () => { if (mine !== run) return; nodes = nodes.filter((x) => x !== n); sounds = sounds.filter((x) => x.to > heard()); void make(); };
@@ -139,7 +146,7 @@ export function mouthNow(): Mouth | null {
   const t = heard();
   for (const s of sounds) {
     if (t < s.from) return SHUT;
-    if (t < s.to) return s.mouth[Math.min(s.mouth.length - 1, Math.floor((t - s.from) / FRAME))] ?? SHUT;
+    if (t < s.to) return s.mouth[Math.min(s.mouth.length - 1, Math.floor(((t - s.from) * s.size) / FRAME))] ?? SHUT;
   }
   return SHUT;
 }

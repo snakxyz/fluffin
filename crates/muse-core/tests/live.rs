@@ -558,3 +558,16 @@ async fn a_real_model_writes_and_runs_code_in_a_call() {
     assert!(said[0].steps.is_empty() && said[0].status == "done");
     assert!(said[1].steps.iter().any(|s| s.function == "run_program" && s.state == "done" && s.result.as_deref().is_some_and(|r| r.contains("29"))));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MUSE_VOICE and VOICE_OUT"]
+async fn voice_samples() {
+    let v = muse_core::voice::Voice::new(muse_core::net::Net::new(false).unwrap(), muse_core::events::Events(Arc::new(muse_core::events::NullSink)), std::env::var("MUSE_VOICE").unwrap().into());
+    let out = std::path::PathBuf::from(std::env::var("VOICE_OUT").unwrap());
+    let text = "Hi, I'm Pombo! I missed you. Shall we make something fun together?";
+    for job in std::env::var("VOICE_JOBS").unwrap().split(',') {
+        let (voice, size) = job.split_once(':').unwrap();
+        let size: f32 = size.parse().unwrap();
+        std::fs::write(out.join(format!("{voice}-{size}.raw")), v.speak(text, voice, "en", 1.05 / size).await.unwrap()).unwrap();
+    }
+}

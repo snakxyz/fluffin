@@ -197,7 +197,7 @@ impl Voice {
         if !self.status().installed {
             return Err(Error::NotFound("The voice is not installed.".into()));
         }
-        let (engine, dir, text, speed) = (self.engine.clone(), self.dir.clone(), prepare(text, lang), speed.clamp(0.7, 1.4));
+        let (engine, dir, text, speed) = (self.engine.clone(), self.dir.clone(), prepare(text, lang), speed.clamp(0.66, 1.4));
         let out = tokio::task::spawn_blocking(move || {
             let mut g = engine.lock();
             if g.is_none() {
