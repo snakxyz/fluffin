@@ -49,6 +49,13 @@ pub struct Settings {
     pub companion: bool,
     pub read_aloud: bool,
     pub simple: bool,
+    pub pombo_key: Option<String>,
+    pub talk_key: Option<String>,
+    pub stay: bool,
+    pub say_reminders: bool,
+    pub fur: String,
+    pub hat: String,
+    pub voice_mood: String,
     pub call_model: Option<String>,
     pub voice: String,
     pub voice_speed: f64,
@@ -96,6 +103,13 @@ impl Default for Settings {
             companion: true,
             read_aloud: false,
             simple: true,
+            pombo_key: Some("Ctrl+Shift+Space".into()),
+            talk_key: None,
+            stay: false,
+            say_reminders: true,
+            fur: "honey".into(),
+            hat: "none".into(),
+            voice_mood: "natural".into(),
             call_model: None,
             voice: "F2".into(),
             voice_speed: 1.05,
@@ -155,6 +169,9 @@ impl Settings {
         one_of(&mut self.theme, &["dark", "light", "system"]);
         one_of(&mut self.animation, &["full", "reduced", "off"]);
         one_of(&mut self.gpu_offload, &["auto", "max", "custom", "off"]);
+        one_of(&mut self.fur, &["honey", "peach", "rose", "lilac", "sky", "mint", "snow", "coal"]);
+        one_of(&mut self.hat, &["none", "beanie", "party", "top", "crown", "flower"]);
+        one_of(&mut self.voice_mood, &["natural", "lively", "gentle"]);
         one_of(&mut self.thinking, &["quick", "short", "full"]);
         self.connections = self.connections.clamp(1, 16);
         self.delete_after_days = self.delete_after_days.min(3650);

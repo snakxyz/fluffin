@@ -9,6 +9,8 @@ export const useSpeech = create<{ id: string | null; feeling: Feeling | null }>(
 
 interface Line { text: string; feeling: Feeling; gap: number }
 interface Sound { from: number; to: number; mouth: Mouth[] }
+export const MOODS = { natural: { name: "Natural", pace: 1, rest: 1, manner: "" }, lively: { name: "Lively", pace: 1.08, rest: 0.7, manner: " Be upbeat, quick and full of energy." }, gentle: { name: "Gentle", pace: 0.9, rest: 1.7, manner: " Be soft, slow and soothing, like someone speaking late in the evening." } } as const;
+const mood = () => MOODS[useStore.getState().settings.voiceMood] ?? MOODS.natural;
 const RATE = 44100;
 const AHEAD = 2;
 
@@ -90,7 +92,7 @@ async function make() {
     if (!lg) { toast("The voice cannot read this language.", "bad"); stopSpeaking(); return; }
     lang = l.text.length > 24 || !/^\p{Script=Latin}/u.test(l.text) ? lg : /^(en|es|fr|de|it|pt|nl|pl|tr)$/.test(lang) ? lang : lg;
     try {
-      const pcm = new Int16Array(await api.speak(l.text, s.voice, lang, s.voiceSpeed * (PACE[l.feeling] ?? 1)));
+      const pcm = new Int16Array(await api.speak(l.text, s.voice, lang, s.voiceSpeed * (PACE[l.feeling] ?? 1) * mood().pace));
       if (mine !== run) return;
       play(pcm, l, mine);
     } catch (e) {
@@ -120,7 +122,7 @@ function play(pcm: Int16Array, { feeling, gap }: Line, mine: number) {
   n.connect(bus);
   const from = Math.max(c.currentTime + 0.04, free);
   n.start(from);
-  free = from + b.duration + gap;
+  free = from + b.duration + gap * mood().rest;
   sounds.push({ from, to: from + b.duration, mouth });
   nodes.push(n);
   timers.push(window.setTimeout(() => mine === run && useSpeech.setState({ feeling }), (from - c.currentTime) * 1000));

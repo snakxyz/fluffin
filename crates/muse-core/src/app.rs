@@ -39,6 +39,7 @@ pub struct Muse {
     pub voice: crate::voice::Voice,
     pub extensions: Arc<crate::extensions::Extensions>,
     pub workspaces: Arc<crate::workspaces::Workspaces>,
+    pub reminders: crate::reminders::Reminders,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -87,6 +88,8 @@ pub struct SendRequest {
     pub content: String,
     #[serde(default)]
     pub images: Vec<String>,
+    #[serde(default)]
+    pub documents: Vec<crate::documents::Document>,
 }
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -114,6 +117,7 @@ impl Muse {
         let workspaces = Arc::new(crate::workspaces::Workspaces::new(db.clone(), extensions.clone()));
         let me = Arc::new(Self {
             workspaces: workspaces.clone(),
+            reminders: crate::reminders::Reminders::new(db.clone(), events.clone()),
             catalog: Arc::new(Catalog::new(db.clone(), net.clone(), events.clone(), endpoints)?),
             downloads: Downloads::new(db.clone(), net.clone(), events.clone(), settings.clone())?,
             ollama: Arc::new(Ollama::new(net.clone(), settings.clone())),
@@ -132,6 +136,16 @@ impl Muse {
             install_plan: Default::default(),
             extensions,
             paths, db, events, net, settings,
+        });
+        let w = Arc::downgrade(&me);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                let Some(m) = w.upgrade() else { return };
+                if let Err(e) = m.reminders.ring(chrono::Utc::now()) {
+                    tracing::error!("reminders could not be checked: {e}");
+                }
+            }
         });
         let w = Arc::downgrade(&me);
         tokio::spawn(async move {
@@ -543,7 +557,7 @@ impl Muse {
 
     pub fn send(&self, r: SendRequest) -> Result<(Message, Message)> {
         let (rt, model) = self.chat_model(&r.conversation_id)?;
-        let u = self.chats.add_user(&r.conversation_id, &r.content, r.images)?;
+        let u = self.chats.add_user_with(&r.conversation_id, &r.content, r.images, r.documents)?;
         Ok((u, self.chats.generate(&r.conversation_id, rt, &model)?))
     }
     pub async fn warm(&self, conv: &str) -> Result<()> {

@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../lib/api";
 import { bytes, plain } from "../lib/format";
 import { openMicrophone, Turns, wav, type Microphone } from "../lib/listen";
-import { beginSpeaking, hear, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
+import { readWish, when } from "../lib/remind";
+import { beginSpeaking, hear, MOODS, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
 import { callModel, emptyParams, go, installVoice, usableModels, useStore } from "../lib/store";
 import type { HearingStatus, Message } from "../lib/types";
 import { Companion } from "./Companion";
@@ -110,6 +111,14 @@ function Live() {
           if (!text) return setPhase("listening");
           setHeard(text);
           setSaid("");
+          const w = readWish(text);
+          if (w) {
+            const r = await api.addReminder(w.text, w.at.toISOString(), w.repeat), say = `Okay! I will remind you ${when(r.at)}.`;
+            if (s.over || turn !== s.turn) return;
+            setSaid(say);
+            setPhase("talking");
+            return speakText("call", say);
+          }
           for (let i = 0; s.busy && i < 60; i++) await new Promise((r) => setTimeout(r, 50));
           if (s.over || turn !== s.turn) return;
           s.busy = s.used = true;
@@ -147,7 +156,7 @@ function Live() {
         const texts = new Map<string, string>();
         const [m, c] = await Promise.all([
           openMicrophone((f) => { if (s.over) return; turns.push(f, !!useSpeech.getState().id); beat.current = Math.max(beat.current, turns.loudness); }),
-          api.createConversation(reference, { ...emptyParams(), systemPrompt: MANNER, maxTokens: 260, thinking: "none", plain: true }),
+          api.createConversation(reference, { ...emptyParams(), systemPrompt: MANNER + (MOODS[useStore.getState().settings.voiceMood]?.manner ?? ""), maxTokens: 260, thinking: "none", plain: true }),
           api.startHearing(),
         ]);
         if (s.over) return m.stop();

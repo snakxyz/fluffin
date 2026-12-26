@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { drawFace, LOOKS, SHUT, type Feeling, type Look, type Mouth, type Spot } from "../lib/face";
-import { drawFur, furIsCostly, type Coat, type Part } from "../lib/fur";
+import { css, drawFur, furIsCostly, furOf, type Coat, type Part } from "../lib/fur";
+import { drawHat } from "../lib/hats";
 import { fit, loop, still } from "../lib/paint";
 
 export interface FluffProps {
@@ -10,6 +11,8 @@ export interface FluffProps {
   mouth?: () => Mouth | null;
   roam?: number;
   onPoke?: () => void;
+  fur?: string;
+  hat?: string;
   className?: string;
 }
 
@@ -33,7 +36,7 @@ export function Fluff(props: FluffProps) {
   const now = useRef(props);
   const wake = useRef(() => {});
   now.current = props;
-  useEffect(() => wake.current(), [props.feeling]);
+  useEffect(() => wake.current(), [props.feeling, props.fur, props.hat]);
   useEffect(() => {
     const el = canvas.current!;
     const look = Object.fromEntries(KEYS.map((k) => [k, new Spring(LOOKS[now.current.feeling][k], k === "open" ? 420 : 150, k === "open" ? 34 : 15)])) as Record<keyof Look, Spring>;
@@ -130,7 +133,7 @@ export function Fluff(props: FluffProps) {
         { at: [0.36, -0.98 + lift(Math.PI), 0.2 - Math.cos(step) * 0.12 * pace], size: [0.22, 0.14, 0.27], fur: 0.09, pale: 0.55 },
       ];
       const dir = (a: number, c: number): [number, number, number] => [a, c, Math.sqrt(Math.max(0, 1 - a * a - c * c))];
-      const coat: Coat = { parts, yaw: s.yaw.x, pitch: s.pitch.x, roll: 0, sway: [s.sx.x * 1.6 + Math.sin(t * 1.7) * 0.05, s.sy.x, 0], touch: [mx, my, s.touch.x], marks: [dir(-0.36, 0.03), dir(0.36, 0.03), dir(0, -0.235)] };
+      const coat: Coat = { parts, yaw: s.yaw.x, pitch: s.pitch.x, roll: 0, sway: [s.sx.x * 1.6 + Math.sin(t * 1.7) * 0.05, s.sy.x, 0], touch: [mx, my, s.touch.x], marks: [dir(-0.36, 0.03), dir(0.36, 0.03), dir(0, -0.235)], colour: furOf(p.fur) };
 
       el.style.transform = x ? `translateX(${x.toFixed(1)}px)` : "";
       g.clearRect(0, 0, w, h);
@@ -155,6 +158,10 @@ export function Fluff(props: FluffProps) {
         return { x: P[0]! * R, y: -P[1]! * R, sx: Math.max(0.05, n[2]! / Math.hypot(n[0]!, n[2]!)), sy: Math.max(0.05, n[2]! / Math.hypot(n[1]!, n[2]!)), seen: n[2]! };
       };
       drawFace(g, R, face, mouth, [s.ex.x, s.ey.x], at);
+      if (p.hat && p.hat !== "none") {
+        const top = 0.93 + 0.06, tilt = coat.pitch;
+        drawHat(g, p.hat, R, Math.sin(coat.yaw) * Math.sin(tilt) * top * R, -Math.cos(tilt) * top * R, -coat.yaw * 0.12 - s.sx.x * 0.12, coat.yaw, tilt);
+      }
       g.restore();
 
       if (asleep && !calm) zzz(g, cx + R * 0.7, foot - R * 2.3, R, t);
@@ -196,7 +203,8 @@ function plain(g: CanvasRenderingContext2D, R: number, c: Coat) {
     const [x, y, a, b] = [p.at[0] * R, -p.at[1] * R, (p.size[0] + p.fur * 0.5) * R, (p.size[1] + p.fur * 0.5) * R];
     g.save(); g.translate(x, y); g.rotate(-(p.turn ?? 0));
     const s = g.createRadialGradient(-a * 0.3, -b * 0.4, 0, 0, 0, Math.max(a, b) * 1.1);
-    s.addColorStop(0, "#ffd76a"); s.addColorStop(1, "#dc951f");
+    const colour = c.colour ?? furOf();
+    s.addColorStop(0, css(colour.tip)); s.addColorStop(1, css(colour.inner));
     g.fillStyle = s; g.beginPath(); g.ellipse(0, 0, a, b, 0, 0, 7); g.fill();
     if (!i) { g.fillStyle = "#fbe8c4"; g.beginPath(); g.ellipse(Math.sin(c.yaw) * R * 0.8, R * 0.22, R * 0.62, R * 0.55, 0, 0, 7); g.fill(); }
     g.restore();

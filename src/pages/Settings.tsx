@@ -1,3 +1,6 @@
+import { css, FURS, type FurName } from "../lib/fur";
+import { HATS } from "../lib/hats";
+import { KeyField } from "../components/KeyField";
 import { FolderOpen, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Companion } from "../components/Companion";
@@ -8,9 +11,9 @@ import { Select } from "../components/Select";
 import { Bar, Button, Confirm, Empty, IconButton, Notice, Panel, Segmented, Toggle, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { UNKNOWN, ago, bytes, percent, plain, time } from "../lib/format";
-import { setVolume, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
+import { MOODS, setVolume, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
 import { attempt, refreshRecommendations, refreshVoice, scan, toast, updateSettings, usableModels, useStore } from "../lib/store";
-import type { AppInfo, Contact, Settings as S, UpdateInfo } from "../lib/types";
+import type { HearingStatus, AppInfo, Contact, Settings as S, UpdateInfo } from "../lib/types";
 import { THINK } from "./Chat";
 import { engineName } from "./Models";
 
@@ -53,6 +56,23 @@ function Slider({ label, value, min, max, onSave, onMove }: { label: string; val
   const save = () => v !== value && onSave(v);
   return <><input type="range" aria-label={label} className="w-44 accent-(--color-accent)" min={min} max={max} step={0.05} value={v} onChange={(e) => { setV(+e.target.value); onMove?.(+e.target.value); }} onPointerUp={save} onKeyUp={save} onBlur={save} /><span className="tnum w-12 text-right text-sm text-muted">{percent(v * 100)}</span></>;
 }
+function Anywhere({ s }: { s: S }) {
+  const [problems, setProblems] = useState<string[]>([]);
+  const [hearing, setHearing] = useState<HearingStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const look = () => { void api.keyProblems().then(setProblems, () => {}); void api.hearingStatus().then(setHearing, () => {}); };
+  useEffect(look, [s.pomboKey, s.talkKey]);
+  const get = async () => { setBusy(true); await attempt(api.setupHearing()); setBusy(false); look(); };
+  return (
+    <Group title="In any program">
+      {problems.map((p) => <Notice key={p} tone="warn">{p}</Notice>)}
+      <Row title="Ask Pombo" hint="These keys open his small window over whatever you are doing. Press them again to close it."><KeyField label="Ask Pombo" value={s.pomboKey} onSave={(pomboKey) => void updateSettings({ pomboKey })} /></Row>
+      <Row title="Talk to type" hint="Hold the keys and speak. When you let go, your words are typed where the cursor is. The microphone is on only while you hold them, and nothing leaves this computer."><KeyField label="Talk to type" value={s.talkKey} onSave={(talkKey) => void updateSettings({ talkKey })} /></Row>
+      {s.talkKey && hearing && !hearing.ready && <Row title="Pombo's hearing" hint={`Talk to type needs it. Downloads ${bytes(hearing.download)} once, from Hugging Face and GitHub.`}><Button variant="primary" busy={busy} disabled={s.localOnly} onClick={get}>Download {bytes(hearing.download)}</Button></Row>}
+      <Row title="Stay by the clock" hint="Closing the window keeps Muse AI running, so the keys still work. Quit from its icon by the clock."><Toggle label="Stay by the clock" checked={s.stay} onChange={(stay) => updateSettings({ stay })} /></Row>
+    </Group>
+  );
+}
 function CompanionTab({ s }: { s: S }) {
   const v = useStore((x) => x.voice), job = useStore((x) => x.voiceJob);
   const models = usableModels(useStore((x) => x.local));
@@ -64,7 +84,10 @@ function CompanionTab({ s }: { s: S }) {
       {s.companion && <Companion size={200} className="-mt-10 mb-3! -ml-6" />}
       <Group title="Pombo">
         <Row title="Show Pombo" hint="The fluffy one on Home and in chats. His face follows what the model does and the words in its reply. Stroke him, or click him."><Toggle label="Show Pombo" checked={s.companion} onChange={(companion) => updateSettings({ companion })} /></Row>
+        <Row title="Colour"><div role="radiogroup" aria-label="Colour" className="flex gap-2">{(Object.keys(FURS) as FurName[]).map((k) => <button key={k} type="button" role="radio" aria-checked={s.fur === k} aria-label={FURS[k].name} data-tip={FURS[k].name} onClick={() => void updateSettings({ fur: k })} className={cx("size-8 rounded-full ring-offset-2 ring-offset-bg transition-[box-shadow,transform] active:scale-90", s.fur === k ? "ring-2 ring-text" : "hover:ring-2 hover:ring-line")} style={{ background: css(FURS[k].colour.tip) }} />)}</div></Row>
+        <Row title="Hat"><Select label="Hat" className="min-w-52" value={s.hat} options={Object.entries(HATS).map(([value, label]) => ({ value: value as string, label }))} onChange={(hat) => void updateSettings({ hat })} /></Row>
       </Group>
+      <Anywhere s={s} />
       <Group title="Calls">
         <Row title="Model for calls" hint="Automatic uses your usual model if it is quick here, and otherwise the best quick one you have."><Select label="Model for calls" className="min-w-52" value={s.callModel ?? ""} options={[{ value: "", label: "Automatic" }, ...models.map((m) => ({ value: m.reference, label: plain(m.name) }))]} onChange={(r) => void updateSettings({ callModel: r || null })} /></Row>
       </Group>
@@ -76,6 +99,7 @@ function CompanionTab({ s }: { s: S }) {
         ) : <>
           <Row title="Read chat replies aloud" hint="Off: he talks only in calls and when you click him. On: he also reads what he writes in chats."><Toggle label="Read chat replies aloud" checked={s.readAloud} onChange={(readAloud) => { if (!readAloud) stopSpeaking(); void updateSettings({ readAloud }); }} /></Row>
           <Row title="Voice"><Select label="Voice" className="min-w-52" value={s.voice} options={VOICES.map(([value, label, hint]) => ({ value: value as string, label, hint }))} onChange={(voice) => { stopSpeaking(); void updateSettings({ voice }); }} /><Button onClick={say}>{talking ? "Stop" : "Listen"}</Button></Row>
+          <Row title="Mood" hint="Changes how quickly he speaks, his pauses, and how he words things in calls."><Segmented label="Mood" value={s.voiceMood} onChange={(voiceMood) => { stopSpeaking(); void updateSettings({ voiceMood }); }} options={(Object.keys(MOODS) as (keyof typeof MOODS)[]).map((k) => [k, MOODS[k].name])} /></Row>
           <Row title="Speed"><Slider label="Speed" value={s.voiceSpeed} min={0.8} max={1.3} onSave={(voiceSpeed) => updateSettings({ voiceSpeed })} /></Row>
           <Row title="Volume"><Slider label="Volume" value={s.voiceVolume} min={0} max={1} onMove={setVolume} onSave={(voiceVolume) => updateSettings({ voiceVolume })} /></Row>
           <Row title="Voice files" hint={<>Supertonic 3 by Supertone, OpenRAIL-M licence. {v.folder}</>}><Button variant="ghost" onClick={() => attempt(api.openLink(v.license))}>Licence</Button><Button onClick={() => setGone(true)}>Remove</Button></Row>

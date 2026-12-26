@@ -3,6 +3,8 @@ pub mod bench;
 pub mod catalog;
 pub mod chat;
 pub mod compat;
+pub mod documents;
+pub mod reminders;
 pub mod db;
 pub mod diag;
 pub mod downloads;

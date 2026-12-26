@@ -20,7 +20,7 @@ export function Intro() {
     <div data-out={phase === "out"} className="intro fixed inset-0 z-50 overflow-hidden" onPointerDown={() => setPhase("out")}>
       {BARS.map((i) => <span key={i} aria-hidden className="shutter" style={{ "--i": i } as CSSProperties} />)}
       <div className="intro-words absolute inset-0 flex flex-col items-center justify-center">
-        {s.companion && <Fluff size={230} feeling={phase === "in" ? "excited" : "happy"} className="pop" />}
+        {s.companion && <Fluff size={230} fur={s.fur} hat={s.hat} feeling={phase === "in" ? "excited" : "happy"} className="pop" />}
         <p className="display mt-2 flex overflow-hidden pb-2 text-5xl">{greeting().split(" ").map((w, i) => <span key={i} className="word mr-[0.24em] inline-block" style={{ "--i": i } as CSSProperties}>{w}</span>)}</p>
       </div>
     </div>

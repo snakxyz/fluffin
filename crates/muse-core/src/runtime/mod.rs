@@ -135,6 +135,7 @@ pub struct ChatStats {
     pub finish: Option<String>,
     pub context: Option<u64>,
     pub trimmed: usize,
+    pub parts: Option<(usize, usize)>,
 }
 
 pub type OnChunk<'a> = &'a mut (dyn FnMut(Chunk) + Send);

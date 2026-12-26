@@ -1,11 +1,12 @@
+use crate::keys;
 use muse_core::{
     app::*, bench::BenchResult, catalog::{recommend::Recommendation, *}, chat::*, diag, downloads::Job, error::*, hearing::{Heard, HearingStatus}, media::{Creation, MakeProgress, MakeRequest, MediaModel}, net::Contact, skills::{Found, Skill}, extensions::{Custom, Extension}, hardware::HardwareReport, perf::Sample,
-    runtime::{install, RuntimeStatus}, settings::Settings, voice::VoiceStatus, workspaces::Workspace,
+    runtime::{install, RuntimeStatus}, reminders::{Reminder, Repeat}, settings::Settings, voice::VoiceStatus, workspaces::Workspace,
 };
 use serde::Serialize;
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
 
@@ -28,6 +29,7 @@ expose![
     best_for, catalog_more, search_online, media_models, make_media, cancel_media, media_progress, list_creations, creation_file, creation_preview, save_creation, delete_creation,
     hearing_status, setup_hearing, start_hearing, stop_hearing, hear, list_skills, look_for_skills, add_skill, enable_skill, remove_skill, contacts, forget_contacts,
     check_update, logs, open_folder, export_diagnostics, open_link, pick_folder, list_workspaces, save_workspace, remove_workspace, open_workspace, undo_change, pick_llama_server,
+    list_reminders, add_reminder, remove_reminder, finish_reminder, delay_reminder, read_document, key_problems, hide_little, little_height, open_chat, show_ear, type_text,
 ];
 
 #[derive(Serialize)]
@@ -49,8 +51,18 @@ fn get_settings(m: M<'_>) -> Settings {
 }
 #[tauri::command]
 async fn set_settings(app: AppHandle, m: M<'_>, settings: Settings) -> Result<Settings> {
-    let s = m.set_settings(settings)?;
-    if let Some(w) = app.get_webview_window("main") {
+    let settings = settings.validate()?;
+    let before = m.settings.read().clone();
+    keys::apply(&app, &settings)?;
+    let s = match m.set_settings(settings) {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = keys::apply(&app, &before);
+            return Err(e);
+        }
+    };
+    keys::stay(&app, s.stay);
+    for w in app.webview_windows().values() {
         let _ = w.set_content_protected(s.hide_from_capture);
     }
     Ok(s)
@@ -514,4 +526,63 @@ async fn save_text(app: &AppHandle, title: &str, name: &str, ext: &str, text: St
     let Some(p) = path_of(rx.await.ok().flatten()) else { return Ok(None) };
     std::fs::write(&p, text)?;
     Ok(Some(p.to_string_lossy().into()))
+}
+
+#[tauri::command]
+fn key_problems(app: AppHandle) -> Vec<String> {
+    keys::problems(&app)
+}
+#[tauri::command]
+fn hide_little(app: AppHandle) {
+    keys::hide_little(&app);
+}
+#[tauri::command]
+fn little_height(app: AppHandle, height: f64) {
+    keys::little_height(&app, height);
+}
+#[tauri::command]
+fn open_chat(app: AppHandle, id: String) {
+    keys::hide_little(&app);
+    keys::reveal(&app);
+    let _ = app.emit_to("main", "chat:open", id);
+}
+#[tauri::command]
+async fn show_ear(app: AppHandle, state: Option<String>) {
+    keys::ear(&app, state);
+}
+#[tauri::command]
+async fn type_text(app: AppHandle, text: String) -> Result<()> {
+    tokio::task::spawn_blocking(move || keys::type_text(&app, &text)).await.map_err(|e| Error::Runtime(e.to_string()))?
+}
+
+#[tauri::command]
+async fn read_document(request: tauri::ipc::Request<'_>) -> Result<muse_core::documents::Document> {
+    let bad = || Error::Invalid("That file cannot be used.".into());
+    let name = request.headers().get("name").and_then(|v| v.to_str().ok()).ok_or_else(bad)?;
+    let name = url::form_urlencoded::parse(format!("n={name}").as_bytes()).next().map(|x| x.1.into_owned()).ok_or_else(bad)?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err(bad()) };
+    let bytes = bytes.clone();
+    tokio::task::spawn_blocking(move || muse_core::documents::read(&name, &bytes)).await.map_err(|e| Error::Runtime(e.to_string()))?
+}
+
+#[tauri::command]
+fn list_reminders(m: M<'_>) -> Result<Vec<Reminder>> {
+    m.reminders.list()
+}
+#[tauri::command]
+fn add_reminder(m: M<'_>, text: String, at: String, repeat: Repeat) -> Result<Reminder> {
+    let at = chrono::DateTime::parse_from_rfc3339(&at).map_err(|_| Error::Invalid("That is not a time.".into()))?;
+    m.reminders.add(&text, at.to_utc(), repeat)
+}
+#[tauri::command]
+fn remove_reminder(m: M<'_>, id: String) -> Result<()> {
+    m.reminders.remove(&id)
+}
+#[tauri::command]
+fn finish_reminder(m: M<'_>, id: String) -> Result<()> {
+    m.reminders.done(&id)
+}
+#[tauri::command]
+fn delay_reminder(m: M<'_>, id: String, minutes: u32) -> Result<()> {
+    m.reminders.later(&id, minutes)
 }

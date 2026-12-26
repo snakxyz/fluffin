@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod commands;
+mod keys;
 
 use muse_core::{app::*, catalog::Endpoints, diag, events::EventSink};
 use std::sync::Arc;
@@ -24,12 +25,11 @@ impl EventSink for Window {
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
-            }
+            keys::reveal(app);
         }))
+        .plugin(keys::plugin())
+        .manage(keys::Keys::default())
+        .on_window_event(keys::window_event)
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
@@ -48,7 +48,9 @@ fn main() {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_content_protected(muse.settings.read().hide_from_capture);
             }
+            let settings = muse.settings.read().clone();
             app.manage(muse);
+            keys::start(app.handle(), &settings);
             Ok(())
         })
         .build(tauri::generate_context!())

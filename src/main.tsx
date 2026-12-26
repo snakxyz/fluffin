@@ -1,7 +1,17 @@
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
-import { boot } from "./lib/store";
+import { App, useAppearance } from "./App";
+import { boot, bootEar, bootLittle, useStore } from "./lib/store";
 import "./styles.css";
+import { Ear } from "./windows/Ear";
+import { Little } from "./windows/Little";
 
-void boot();
-createRoot(document.getElementById("root")!).render(<App />);
+const small = { "#pombo": [Little, bootLittle], "#ear": [Ear, bootEar] } as const;
+const mine: (typeof small)[keyof typeof small] | undefined = small[location.hash as keyof typeof small];
+function Small() {
+  const settings = useStore((s) => s.settings);
+  useAppearance(settings);
+  const View = mine?.[0];
+  return settings && View ? <View /> : null;
+}
+void (mine?.[1] ?? boot)();
+createRoot(document.getElementById("root")!).render(mine ? <Small /> : <App />);

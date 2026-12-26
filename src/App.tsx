@@ -14,6 +14,8 @@ import { Pulse } from "./components/brand";
 import { Tooltips } from "./components/Tooltip";
 import { Notice, Toasts } from "./components/ui";
 import { go, startChat, updateSettings, useStore, type Page } from "./lib/store";
+import { RemindersDialog, Ringing } from "./components/Reminders";
+import { talkToType } from "./lib/talk";
 import type { Settings } from "./lib/types";
 import { Benchmarks } from "./pages/Benchmarks";
 import { Chat } from "./pages/Chat";
@@ -27,7 +29,7 @@ import { Workspaces } from "./pages/Workspaces";
 
 const PAGES: Record<Page, ComponentType> = { home: Home, explore: Explore, create: Create, models: Models, chat: Chat, workspaces: Workspaces, performance: Performance, benchmarks: Benchmarks, settings: SettingsPage };
 
-function useAppearance(s: Settings | null) {
+export function useAppearance(s: Settings | null) {
   useEffect(() => {
     if (!s) return;
     const root = document.documentElement;
@@ -95,6 +97,7 @@ export function App() {
   const { ready, fatal, settings, page } = useStore();
   useAppearance(settings);
   useShortcuts();
+  useEffect(() => talkToType(), []);
   useBlur(settings?.blurUnfocused ?? false);
   const View = PAGES[page];
   const at = tabOf(page);
@@ -133,6 +136,8 @@ export function App() {
       <Toasts />
       <VoiceDialog />
       <Finder />
+      <RemindersDialog />
+      <Ringing />
       <Call />
       <Tooltips />
       {settings.onboarded && <Intro />}

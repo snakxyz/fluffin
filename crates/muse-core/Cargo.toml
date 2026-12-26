@@ -13,6 +13,8 @@ libloading = "0.8"
 nvml-wrapper = "0.13"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"] }
 parking_lot = "0.12"
+pdf-extract = "0.12"
+quick-xml = "0.41"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "json", "stream", "query", "socks"] }
 rusqlite = { version = "0.44", features = ["bundled"] }

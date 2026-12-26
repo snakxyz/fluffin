@@ -1,0 +1,25 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "pombo",
+  "description": "What Pombo's small window may do: ask one model and show the answer.",
+  "windows": [
+    "pombo"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-settings",
+    "allow-get-hardware",
+    "allow-local-models",
+    "allow-voice-status",
+    "allow-create-conversation",
+    "allow-send-message",
+    "allow-stop-generation",
+    "allow-delete-conversation",
+    "allow-warm-call",
+    "allow-hide-little",
+    "allow-little-height",
+    "allow-add-reminder",
+    "allow-open-chat"
+  ]
+}

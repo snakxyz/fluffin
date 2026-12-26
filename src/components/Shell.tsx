@@ -1,5 +1,6 @@
+import { RemindersButton } from "./Reminders";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Copy, CornerDownLeft, Download, MessageSquare, Minus, Phone, Plus, ScanLine, Search, Square, Target, X } from "lucide-react";
+import { Bell, Copy, CornerDownLeft, Download, MessageSquare, Minus, Phone, Plus, ScanLine, Search, Square, Target, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
@@ -99,6 +100,7 @@ export function TopBar({ bare }: { bare?: boolean }) {
           <div data-tauri-drag-region className="h-full flex-1" />
           {engine.text && <button type="button" onClick={() => go("models")} className="rise tnum mr-2 hidden text-sm whitespace-nowrap text-faint transition-colors hover:text-text lg:block" key={engine.key}>{engine.text}</button>}
           <IconButton label="Search (Ctrl K)" onClick={() => useStore.setState({ palette: true })}><Search size={16} /></IconButton>
+          <RemindersButton />
           <IconButton label={active.length ? `Downloads, ${pct}% done` : "Downloads"} active={downloadsOpen} className="mr-1 w-auto min-w-9 px-2.5" onClick={() => useStore.setState({ downloadsOpen: !downloadsOpen })}>
             <Download size={16} />
             {active.length > 0 && <Roll className="ml-1.5 text-xs font-medium text-text">{`${pct}%`}</Roll>}
@@ -139,6 +141,7 @@ export function Palette() {
       { id: "new", group: "Actions", label: "New conversation", icon: <Plus size={15} className="mx-1 text-faint" />, run: () => void startChat(null) },
       { id: "best", group: "Actions", label: "Find my best model", icon: <Target size={15} className="mx-1 text-faint" />, run: () => useStore.setState({ finder: "" }) },
       { id: "call", group: "Actions", label: "Call Pombo", icon: <Phone size={15} className="mx-1 text-faint" />, run: () => useStore.setState({ calling: true }) },
+      { id: "remind", group: "Actions", label: "Reminders", icon: <Bell size={15} className="mx-1 text-faint" />, run: () => useStore.setState({ remindersOpen: true }) },
       { id: "scan", group: "Actions", label: "Rescan hardware", icon: <ScanLine size={15} className="mx-1 text-faint" />, run: () => { go("home"); void scan(); } },
     ].filter((i) => i.label.toLowerCase().includes(low));
     return [

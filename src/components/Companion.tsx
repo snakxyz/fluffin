@@ -16,6 +16,7 @@ export function Companion({ size, roam, live = false, reply, trouble, typing, as
 }) {
   const speaking = useSpeech((s) => s.id != null);
   const said = useSpeech((s) => s.feeling);
+  const fur = useStore((s) => s.settings?.fur), hat = useStore((s) => s.settings?.hat);
   const talks = useStore((s) => !!s.voice?.installed);
   const mood = useMemo(() => feel(reply?.trimEnd().split(/(?<=[.!?…])\s+|\n+/).slice(-2).join(" ") ?? ""), [reply]);
   const [fresh, setFresh] = useState(false);
@@ -39,7 +40,7 @@ export function Companion({ size, roam, live = false, reply, trouble, typing, as
   }, []);
   const feeling: Feeling = asleep ? "sleepy" : trouble ? "worried" : speaking && said ? said : live ? (reply ? mood : "thinking") : fresh ? mood : typing ? "curious" : doze ? "sleepy" : "calm";
   const poke = () => { if (talks && !live && !useSpeech.getState().id) speakText("hello", POKED[Math.floor(Math.random() * POKED.length)]!); };
-  return <Fluff size={size} feeling={feeling} beat={beat} mouth={speaking ? mouthNow : undefined} roam={roam} onPoke={poke} className={className} />;
+  return <Fluff size={size} fur={fur} hat={hat} feeling={feeling} beat={beat} mouth={speaking ? mouthNow : undefined} roam={roam} onPoke={poke} className={className} />;
 }
 
 export function VoiceDialog() {

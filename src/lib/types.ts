@@ -80,6 +80,13 @@ export interface Settings {
   companion: boolean;
   readAloud: boolean;
   simple: boolean;
+  pomboKey: string | null;
+  talkKey: string | null;
+  stay: boolean;
+  sayReminders: boolean;
+  fur: string;
+  hat: string;
+  voiceMood: "natural" | "lively" | "gentle";
   callModel: string | null;
   voice: string;
   voiceSpeed: number;
@@ -262,8 +269,13 @@ export interface ChatStats {
   finish: string | null;
   context: number | null;
   trimmed: number;
+  parts?: [number, number] | null;
 }
-export interface Message { id: string; conversationId: string; seq: number; role: "user" | "assistant"; content: string; reasoning: string | null; images: string[]; model: string | null; stats: ChatStats | null; status: string; createdAt: string; steps: Step[] }
+export type Repeat = "never" | "daily" | "weekly" | "monthly";
+export interface Reminder { id: string; text: string; at: string; repeat: Repeat; ringing: boolean }
+export interface Document { name: string; pages: string[]; numbered: boolean; words: number }
+export interface DocumentInfo { name: string; pages: number | null; words: number }
+export interface Message { documents?: DocumentInfo[]; id: string; conversationId: string; seq: number; role: "user" | "assistant"; content: string; reasoning: string | null; images: string[]; model: string | null; stats: ChatStats | null; status: string; createdAt: string; steps: Step[] }
 export interface Step { id: string; function: string; extension: string; title: string; args: string; reads: boolean; state: "asking" | "running" | "done" | "failed" | "refused" | "stopped"; result: string | null; at: number; change?: Change | null }
 export interface Extension {
   id: string; name: string; maker: string | null; about: string | null; url: string | null; license: string | null;

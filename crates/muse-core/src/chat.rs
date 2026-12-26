@@ -1,4 +1,4 @@
-use crate::{skills::Skills, db::Db, error::*, events::Events, extensions::{self, Extensions, Offer}, perf::Live, runtime::*, settings::Settings, util::*, workspaces::{self, Change, Workspace, Workspaces}};
+use crate::{skills::Skills, db::Db, documents::{self, Document, DocumentInfo}, error::*, events::Events, extensions::{self, Extensions, Offer}, perf::Live, runtime::*, settings::Settings, util::*, workspaces::{self, Change, Workspace, Workspaces}};
 use parking_lot::{Mutex, RwLock};
 use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -60,6 +60,7 @@ pub struct Message {
     pub status: String,
     pub created_at: String,
     pub steps: Vec<Step>,
+    pub documents: Vec<DocumentInfo>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -124,7 +125,7 @@ pub struct ModelState<'a> {
 }
 
 const CONV: &str = "id,title,model,params,created_at,updated_at,workspace";
-const MSG: &str = "id,conversation_id,seq,role,content,reasoning,images,model,stats,status,created_at,steps";
+const MSG: &str = "id,conversation_id,seq,role,content,reasoning,images,model,stats,status,created_at,steps,documents";
 
 fn conv(r: &Row) -> rusqlite::Result<Conversation> {
     Ok(Conversation { id: r.get(0)?, title: r.get(1)?, model: r.get(2)?, params: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(), created_at: r.get(4)?, updated_at: r.get(5)?, snippet: None, workspace: r.get(6)? })
@@ -136,6 +137,7 @@ fn msg(r: &Row) -> rusqlite::Result<Message> {
         images: j(6)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(), model: r.get(7)?,
         stats: j(8)?.and_then(|s| serde_json::from_str(&s).ok()), status: r.get(9)?, created_at: r.get(10)?,
         steps: j(11)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
+        documents: j(12)?.and_then(|s| serde_json::from_str::<Vec<Document>>(&s).ok()).unwrap_or_default().iter().map(DocumentInfo::from).collect(),
     })
 }
 
@@ -155,6 +157,7 @@ pub fn rough_tokens(s: &str) -> usize {
 }
 
 const MAX_IMAGES: usize = 12;
+const DOCUMENT_ROOM: u32 = 16384;
 
 pub fn trim(msgs: &mut Vec<Msg>, context: u32, reserve: u32) -> usize {
     let budget = (context.saturating_sub(reserve.min(context / 2)).saturating_sub(64)) as usize;
@@ -337,10 +340,14 @@ impl Chats {
     }
 
     pub fn add_user(&self, conv: &str, content: &str, images: Vec<String>) -> Result<Message> {
+        self.add_user_with(conv, content, images, vec![])
+    }
+    pub fn add_user_with(&self, conv: &str, content: &str, images: Vec<String>, docs: Vec<Document>) -> Result<Message> {
         if self.is_active(conv) {
             return Err(Error::Invalid("Wait for the current reply, or stop it first.".into()));
         }
-        if content.trim().is_empty() && images.is_empty() {
+        documents::check(&docs)?;
+        if content.trim().is_empty() && images.is_empty() && docs.is_empty() {
             return Err(Error::Invalid("Write a message first.".into()));
         }
         if content.len() > 2_000_000 {
@@ -351,11 +358,22 @@ impl Chats {
             return Err(Error::Invalid(format!("Attach up to {MAX_IMAGES} images of at most 12 MB each.")));
         }
         let c = self.get(conv)?;
-        let m = self.insert(conv, "user", content, &images, None, "done")?;
+        let mut m = self.insert(conv, "user", content, &images, None, "done")?;
+        if !docs.is_empty() {
+            self.db.lock().execute("UPDATE messages SET documents=?2 WHERE id=?1", params![m.id, serde_json::to_string(&docs)?])?;
+            m.documents = docs.iter().map(DocumentInfo::from).collect();
+        }
         if m.seq == 1 && c.title == "New conversation" {
-            self.update(conv, Some(title_from(content)), None, None)?;
+            self.update(conv, Some(title_from(if content.trim().is_empty() { docs.first().map_or("", |d| d.name.as_str()) } else { content })), None, None)?;
         }
         Ok(m)
+    }
+
+    fn documents(&self, conv: &str) -> Result<Vec<Document>> {
+        let c = self.db.lock();
+        let mut q = c.prepare("SELECT documents FROM messages WHERE conversation_id=?1 AND documents IS NOT NULL ORDER BY seq")?;
+        let rows = q.query_map([conv], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows.iter().filter_map(|s| serde_json::from_str::<Vec<Document>>(s).ok()).flatten().collect())
     }
 
     pub fn edit_user(&self, id: &str, content: &str) -> Result<String> {
@@ -432,6 +450,12 @@ impl Chats {
         if tools + 1500 > load.context as usize {
             return Err(Error::Invalid(format!("The extensions and skills that are on need about {tools} tokens, but this conversation has room for {}. Turn one off, or raise the context length in the conversation settings.", load.context)));
         }
+        let docs = self.documents(conv)?;
+        let reserve = c.params.max_tokens.unwrap_or(1024);
+        if !docs.is_empty() && c.params.context.is_none() {
+            let wanted = (documents::whole_cost(&docs) + tools + reserve as usize + 2048).min(DOCUMENT_ROOM as usize) as u32;
+            load.context = load.context.max(wanted.next_multiple_of(1024)).min(s.max_context.max(load.context));
+        }
         let history = self.messages(conv)?;
         if history.last().map(|m| m.role.as_str()) != Some("user") {
             return Err(Error::Invalid("There is no message to answer.".into()));
@@ -442,7 +466,17 @@ impl Chats {
             msgs.push(Msg { role: "system".into(), content: system, ..Default::default() });
         }
         msgs.extend(history.into_iter().flat_map(|m| replay(m, !offers.is_empty())));
-        let trimmed = trim(&mut msgs, load.context - (tools - skill_tokens) as u32, c.params.max_tokens.unwrap_or(1024));
+        let room = load.context - (tools - skill_tokens) as u32;
+        let mut parts = None;
+        if !docs.is_empty() {
+            let free = room.saturating_sub(reserve.min(room / 2)).saturating_sub(64) as usize;
+            let talk: usize = msgs.iter().map(|m| rough_tokens(&m.content)).sum();
+            let last = msgs.iter_mut().rfind(|m| m.role == "user").ok_or_else(|| Error::Invalid("There is no message to answer.".into()))?;
+            let shown = documents::show(&docs, &last.content, free.saturating_sub(talk).max(free / 2));
+            last.content = format!("{}{}", shown.text, if last.content.trim().is_empty() { "What is this document about?" } else { &last.content });
+            parts = (shown.used < shown.total).then_some((shown.used, shown.total));
+        }
+        let trimmed = trim(&mut msgs, room, reserve);
         let token = CancellationToken::new();
         {
             let mut a = self.active.lock();
@@ -460,12 +494,12 @@ impl Chats {
         };
         let req = ChatRequest { model: split_ref(model)?.1.into(), messages: msgs, temperature: c.params.temperature, top_p: c.params.top_p, max_tokens: c.params.max_tokens, seed: None, thinking: c.params.thinking.clone().unwrap_or(s.thinking), load, tools: offers.iter().map(Offer::definition).collect() };
         let (me, model, first) = (self.clone(), model.to_string(), m.clone());
-        tokio::spawn(async move { me.run(rt, req, offers, space, model, first, token, trimmed).await });
+        tokio::spawn(async move { me.run(rt, req, offers, space, model, first, token, (trimmed, parts)).await });
         Ok(m)
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn run(&self, rt: Arc<dyn Runtime>, mut req: ChatRequest, offers: Vec<Offer>, space: Option<Workspace>, model: String, mut m: Message, token: CancellationToken, trimmed: usize) {
+    async fn run(&self, rt: Arc<dyn Runtime>, mut req: ChatRequest, offers: Vec<Offer>, space: Option<Workspace>, model: String, mut m: Message, token: CancellationToken, (trimmed, parts): (usize, Option<(usize, usize)>)) {
         let state = |st: &str, detail: Option<String>| self.events.emit("model:state", &ModelState { model: &model, state: st, detail });
         state("loading", None);
         self.live.begin();
@@ -565,6 +599,7 @@ impl Chats {
         }
         m.stats = result.ok().map(|mut s| {
             s.trimmed = trimmed;
+            s.parts = parts;
             s
         });
         if let Err(e) = self.db.lock().execute(

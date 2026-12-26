@@ -14,7 +14,23 @@ export interface Coat {
   sway: [number, number, number];
   touch: [number, number, number];
   marks: [number, number, number][];
+  colour?: Colour;
 }
+export interface Colour { inner: [number, number, number]; tip: [number, number, number]; warm: number }
+
+export const FURS = {
+  honey: { name: "Honey", colour: { inner: [0.96, 0.66, 0.16], tip: [1, 0.84, 0.38], warm: 1 } },
+  peach: { name: "Peach", colour: { inner: [0.95, 0.5, 0.33], tip: [1, 0.72, 0.55], warm: 1 } },
+  rose: { name: "Rose", colour: { inner: [0.9, 0.47, 0.57], tip: [1, 0.71, 0.77], warm: 0.6 } },
+  lilac: { name: "Lilac", colour: { inner: [0.6, 0.5, 0.86], tip: [0.8, 0.73, 0.98], warm: 0.1 } },
+  sky: { name: "Sky", colour: { inner: [0.32, 0.6, 0.88], tip: [0.6, 0.81, 0.98], warm: 0 } },
+  mint: { name: "Mint", colour: { inner: [0.35, 0.72, 0.55], tip: [0.64, 0.91, 0.76], warm: 0.1 } },
+  snow: { name: "Snow", colour: { inner: [0.84, 0.85, 0.88], tip: [0.98, 0.98, 1], warm: 0 } },
+  coal: { name: "Coal", colour: { inner: [0.2, 0.2, 0.24], tip: [0.4, 0.4, 0.46], warm: 0 } },
+} satisfies Record<string, { name: string; colour: Colour }>;
+export type FurName = keyof typeof FURS;
+export const furOf = (name?: string): Colour => FURS[(name && name in FURS ? name : "honey") as FurName].colour;
+export const css = (c: [number, number, number]) => `rgb(${c.map((v) => Math.round(v * 255)).join(" ")})`;
 
 const VS = `#version 300 es
 layout(location=0) in vec3 p;
@@ -62,7 +78,7 @@ void main(){
 }`;
 const FS = `#version 300 es
 precision highp float; precision mediump samplerCube;
-in vec3 vp,vn; in float vh,vl; uniform float pale,body; uniform samplerCube strands; out vec4 o;
+in vec3 vp,vn; in float vh,vl; uniform float pale,body,warm; uniform vec3 inner,tip; uniform samplerCube strands; out vec4 o;
 void main(){
   vec4 hit=texture(strands,normalize(vp)); vec3 r=vec3(hit.g,hit.b,fract(hit.g*7.+hit.b*3.));
   float len=.68+.32*r.x, a=1.;
@@ -70,14 +86,14 @@ void main(){
   float cream=max(pale,0.), pink=0.;
   if(pale<0.) pink=smoothstep(.45,.95,vp.z+vp.y*-.12);
   if(body>.5){ vec3 d=vp-normalize(vec3(0.,-.34,1.)); cream=smoothstep(.82,.42,length(d*vec3(.92,1.02,1.))); }
-  vec3 honey=mix(vec3(.96,.66,.16),vec3(1.,.84,.38),vh), milk=mix(vec3(.98,.86,.66),vec3(1.,.96,.87),vh);
+  vec3 honey=mix(inner,tip,vh), milk=mix(vec3(.98,.86,.66),vec3(1.,.96,.87),vh);
   vec3 c=mix(mix(honey,milk,cream),mix(vec3(.93,.52,.42),vec3(1.,.74,.62),vh),pink);
-  if(body>.5) c=mix(c,c*vec3(.93,.80,.62),smoothstep(-.35,-.95,vp.y)*.55);
+  if(body>.5) c=mix(c,c*mix(vec3(.84,.84,.88),vec3(.93,.80,.62),warm),smoothstep(-.35,-.95,vp.y)*.55);
   c*=.95+.10*r.y; c*=.95+.10*hit.a;
   vec3 N=normalize(vn+(r-.5)*.22), L=normalize(vec3(-.45,.8,.62));
   float lit=dot(N,L)*.5+.5, deep=mix(.66,1.,smoothstep(0.,.7,vh/max(vl,.35)));
-  c*=mix(vec3(.70,.55,.50),vec3(1.12,1.10,1.06),smoothstep(.12,.95,lit))*deep;
-  float rim=pow(1.-max(vn.z,0.),2.6)*vh; c+=vec3(1.,.74,.50)*rim*.42*smoothstep(-.4,.7,vn.y);
+  c*=mix(mix(vec3(.58,.58,.66),vec3(.70,.55,.50),warm),vec3(1.12,1.10,1.06),smoothstep(.12,.95,lit))*deep;
+  float rim=pow(1.-max(vn.z,0.),2.6)*vh; c+=mix(vec3(.80,.84,.95),vec3(1.,.74,.50),warm)*rim*.42*smoothstep(-.4,.7,vn.y);
   vec3 T=normalize(vec3(.1,1.,.2)-vn*vn.y+(r-.5)*.5); float sheen=pow(max(0.,1.-abs(dot(T,normalize(L+vec3(0.,0.,1.))))),7.)*vh; c+=vec3(1.,.9,.7)*sheen*.13;
   o=vec4(min(c,1.)*a,a);
 }`;
@@ -164,7 +180,7 @@ function build(): Kit | null {
     return t;
   };
   const at: Kit["at"] = {};
-  for (const n of ["at", "size", "sway", "mark", "rot", "head", "touch", "fur", "shells", "zoom", "body", "pale"]) at[n] = gl.getUniformLocation(prog, n);
+  for (const n of ["at", "size", "sway", "mark", "rot", "head", "touch", "fur", "shells", "zoom", "body", "pale", "warm", "inner", "tip"]) at[n] = gl.getUniformLocation(prog, n);
   el.addEventListener("webglcontextlost", (e) => { e.preventDefault(); kit = undefined; }, { once: true });
   const info = gl.getExtension("WEBGL_debug_renderer_info");
   const soft = /swiftshader|basic render|llvmpipe|software/i.test(String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : ""));
@@ -191,6 +207,10 @@ export function drawFur(c: Coat, px: number, zoom: number, quality = 1): HTMLCan
   gl.uniform3fv(at.touch!, c.touch);
   gl.uniform3fv(at.mark!, c.marks.flat());
   gl.uniform3f(at.head!, c.yaw, c.pitch, c.roll);
+  const colour = c.colour ?? FURS.honey.colour;
+  gl.uniform3fv(at.inner!, colour.inner);
+  gl.uniform3fv(at.tip!, colour.tip);
+  gl.uniform1f(at.warm!, colour.warm);
   const deep = (p: Part) => p.at[2] * Math.cos(c.yaw) - p.at[0] * Math.sin(c.yaw);
   for (const i of c.parts.map((_, i) => i).sort((a, b) => deep(c.parts[a]!) - deep(c.parts[b]!))) {
     const p = c.parts[i]!, m = i ? coarse : fine, layers = i ? Math.ceil(shells * 0.7) : shells;

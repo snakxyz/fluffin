@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { ArrowUp, ChevronRight, Download, FolderOpen, ImagePlus, Pencil, Phone, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, Volume2, X } from "lucide-react";
+import { ArrowUp, ChevronRight, Download, FileText, FolderOpen, Paperclip, Pencil, Phone, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, Volume2, X } from "lucide-react";
 import { Fragment, memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Pulse } from "../components/brand";
 import { Companion } from "../components/Companion";
@@ -7,6 +7,7 @@ import { ExtensionsButton } from "../components/Extensions";
 import { Glide } from "../components/Glide";
 import { Voice } from "../components/Voice";
 import { CopyButton, LiveMarkdown, Markdown } from "../components/Markdown";
+import { remember } from "../components/Reminders";
 import { StepRow } from "../components/Steps";
 import { Select } from "../components/Select";
 import { Button, Confirm, IconButton, Notice, cx } from "../components/ui";
@@ -15,12 +16,24 @@ import { ago, ms, plain, time, tokens } from "../lib/format";
 import { clipNote, readVideo, type Clip } from "../lib/video";
 import { beginSpeaking, hear, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
 import { attempt, go, modelName, startChat, toast, usableModels, useSimple, useStore } from "../lib/store";
-import type { ChatParams, Conversation, Message, ModelStateName, Step, Thinking } from "../lib/types";
+import type { ChatParams, Conversation, Document, DocumentInfo, Message, ModelStateName, Step, Thinking } from "../lib/types";
 import { engineName } from "./Models";
 
 export const THINK: Record<Thinking, string> = { quick: "Hardly any, fastest", short: "Some", full: "As much as it wants" };
 
 const STATE: Record<ModelStateName, [string, string]> = { loading: ["Loading", "bg-accent"], ready: ["Ready", "bg-great"], generating: ["Generating", "bg-accent"], unloading: ["Unloading", "bg-limited"], offline: ["Offline", "bg-faint"], error: ["Error", "bg-bad"] };
+
+const about = (d: DocumentInfo) => (d.pages ? `${d.pages.toLocaleString("en")} ${d.pages === 1 ? "page" : "pages"}` : `${d.words.toLocaleString("en")} ${d.words === 1 ? "word" : "words"}`);
+const info = (d: Document): DocumentInfo => ({ name: d.name, words: d.words, pages: d.numbered ? d.pages.length : null });
+function Paper({ d, onRemove }: { d: DocumentInfo; onRemove?: () => void }) {
+  return (
+    <span className="flex max-w-72 items-center gap-2.5 rounded-lg bg-raised py-2 pr-3 pl-2.5 text-sm">
+      <FileText size={18} className="shrink-0 text-accent" />
+      <span className="min-w-0"><span className="block truncate font-medium" title={d.name}>{d.name}</span><span className="tnum block text-xs text-muted">{about(d)}</span></span>
+      {onRemove && <IconButton label={`Remove ${d.name}`} onClick={onRemove}><X size={14} /></IconButton>}
+    </span>
+  );
+}
 
 function StateDot({ model }: { model: string | null }) {
   const s = useStore((x) => (model ? x.modelStates[model] : undefined));
@@ -141,6 +154,7 @@ const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Mes
   if (m.role === "user")
     return (
       <article aria-label="You" className="sent group flex flex-col items-end">
+        {!!m.documents?.length && <div className="mb-1.5 flex flex-wrap justify-end gap-2">{m.documents.map((d, n) => <Paper key={n} d={d} />)}</div>}
         {m.images.length > 0 && <div className="mb-1.5 flex flex-wrap justify-end gap-2">{m.images.map((i, n) => <img key={n} alt={`Attached image ${n + 1}`} src={`data:image/${i.startsWith("iVBOR") ? "png" : i.startsWith("UklG") ? "webp" : "jpeg"};base64,${i}`} style={{ "--i": n } as CSSProperties} className={cx("frame rounded-lg", m.images.length > 4 ? "h-20" : "max-h-48")} />)}</div>}
         {edit != null ? (
           <div className="w-full max-w-[85%]"><textarea autoFocus aria-label="Edit message" className="field w-full resize-y text-base" rows={Math.min(12, edit.split("\n").length + 1)} value={edit} onChange={(e) => setEdit(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setEdit(null)} /><div className="mt-2 flex items-center justify-end gap-2"><span className="flex-1 text-sm text-faint">Later messages are replaced.</span><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" disabled={!edit.trim()} onClick={() => { onEdit(m.id, edit); setEdit(null); }}>Save and resend</Button></div></div>
@@ -156,7 +170,7 @@ const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Mes
       {err && <div className="mt-2"><Notice tone="bad" action={last ? <Button onClick={onRetry}>Try again</Button> : undefined}>{err}</Notice></div>}
       {!live && (
         <footer className="appear tnum mt-2 flex flex-wrap items-center gap-x-1 text-xs text-faint">
-          <span className="mr-1">{[time(m.createdAt), plain(modelName(m.model) ?? ""), !simple && st?.tokensPerSecond != null && `${st.tokensPerSecond.toFixed(1)} tokens/s`, !simple && st?.ttftMs != null && `first token ${ms(st.ttftMs)}`, m.status === "stopped" && "stopped", m.status === "interrupted" && "interrupted when the app closed", st?.finish === "length" && "cut at the length limit", !!st?.trimmed && `${st.trimmed} oldest messages left out, because the conversation got too long`].filter(Boolean).join(", ")}</span>
+          <span className="mr-1">{[time(m.createdAt), plain(modelName(m.model) ?? ""), !simple && st?.tokensPerSecond != null && `${st.tokensPerSecond.toFixed(1)} tokens/s`, !simple && st?.ttftMs != null && `first token ${ms(st.ttftMs)}`, m.status === "stopped" && "stopped", m.status === "interrupted" && "interrupted when the app closed", st?.finish === "length" && "cut at the length limit", !!st?.parts && `read the ${st.parts[0]} of ${st.parts[1]} parts of the documents that fit the question`, st?.trimmed && `${st.trimmed} oldest messages left out, because the conversation got too long`].filter(Boolean).join(", ")}</span>
           <span className={cx("flex transition-opacity", !last && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100")}>{m.content && <CopyButton text={() => m.content} />}{m.content && <ReadAloud m={m} />}{last && !err && <button type="button" onClick={onRetry} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-muted hover:bg-raised hover:text-text"><RefreshCw size={13} />Regenerate</button>}</span>
         </footer>
       )}
@@ -179,6 +193,8 @@ export function Chat() {
   const [live, setLive] = useState(false);
   const [text, setText] = useState("");
   const [imgs, setImgs] = useState<string[]>([]);
+  const [docs, setDocs] = useState<Document[]>([]);
+  const [opening, setOpening] = useState<string | null>(null);
   const [clip, setClip] = useState<Clip | "reading" | null>(null);
   const [open, setOpen] = useState(false);
   const [rev, setRev] = useState(0);
@@ -200,7 +216,7 @@ export function Chat() {
 
   useEffect(() => { if (!id) void api.conversations("").then((r) => r[0] && !useStore.getState().conversationId && useStore.setState({ conversationId: r[0].id }), () => {}); }, [id, rev]);
   useEffect(() => {
-    setMsgs([]); setConv(null); setLive(false); setError(null); setImgs([]); setClip(null);
+    setMsgs([]); setConv(null); setLive(false); setError(null); setImgs([]); setDocs([]); setClip(null);
     stick.current = true;
     if (!id) return;
     let on = true;
@@ -243,21 +259,24 @@ export function Chat() {
   const model = local?.models.find((m) => m.reference === conv?.model);
   const [heavy, setHeavy] = useState(false);
   const send = async (sure = false) => {
-    if ((!text.trim() && !imgs.length && !clip) || live || clip === "reading") return;
+    if ((!text.trim() && !imgs.length && !clip && !docs.length) || live || clip === "reading" || opening) return;
+    if (!imgs.length && !clip && !docs.length) {
+      try { if (await remember(text)) return setText(""); } catch (e) { return void toast(errorText(e), "bad"); }
+    }
     if (model?.tooBig && !sure && !accepted.has(model.reference)) return setHeavy(true);
     let to = id;
     if (!to) { const c = await attempt(api.createConversation(models[0]?.reference ?? null, { systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null })); if (!c) return; to = c.id; }
-    const [t, i, v] = [text, imgs, clip];
-    setText(""); setImgs([]); setClip(null); setLive(true); setError(null);
+    const [t, i, v, d] = [text, imgs, clip, docs];
+    setText(""); setImgs([]); setDocs([]); setClip(null); setLive(true); setError(null);
     stopSpeaking();
     stick.current = true;
     try {
-      const [u, a] = await api.send(to, v ? `${clipNote(v)}\n${t}`.trim() : t, v ? [...v.frames, ...i] : i);
+      const [u, a] = await api.send(to, v ? `${clipNote(v)}\n${t}`.trim() : t, v ? [...v.frames, ...i] : i, d);
       if (cur.current === to) place(u, a); else useStore.setState({ conversationId: to });
     } catch (e) {
       setError(errorText(e)); await resync();
       const kept = to ? await api.messages(to).catch(() => []) : [];
-      if (kept.at(-1)?.role !== "user") { setText(t); setImgs(i); setClip(v); }
+      if (kept.at(-1)?.role !== "user") { setText(t); setImgs(i); setClip(v); setDocs(d); }
     }
     changed();
   };
@@ -275,7 +294,22 @@ export function Chat() {
   }, [id]);
   const patch = async (p: Parameters<typeof api.updateConversation>[1]) => { if (!conv) return; const c = await attempt(api.updateConversation(conv.id, p)); if (c) setConv(c); };
   const attach = async (list: Iterable<File>) => {
-    const fs = [...list];
+    const all = [...list], sight = (f: File) => /^(image|video)\//.test(f.type) && f.type !== "image/svg+xml";
+    const papers = all.filter((f) => !sight(f)), fs = all.filter(sight);
+    if (papers.length) {
+      const at = cur.current;
+      if (papers.some((f) => f.size > 50 * 1024 ** 2)) toast("Documents can be at most 50 MB each.", "bad");
+      else {
+        setOpening(papers.length === 1 ? papers[0]!.name : `${papers.length} documents`);
+        for (const f of papers) {
+          const d = await attempt(f.arrayBuffer().then((b) => api.readDocument(f.name, new Uint8Array(b))));
+          if (d && cur.current === at) setDocs((x) => [...x, d].slice(0, 8));
+        }
+        setOpening(null);
+      }
+    }
+    if (!fs.length) return;
+    if (!model?.vision) return void toast("This model cannot see pictures. Documents work with every model.", "bad");
     const film = fs.find((f) => f.type.startsWith("video/"));
     if (film) {
       const at = cur.current;
@@ -329,23 +363,24 @@ export function Chat() {
           {error && <div className="mb-2"><Notice tone="bad" action={msgs.at(-1)?.role === "user" ? <Button onClick={again}>Try again</Button> : undefined}>{error}</Notice></div>}
           <Voice active={live} beat={beat} height={34} className="mb-2" />
           <div className="relative">{companion && msgs.length > 0 && <Companion size={112} beat={beat} live={live} reply={newest?.content} trouble={!!error || !!newest?.status.startsWith("error")} typing={!!text} roam={460} className="absolute right-2 bottom-[-9px] z-10" />}</div>
-          <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files.length) void attach(e.dataTransfer.files); }} className="rounded-xl bg-raised/70 transition-colors focus-within:bg-raised">
+          <div data-drop onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files.length) void attach(e.dataTransfer.files); }} className="rounded-xl bg-raised/70 transition-colors focus-within:bg-raised">
             {clip && <div className="flex items-center gap-3 px-3 pt-3">
               {clip === "reading" ? <p className="flex items-center gap-2 px-2 text-sm text-muted"><Pulse size={14} />Reading the video</p> : <>
                 <div className="flex overflow-hidden rounded-md">{clip.frames.map((f, n) => <img key={n} alt="" src={`data:image/jpeg;base64,${f}`} style={{ "--i": n } as CSSProperties} className="frame h-14 w-10 object-cover" />)}</div>
                 <div className="min-w-0 flex-1 text-sm"><p className="truncate font-medium">{clip.name}</p><p className="text-muted">Seen as {clip.frames.length} pictures, without sound</p></div>
                 <IconButton label="Remove video" onClick={() => setClip(null)}><X size={15} /></IconButton></>}
             </div>}
+            {(docs.length > 0 || opening) && <div className="flex flex-wrap gap-2 px-3 pt-3">{docs.map((d, n) => <Paper key={n} d={info(d)} onRemove={() => setDocs(docs.filter((_, k) => k !== n))} />)}{opening && <p className="flex items-center gap-2 px-2 text-sm text-muted"><Pulse size={14} />Reading {opening}</p>}</div>}
             {imgs.length > 0 && <div className="flex flex-wrap gap-2 px-3 pt-3">{imgs.map((i, n) => <button key={n} type="button" aria-label={`Remove image ${n + 1}`} title="Remove" onClick={() => setImgs(imgs.filter((_, k) => k !== n))} className="group relative size-14 overflow-hidden rounded-md border border-line"><img alt="" src={`data:image/png;base64,${i}`} className="size-full object-cover" /><span className="absolute inset-0 flex items-center justify-center bg-[#0009] text-[#fff] opacity-0 group-hover:opacity-100"><X size={16} /></span></button>)}</div>}
             <textarea ref={box} aria-label="Message" rows={1} value={text} disabled={!models.length} placeholder={models.length ? "Write a message" : "Install a model to start chatting"} className="block max-h-56 w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[0.9375rem] outline-none! [field-sizing:content] placeholder:text-faint" onChange={(e) => { setText(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }}
-              onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length && model?.vision) { e.preventDefault(); void attach(f); } }}
+              onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); void attach(f); } }}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
             <div className="flex items-center gap-1 px-2.5 pb-2.5">
-              <input ref={file} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,video/*" onChange={(e) => { if (e.target.files) void attach(e.target.files); e.target.value = ""; }} />
-              <IconButton label={model?.vision ? "Attach images or a video" : "This model cannot see images"} disabled={!model?.vision} onClick={() => file.current?.click()}><ImagePlus size={16} /></IconButton>
+              <input ref={file} type="file" hidden multiple accept={`${model?.vision ? "image/png,image/jpeg,image/webp,video/*," : ""}.pdf,.docx,.txt,.md,.csv,.tsv,.json,.xml,.html,.log,.yaml,.yml,.toml,.ini,.srt,.tex,.js,.ts,.tsx,.py,.rs,.go,.java,.c,.h,.cpp,.cs,.css,.sql,.sh`} onChange={(e) => { if (e.target.files) void attach(e.target.files); e.target.value = ""; }} />
+              <IconButton label={model?.vision ? "Attach a document, images or a video" : "Attach a document"} disabled={!models.length} onClick={() => file.current?.click()}><Paperclip size={16} /></IconButton>
               <ExtensionsButton />
               <span className="flex-1 pr-2 text-right text-xs text-faint">Shift+Enter for a new line</span>
-              <button type="button" aria-label={live ? "Stop" : "Send"} data-tip={live ? "Stop" : "Send"} data-live={live} disabled={!live && ((!text.trim() && !imgs.length && !clip) || clip === "reading" || (!!conv && !usable))} onClick={() => (live ? id && void attempt(api.stop(id)) : void send())} className="swap relative flex size-9 items-center justify-center overflow-hidden rounded-lg bg-text text-bg transition-[background-color,color,transform] active:scale-[0.9] disabled:bg-line disabled:text-faint"><ArrowUp size={17} /><Square size={12} fill="currentColor" /></button>
+              <button type="button" aria-label={live ? "Stop" : "Send"} data-tip={live ? "Stop" : "Send"} data-live={live} disabled={!live && ((!text.trim() && !imgs.length && !clip && !docs.length) || clip === "reading" || !!opening || (!!conv && !usable))} onClick={() => (live ? id && void attempt(api.stop(id)) : void send())} className="swap relative flex size-9 items-center justify-center overflow-hidden rounded-lg bg-text text-bg transition-[background-color,color,transform] active:scale-[0.9] disabled:bg-line disabled:text-faint"><ArrowUp size={17} /><Square size={12} fill="currentColor" /></button>
             </div>
           </div>
         </div>

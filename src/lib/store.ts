@@ -15,6 +15,8 @@ interface State {
   chatSpace: string | null;
   settingsTab: string;
   settings: T.Settings;
+  reminders: T.Reminder[];
+  remindersOpen: boolean;
   hardware: T.Hardware | null;
   scanning: boolean;
   stages: Record<string, T.Stage>;
@@ -57,6 +59,8 @@ export const useStore = create<State>(() => ({
   chatSpace: null,
   settingsTab: "appearance",
   settings: null as unknown as T.Settings,
+  reminders: [],
+  remindersOpen: false,
   hardware: null,
   scanning: false,
   stages: {},
@@ -218,6 +222,7 @@ export function toggleCompare(key: string) {
   else set({ compare: [...c, key] });
 }
 
+export const refreshReminders = () => api.reminders().then((reminders) => set({ reminders }), (e) => toast(errorText(e), "bad"));
 export async function refreshWorkspaces() {
   try { set({ workspaces: await api.workspaces() }); } catch (e) { toast(errorText(e), "bad"); }
 }
@@ -258,6 +263,20 @@ export function callModel(): string | null {
   return all.filter(quick).sort((a, b) => b.size! - a.size!)[0]?.reference ?? usual.reference;
 }
 
+export async function bootLittle() {
+  await Promise.all([
+    listen<T.Settings>("settings:changed", ({ payload }) => set({ settings: payload })),
+    listen("models:changed", () => void refreshLocal()),
+  ]);
+  const [settings, hardware] = await Promise.all([api.settings(), api.hardware()]);
+  set({ settings, hardware });
+  void refreshLocal();
+  void refreshVoice();
+}
+export async function bootEar() {
+  set({ settings: await api.settings() });
+}
+
 let booted = false;
 export async function boot() {
   if (booted) return;
@@ -275,6 +294,8 @@ export async function boot() {
         set((s) => ({ modelStates: { ...s.modelStates, [payload.model]: payload } }));
         if (payload.state === "ready" || payload.state === "offline") void refreshLocal();
       }),
+      listen("reminders:changed", () => void refreshReminders()),
+      listen<string>("chat:open", ({ payload }) => go("chat", { conversationId: payload })),
       listen("extensions:changed", () => void refreshExtensions()),
       listen<NonNullable<State["extensionJob"]>>("extensions:adding", ({ payload: p }) => set((s) => (s.extensionJob ? { extensionJob: { ...p, id: s.extensionJob.id } } : {}))),
       listen<{ steps: T.Step[] }>("chat:steps", ({ payload }) => {
@@ -296,6 +317,7 @@ export async function boot() {
     void refreshVoice();
     void refreshExtensions();
     void refreshWorkspaces();
+    void refreshReminders();
     if (settings.autoRefreshHours > 0 && !settings.localOnly) void refreshCatalog(false);
     setInterval(() => document.visibilityState === "visible" && void refreshEngines(), 20000);
     window.addEventListener("focus", () => void refreshEngines());
