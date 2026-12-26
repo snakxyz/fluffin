@@ -83,6 +83,7 @@ async function step(name, fn) {
 }
 
 for (const root of ["HKLM", "HKCU"]) shell(`$k='${root}:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'; New-Item -Path $k -Force | Out-Null; Set-ItemProperty -Path $k -Name 'fluffin.exe' -Value '--remote-debugging-port=${PORT}'`);
+if (process.env.GITHUB_ACTIONS) shell("$k='HKLM:\\Software\\Policies\\Microsoft\\Edge'; if(!(Test-Path $k)){New-Item -Path $k -Force | Out-Null}; Set-ItemProperty -Path $k -Name HideFirstRunExperience -Value 1 -Type DWord");
 let main;
 await step("installs without questions and opens", async () => {
   execFileSync(setup, ["/S"], { stdio: "inherit" });
