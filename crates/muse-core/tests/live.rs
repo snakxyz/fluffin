@@ -355,3 +355,30 @@ async fn makes_a_picture() {
     assert!(m.media.list().unwrap().is_empty());
     m.shutdown();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs internet"]
+async fn web_search_finds_sources() {
+    let e = Endpoints::default();
+    let w = muse_core::web::Web::new(muse_core::net::Net::new(false).unwrap(), e.web, e.wiki);
+    for (q, l) in [("Who designed the Eiffel Tower?", "en"), ("Ποια είναι η πρωτεύουσα της Πορτογαλίας;", "el")] {
+        let r = w.search(q, l).await.unwrap();
+        for s in &r {
+            println!("{} | {} | {}", s.title, s.url, s.text.chars().take(90).collect::<String>());
+        }
+        assert!(r.iter().all(|s| s.url.starts_with("http") && !s.title.is_empty()));
+    }
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "needs a text recognition language in Windows"]
+fn scanned_pages_are_read() {
+    let d = muse_core::documents::read("scanned.pdf", include_bytes!("files/scanned.pdf")).unwrap();
+    println!("{:?}", d.pages);
+    assert!(d.scanned && d.numbered && d.pages.len() == 2);
+    assert!(d.pages[0].contains("lighthouse") && d.pages[1].contains("412"));
+    let p = muse_core::documents::read("receipt.jpg", include_bytes!("files/receipt.jpg")).unwrap();
+    println!("{:?}", p.pages);
+    assert!(p.scanned && p.pages[0].contains("Bakery") && p.pages[0].contains("18.40"));
+}

@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const PORT = 9333, shots = resolve("windows-shots");
+const setup = resolve("target/release/bundle/nsis", readdirSync("target/release/bundle/nsis").find((f) => f.endsWith("-setup.exe")));
+const app = join(process.env.LOCALAPPDATA, "Fluffin", "fluffin.exe");
+mkdirSync(shots, { recursive: true });
+
+async function until(what, fn, ms = 20000) {
+  const end = Date.now() + ms;
+  let last;
+  do { try { const v = await fn(); if (v) return v; } catch (e) { last = e; } await sleep(150); } while (Date.now() < end);
+  throw new Error(`Timed out waiting for ${what}${last ? ` (${last.message})` : ""}`);
+}
+const shell = (script) => execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], { encoding: "utf8" }).trim();
+const pids = () => shell("(Get-Process fluffin -ErrorAction SilentlyContinue).Id -join ','").split(",").filter(Boolean);
+const press = (keys) => shell(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${keys}')`);
+const screen = (name) => shell(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${join(shots, name + ".png")}')`);
+
+async function connect(target) {
+  const ws = new WebSocket(target.webSocketDebuggerUrl), waiting = new Map();
+  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("no debugger")); });
+  let n = 0;
+  ws.onmessage = ({ data }) => { const m = JSON.parse(data), w = waiting.get(m.id); if (w) { waiting.delete(m.id); m.error ? w[1](new Error(m.error.message)) : w[0](m.result); } };
+  const send = (method, params = {}) => new Promise((ok, no) => { waiting.set(++n, [ok, no]); ws.send(JSON.stringify({ id: n, method, params })); });
+  const js = async (code) => {
+    const r = await send("Runtime.evaluate", { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true, userGesture: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.exception?.value?.message ?? JSON.stringify(r.exceptionDetails.exception?.value));
+    return r.result.value;
+  };
+  return {
+    js,
+    invoke: (cmd, args = {}) => js(`return window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)})`),
+    see: (text, ms) => until(`"${text}"`, () => js(`return document.body.innerText.includes(${JSON.stringify(text)})`), ms),
+    click: (text, ms) => until(`the button "${text}"`, () => js(`const b=[...document.querySelectorAll('button,[role=tab],[role=switch],a')].find(e=>(e.getAttribute('aria-label')||e.innerText||'').trim()===${JSON.stringify(text)}&&e.checkVisibility()&&!e.disabled);b?.click();return !!b`), ms),
+    shot: async (name) => { await sleep(900); writeFileSync(join(shots, `${name}.png`), Buffer.from((await send("Page.captureScreenshot")).data, "base64")); },
+  };
+}
+async function windowNamed(label, ms = 30000) {
+  return until(`the window ${label}`, async () => {
+    for (const t of await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()) {
+      if (t.type !== "page") continue;
+      const w = await connect(t);
+      if (await w.js("return window.__TAURI_INTERNALS__?.metadata.currentWindow.label") === label) return w;
+    }
+  }, ms);
+}
+const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` };
+const open = () => spawn(app, [], { env, detached: true, stdio: "ignore" }).unref();
+const results = [];
+async function step(name, fn) {
+  const t = Date.now();
+  try { await fn(); console.log(`ok    ${name} (${Date.now() - t} ms)`); results.push(true); } catch (e) { console.log(`FAIL  ${name}: ${e.message}`); results.push(false); try { screen(`fail-${results.length}`); } catch {} }
+}
+
+let main;
+await step("installs without questions and opens", async () => {
+  execFileSync(setup, ["/S"], { stdio: "inherit" });
+  await until("the program", () => existsSync(app));
+  open();
+  main = await windowNamed("main", 60000);
+  await main.click("Set up this computer", 30000);
+  await main.see("This computer is ready", 60000);
+  await main.shot("1-ready");
+  await main.click("Open Fluffin");
+  await main.see("Welcome to Fluffin.");
+  await main.shot("2-home");
+});
+await step("scanned pages and photos become text", async () => {
+  for (const [name, words] of [["scanned.pdf", ["lighthouse", "412"]], ["receipt.jpg", ["Bakery", "18.40"]]]) {
+    const b = readFileSync(`crates/muse-core/tests/files/${name}`).toString("base64");
+    const d = await main.js(`return window.__TAURI_INTERNALS__.invoke('read_document', Uint8Array.from(atob('${b}'),c=>c.charCodeAt(0)), { headers: { name: '${name}' } })`);
+    console.log(`      ${name}: ${JSON.stringify(d.pages)}`);
+    for (const w of words) assert.ok(d.pages.join(" ").includes(w), `${w} is missing`);
+  }
+});
+await step("memory and looks are kept", async () => {
+  await main.invoke("add_memory", { text: "My name is Test" });
+  const s = await main.invoke("get_settings");
+  await main.invoke("set_settings", { settings: { ...s, hat: "wizard" } });
+  assert.deepEqual((await main.invoke("list_memories")).map((m) => m.text), ["My name is Test"]);
+  await main.click("Settings");
+  await main.click("Pombo");
+  await main.see("My name is Test");
+  await main.shot("3-pombo");
+});
+await step("text marked in another program is read and replaced", async () => {
+  const file = join(tmpdir(), "marked.txt"), script = join(tmpdir(), "marked.ps1");
+  writeFileSync(script, `Add-Type -AssemblyName System.Windows.Forms
+$f=New-Object System.Windows.Forms.Form;$f.Text='Marked';$f.TopMost=$true;$f.Width=700;$f.Height=300
+$t=New-Object System.Windows.Forms.TextBox;$t.Multiline=$true;$t.Dock='Fill';$t.HideSelection=$false;$t.Text='keep this. i has a mistake';$f.Controls.Add($t)
+$f.Add_Shown({$f.Activate();$t.Focus();$t.Select(11,15)})
+$c=New-Object System.Windows.Forms.Timer;$c.Interval=200;$c.Add_Tick({[IO.File]::WriteAllText('${file}',$t.Text)});$c.Start()
+[System.Windows.Forms.Application]::Run($f)`);
+  shell("Set-Clipboard 'my own clipboard'");
+  const other = spawn("powershell", ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", script], { stdio: "ignore" });
+  try {
+    await until("the other program", () => existsSync(file) && readFileSync(file, "utf8").includes("mistake"));
+    await sleep(800);
+    press("^+e");
+    const pombo = await windowNamed("pombo");
+    await pombo.see("i has a mistake", 15000);
+    screen("4-marked");
+    assert.equal(shell("Get-Clipboard"), "my own clipboard");
+    await pombo.invoke("replace_text", { text: "I made a mistake" });
+    await until("the new text", () => readFileSync(file, "utf8") === "keep this. I made a mistake", 8000).catch((e) => { throw new Error(`${e.message}: ${readFileSync(file, "utf8")}`); });
+    screen("5-replaced");
+    assert.equal(shell("Get-Clipboard"), "my own clipboard");
+  } finally { other.kill(); }
+});
+await step("the installer updates the open program, which opens again with everything in place", async () => {
+  const before = pids();
+  assert.equal(before.length, 1);
+  spawn(setup, ["/P", "/R", "/UPDATE"], { detached: true, stdio: "ignore" }).unref();
+  await sleep(300);
+  await main.js(`setTimeout(()=>document.querySelector('[aria-label="Close"]').click(),50)`);
+  const after = await until("the new version to open", () => { const p = pids(); return p.length === 1 && p[0] !== before[0] && p; }, 90000);
+  await sleep(4000);
+  screen("6-updated");
+  shell(`Stop-Process -Id ${after[0]} -Force`);
+  await until("it to end", () => !pids().length);
+  open();
+  main = await windowNamed("main", 60000);
+  await main.see("Welcome to Fluffin.", 30000);
+  assert.deepEqual((await main.invoke("list_memories")).map((m) => m.text), ["My name is Test"]);
+  assert.equal((await main.invoke("get_settings")).hat, "wizard");
+  await main.shot("7-after");
+});
+for (const p of pids()) shell(`Stop-Process -Id ${p} -Force`);
+console.log(results.every(Boolean) ? "All steps passed" : "Some steps failed");
+process.exit(results.every(Boolean) ? 0 : 1);
