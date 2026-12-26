@@ -125,7 +125,7 @@ async fn route(w: &World, method: &str, path: &str, range: Option<String>, body:
         }
         return reply(c, "200 OK", "", &ok(json!({"query": {"pages": [{"index": 1, "title": "Bridge", "fullurl": "https://en.wikipedia.org/wiki/Bridge", "extract": "A bridge spans an obstacle."}]}}))).await;
     }
-    if path == "/repos/Fluffin/fluffin-releases/releases/latest" {
+    if path == "/repositories/1512445376/releases/latest" {
         let v = w.release.lock().unwrap().clone();
         return if v.is_null() { reply(c, "404 Not Found", "", b"{}").await } else { reply(c, "200 OK", "", &ok(v)).await };
     }

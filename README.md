@@ -68,7 +68,7 @@ npm run tauri dev
 
 This is not open source. You can read the code here, but you may not copy, change, sell or republish it, use it in another project or train a model on it without written permission. Copies get reported and taken down, and may lead to legal action. The full terms are in [LICENSE](LICENSE).
 
-Want to use a part of it, or found a copy somewhere? [Open an issue](https://github.com/Fluffin/fluffin/issues).
+Want to use a part of it, or found a copy somewhere? [Open an issue](../../issues).
 
 Parts made by others keep their own licences, listed in [THIRD-PARTY.md](THIRD-PARTY.md).
 

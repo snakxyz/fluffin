@@ -4,7 +4,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tokio_util::sync::CancellationToken;
 
-pub const REPO: &str = "Fluffin/fluffin-releases";
+pub const REPO: &str = "repositories/1512445376";
 pub const FILE: &str = "Fluffin-setup.exe";
 const LARGEST: u64 = 300 << 20;
 
@@ -26,7 +26,7 @@ pub struct Offer {
 
 pub async fn look(net: &Net, github: &str) -> Result<Offer> {
     let mut info = UpdateInfo { current: VERSION.into(), ..Default::default() };
-    let r = match net.get_retry(&format!("{github}/repos/{REPO}/releases/latest")).await {
+    let r = match net.get_retry(&format!("{github}/{REPO}/releases/latest")).await {
         Err(Error::Http { status: 404, .. }) => return Ok(Offer { info, asset: None }),
         r => r?,
     };
@@ -42,10 +42,10 @@ pub async fn look(net: &Net, github: &str) -> Result<Offer> {
 
 fn read_asset(a: &serde_json::Value, github: &str) -> Option<install::Asset> {
     let url = a["browser_download_url"].as_str()?;
-    let own = if github == "https://api.github.com" { format!("https://github.com/{REPO}/releases/download/") } else { format!("{github}/") };
+    let own = if github == "https://api.github.com" { url.strip_prefix("https://github.com/").and_then(|p| p.split_once('/')).is_some_and(|(_, p)| p.starts_with("fluffin-releases/releases/download/")) } else { url.starts_with(&format!("{github}/")) };
     let sha256 = a["digest"].as_str()?.strip_prefix("sha256:")?.to_lowercase();
     let size = a["size"].as_u64().filter(|s| (1..=LARGEST).contains(s))?;
-    (url.starts_with(&own) && sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit())).then(|| install::Asset { name: FILE.into(), url: url.into(), size, sha256 })
+    (own && sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit())).then(|| install::Asset { name: FILE.into(), url: url.into(), size, sha256 })
 }
 
 pub async fn download(net: &Net, ev: &Events, github: &str, dir: &Path, cancel: &CancellationToken) -> Result<PathBuf> {
@@ -87,7 +87,7 @@ mod tests {
     fn only_checked_files_from_our_own_project_are_used() {
         let api = "https://api.github.com";
         let a = |url: &str, digest: serde_json::Value, size: u64| read_asset(&serde_json::json!({"name": FILE, "browser_download_url": url, "digest": digest, "size": size}), api);
-        let (good, sha) = (format!("https://github.com/{REPO}/releases/download/v2/{FILE}"), serde_json::json!(format!("sha256:{}", "a".repeat(64))));
+        let (good, sha) = (format!("https://github.com/owner/fluffin-releases/releases/download/v2/{FILE}"), serde_json::json!(format!("sha256:{}", "a".repeat(64))));
         assert!(a(&good, sha.clone(), 9).is_some());
         assert!(a("https://github.com/someone/else/releases/download/v2/x.exe", sha.clone(), 9).is_none());
         assert!(a(&good, serde_json::Value::Null, 9).is_none() && a(&good, "sha256:zz".into(), 9).is_none());

@@ -2,6 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "npm ci",
-  "buildCommand": "npm run site",
+  "buildCommand": "VITE_OWNER=$VERCEL_GIT_REPO_OWNER npm run site",
   "outputDirectory": "site/dist"
 }

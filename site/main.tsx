@@ -11,7 +11,8 @@ import { CallScene, Chats, Code, Desk, Fits, Lit, Plug, Title } from "./scenes";
 import { dress, useStore } from "./store";
 import "./site.css";
 
-const REPO = "https://github.com/Fluffin/fluffin";
+const HOME = import.meta.env.VITE_OWNER || (location.hostname.endsWith(".github.io") ? location.hostname.split(".")[0] : "");
+const REPO = `https://github.com/${HOME ? `${HOME}/fluffin` : "search?q=fluffin"}`;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const pace = () => { document.documentElement.dataset.animation = calm.matches ? "off" : "full"; };
 pace();
@@ -105,7 +106,7 @@ function Site() {
         <section id="get" data-room="dark" data-feel="love" className="last">
           <div data-perch className="perch mx-auto w-[min(64vw,320px)]" />
           <Title>Come and look inside</Title>
-          <a href={REPO} className="repo"><span>github.com/</span><span>Fluffin/</span><b>fluffin</b></a>
+          <a href={REPO} className="repo"><b>Fluffin on GitHub</b></a>
           <p className="lead mx-auto">For 64-bit Windows 10 and 11. There is no installer to download yet, so watch the repository to hear when there is one. You can read all of the code, but it is not open source.</p>
           <p className="ends"><a href={`${REPO}/blob/main/docs/GUIDE.md`}>Guide</a><a href={`${REPO}/blob/main/LICENSE`}>Licence</a><a href={`${REPO}/issues`}>Report a problem</a></p>
         </section>

@@ -175,7 +175,7 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.15); }
 
 .last { text-align: center; }
 .repo { display: inline-block; margin-top: 2.2rem; font-size: clamp(1.15rem, 3.3vw, 2.5rem); font-weight: 560; letter-spacing: -0.02em; line-height: 1.2; background: linear-gradient(var(--accent), var(--accent)) 0 100% / 0 5px no-repeat; padding-bottom: 0.3em; transition: background-size 520ms var(--ease); }
-.repo span { display: inline-block; color: var(--faint); }
+
 .repo b { font-weight: 660; }
 .repo:hover, .repo:focus-visible { background-size: 100% 5px; }
 .ends { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.5rem 2rem; margin-top: 2.6rem; }
