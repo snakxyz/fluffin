@@ -124,7 +124,7 @@ for (const round of [1, 2, 3]) await step(`text marked in another program is rea
   const file = join(tmpdir(), "marked.txt"), script = join(tmpdir(), "marked.ps1");
   writeFileSync(script, `Add-Type -AssemblyName System.Windows.Forms
 $f=New-Object System.Windows.Forms.Form;$f.Text='Marked';$f.StartPosition='Manual';$f.Left=100;$f.Top=100;$f.TopMost=$true;$f.Width=700;$f.Height=300
-$t=New-Object System.Windows.Forms.TextBox;$t.Multiline=$true;$t.Dock='Fill';$t.HideSelection=$false;$t.Text='keep this. i has a mistake';$f.Controls.Add($t)
+$t=New-Object System.Windows.Forms.TextBox;$t.Multiline=$true;$t.Dock='Fill';$t.HideSelection=$false;$t.Text='keep this. ${round} has a mistake';$f.Controls.Add($t)
 $f.Add_Shown({$f.Activate();$t.Focus();$t.Select(11,15)})
 $c=New-Object System.Windows.Forms.Timer;$c.Interval=200;$c.Add_Tick({[IO.File]::WriteAllText('${file}',$t.Text)});$c.Start()
 [System.Windows.Forms.Application]::Run($f)`);
@@ -139,7 +139,7 @@ $c=New-Object System.Windows.Forms.Timer;$c.Interval=200;$c.Add_Tick({[IO.File]:
     console.log(`      before: ${front()}`);
     press("^+e");
     const pombo = await windowNamed("pombo");
-    await pombo.see("i has a mistake", 8000).catch((e) => { console.log(`      after: ${front()}`); screen("4-marked"); shell("(Get-Process fluffin).MainWindowTitle"); void pombo.invoke("hide_little").catch(() => {}); throw e; });
+    await pombo.see(`${round} has a mistake`, 8000).catch((e) => { console.log(`      after: ${front()}`); screen("4-marked"); shell("(Get-Process fluffin).MainWindowTitle"); void pombo.invoke("hide_little").catch(() => {}); throw e; });
     screen("4-marked");
     assert.equal(shell("Get-Clipboard"), "my own clipboard");
     await pombo.js("return window.__TAURI_INTERNALS__.invoke('replace_text',{text:'I made a mistake'}).catch(e=>{throw new Error(JSON.stringify(e))})").catch((e) => { console.log(`      after: ${front()}`); throw e; });
