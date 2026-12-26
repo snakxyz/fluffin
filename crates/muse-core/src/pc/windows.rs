@@ -248,13 +248,13 @@ fn front(w: HWND) -> Result<()> {
         if IsIconic(w).as_bool() {
             let _ = ShowWindow(w, SW_RESTORE);
         }
-        send(&[key(0x12, 0, KEYBD_EVENT_FLAGS(0)), key(0x12, 0, KEYEVENTF_KEYUP)])?;
         for _ in 0..25 {
-            let _ = SetForegroundWindow(w);
-            std::thread::sleep(Duration::from_millis(40));
             if GetForegroundWindow() == w {
                 return Ok(());
             }
+            tap(&[0xE8])?;
+            let _ = SetForegroundWindow(w);
+            std::thread::sleep(Duration::from_millis(40));
         }
     }
     Err(Error::Runtime("Windows did not bring this window to the front.".into()))
