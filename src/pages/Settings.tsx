@@ -8,6 +8,7 @@ import { ExtensionsTab } from "../components/Extensions";
 import { HardwareReport, ScanProgress } from "../components/Hardware";
 import { Facts } from "../components/ModelCard";
 import { Select } from "../components/Select";
+import { PcConfirm } from "../components/PcConfirm";
 import { Bar, Button, Confirm, Empty, IconButton, Notice, Panel, Segmented, Toggle, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { UNKNOWN, ago, bytes, percent, plain, time } from "../lib/format";
@@ -71,12 +72,9 @@ function Anywhere({ s }: { s: S }) {
       <Row title="Explain or rewrite" hint="Mark text in any program, then press these keys. Pombo explains it, fixes it or rewrites it, and can put the new text in its place. He copies the marked text to read it, and puts your clipboard back."><KeyField label="Explain or rewrite" value={s.textKey} onSave={(textKey) => void updateSettings({ textKey })} /></Row>
       <Row title="Talk to type" hint="Hold the keys and speak. When you let go, your words are typed where the cursor is. The microphone is on only while you hold them, and nothing leaves this computer."><KeyField label="Talk to type" value={s.talkKey} onSave={(talkKey) => void updateSettings({ talkKey })} /></Row>
       {s.talkKey && hearing && !hearing.ready && <Row title="Pombo's hearing" hint={`Talk to type needs it. Downloads ${bytes(hearing.download)} once, from Hugging Face and GitHub.`}><Button variant="primary" busy={busy} disabled={s.localOnly} onClick={get}>Download {bytes(hearing.download)}</Button></Row>}
-      <Row title="Let Pombo use your PC" hint="Every model that can use tools can then see your screen, click, type and open things when you ask in a chat. He asks first, F9 stops him, and command windows ask every single time. Small models click wrong more often."><Toggle label="Let Pombo use your PC" checked={s.usePc} onChange={(on) => (on ? setHands(true) : void updateSettings({ usePc: false }))} /></Row>
+      <Row title="Let Pombo use your PC" hint="Every model that can use tools can then see your screen, click, type and open things in chats where you press the pointer button. He asks first, F9 stops him, and command windows ask every single time. Small models click wrong more often."><Toggle label="Let Pombo use your PC" checked={s.usePc} onChange={(on) => (on ? setHands(true) : void updateSettings({ usePc: false }))} /></Row>
       <Row title="Stay by the clock" hint="Closing the window keeps Fluffin running, so the keys still work. Quit from its icon by the clock."><Toggle label="Stay by the clock" checked={s.stay} onChange={(stay) => updateSettings({ stay })} /></Row>
-      <Confirm open={hands} title="Let Pombo use your PC?" action="Turn on" onClose={() => setHands(false)} onConfirm={async () => { setHands(false); await updateSettings({ usePc: true }); }}>
-        <p>When you ask for something on your PC, he can see the window in front, click, type, press keys and open programs, pages and files.</p>
-        <p className="mt-2">He can get things wrong: a wrong click can send, buy or delete something. Watch him, and press F9 to stop. Close anything he should not see, such as your bank.</p>
-      </Confirm>
+      <PcConfirm open={hands} onClose={() => setHands(false)} />
     </Group>
   );
 }

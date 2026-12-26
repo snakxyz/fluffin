@@ -342,3 +342,14 @@ test("using the PC is off until confirmed, and each step says what it does", asy
   await user.click(within(card).getByRole("button", { name: "Allow for this task" }));
   expect(of("answer_tool")).toEqual([{ step: "p1", answer: "chat" }]);
 });
+
+test("the pointer button gives one chat the PC", async () => {
+  const { user, of } = await start({ list_conversations: () => [conv], get_messages: () => [], update_conversation: (x: { params: typeof conv.params }) => ({ ...conv, params: x.params }) });
+  await user.click(nav("Chat"));
+  await user.click(await screen.findByRole("button", { name: "Use my PC in this chat" }));
+  expect(of("update_conversation")).toHaveLength(0);
+  await user.click(within(await screen.findByRole("dialog", { name: "Let Pombo use your PC?" })).getByRole("button", { name: "Turn on" }));
+  await waitFor(() => expect(of("update_conversation").at(-1).params.pc).toBe(true));
+  await user.click(await screen.findByRole("button", { name: "Use my PC in this chat: on" }));
+  await waitFor(() => expect(of("update_conversation").at(-1).params.pc).toBe(false));
+});

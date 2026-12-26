@@ -447,3 +447,73 @@ fn the_pc_is_seen_and_used() {
     assert_eq!(l.program.to_lowercase(), "notepad");
     let _ = std::process::Command::new("taskkill").args(["/F", "/IM", "notepad.exe"]).output();
 }
+
+#[derive(Default)]
+struct PaperPc(std::sync::Mutex<(bool, String, Vec<String>)>);
+impl muse_core::pc::Desk for PaperPc {
+    fn begin(&self, _: Arc<dyn Fn() + Send + Sync>) -> muse_core::error::Result<()> {
+        Ok(())
+    }
+    fn step_aside(&self) {}
+    fn come_back(&self) {}
+    fn end(&self) {}
+    fn look(&self, _: bool) -> muse_core::error::Result<muse_core::pc::Look> {
+        use muse_core::pc::{Item, Look};
+        let s = self.0.lock().unwrap();
+        let item = |kind: &str, name: String, y: i32| Item { kind: kind.into(), name, x: 10, y, w: 80, h: 20 };
+        let (title, program, items) = if s.0 {
+            ("Untitled - Notepad", "Notepad", vec![item("menu", "File".into(), 10), item("menu", "Edit".into(), 40), item("field", if s.1.is_empty() { "Text editor, empty".into() } else { format!("Text editor, has: {}", s.1) }, 80)])
+        } else {
+            ("Weather - Google Chrome", "chrome", vec![item("tab", "Weather".into(), 10), item("field", "Address bar, has: weather.example".into(), 40), item("text", "Athens, 31 degrees, sunny".into(), 80)])
+        };
+        Ok(Look { title: title.into(), program: program.into(), area: (0, 0, 800, 600), items, windows: vec![title.into()], picture: None })
+    }
+    fn act(&self, a: &muse_core::pc::Act, _: &dyn Fn() -> bool) -> muse_core::error::Result<()> {
+        use muse_core::pc::Act;
+        let mut s = self.0.lock().unwrap();
+        s.2.push(format!("{a:?}"));
+        match a {
+            Act::Open(w) if w.to_lowercase().contains("notepad") => s.0 = true,
+            Act::Type(t) if s.0 => s.1 += t,
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MUSE_LLAMA_SERVER and MUSE_GGUF"]
+async fn a_real_model_uses_a_simulated_pc() {
+    let d = tempfile::tempdir().unwrap();
+    let m = open(d.path());
+    with_llama(&m);
+    let desk = Arc::new(PaperPc::default());
+    m.chats.set_desk(desk.clone());
+    let s = Settings { use_pc: true, exact: true, ..m.settings.read().clone() };
+    m.set_settings(s).unwrap();
+    let i = m.import_model(Path::new(&std::env::var("MUSE_GGUF").unwrap())).unwrap();
+    let mut good = vec![];
+    for (q, want) in [("Hello!", ""), ("What is on my screen right now?", "31"), ("Open Notepad and write exactly: three lemons", "three lemons")] {
+        let c = m.chats.create(Some(format!("llamacpp:{}", i.id)), ChatParams { temperature: Some(0.0), max_tokens: Some(400), pc: true, ..Default::default() }).unwrap();
+        let t = Instant::now();
+        m.send(SendRequest { conversation_id: c.id.clone(), content: q.into(), ..Default::default() }).unwrap();
+        while m.chats.is_active(&c.id) {
+            let open = m.chats.messages(&c.id).unwrap().pop().unwrap().steps.into_iter().find(|s| s.state == "asking");
+            if let Some(s) = open {
+                let _ = m.chats.answer(&s.id, Answer::Chat);
+            }
+            if t.elapsed() > Duration::from_secs(100) {
+                m.chats.stop(&c.id);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let r = m.chats.messages(&c.id).unwrap().pop().unwrap();
+        let steps: Vec<_> = r.steps.iter().map(|s| format!("{} [{}]", s.title, s.state)).collect();
+        println!("## {q} ({:?})\n{steps:?}\n{:?} {}", t.elapsed(), r.content, r.status);
+        let paper = desk.0.lock().unwrap().1.clone();
+        good.push(match want { "" => r.steps.is_empty(), "31" => r.content.contains(want), w => paper == w });
+    }
+    println!("greets without tools, reads the screen, writes in Notepad: {good:?}");
+    m.shutdown();
+    assert!(good.iter().all(|g| *g));
+}

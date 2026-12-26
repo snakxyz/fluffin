@@ -18,6 +18,7 @@ pub struct ChatParams {
     pub context: Option<u32>,
     pub thinking: Option<String>,
     pub plain: bool,
+    pub pc: bool,
 }
 
 impl ChatParams {
@@ -477,7 +478,7 @@ impl Chats {
         let mut offers = if plain { vec![] } else { self.extensions.offers() };
         let place = space.as_ref().map(|w| w.prompt()).unwrap_or_default();
         offers.splice(0..0, space.iter().flat_map(|w| w.offers()));
-        if s.use_pc && !plain && self.desk.get().is_some() {
+        if s.use_pc && c.params.pc && !plain && self.desk.get().is_some() {
             offers.extend(pc::offers());
         }
         let hands = offers.iter().any(|o| o.extension == pc::ID);
@@ -1279,7 +1280,7 @@ mod tests {
         let c = Arc::new(Chats::new(Arc::new(Db::open_in_memory().unwrap()), Events(Arc::new(NullSink)), settings.clone(), Default::default(), Arc::new(Extensions::new(Arc::new(Db::open_in_memory().unwrap()), crate::net::Net::new(false).unwrap(), Events(Arc::new(NullSink)), std::env::temp_dir().join("no-extensions"))), no_skills(), no_spaces(), no_web()).unwrap());
         let desk = Arc::new(FakeDesk::default());
         c.set_desk(desk.clone());
-        let conv = c.create(Some("script:m".into()), Default::default()).unwrap().id;
+        let conv = c.create(Some("script:m".into()), ChatParams { pc: true, ..Default::default() }).unwrap().id;
         let play = |rounds: Vec<(&'static str, &'static str)>, mut answers: Vec<Answer>| {
             let (c, conv, desk) = (c.clone(), conv.clone(), desk.clone());
             async move {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -51,12 +52,12 @@ async function windowNamed(label, ms = 30000) {
 }
 function picture(name) {
   try {
-    const b = shell(`Add-Type -AssemblyName System.Drawing; $i=[System.Drawing.Image]::FromFile('${join(shots, name + ".png")}'); $h=[int](900*$i.Height/$i.Width); $n=New-Object System.Drawing.Bitmap $i,900,$h; $m=New-Object IO.MemoryStream; $c=[System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $p=New-Object System.Drawing.Imaging.EncoderParameters 1; $p.Param[0]=New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality),[long]45; $n.Save($m,$c,$p); [Convert]::ToBase64String($m.ToArray())`);
+    const b = shell(`Add-Type -AssemblyName System.Drawing; $i=[System.Drawing.Image]::FromFile('${join(shots, name + ".png")}'); $h=[int](900*$i.Height/$i.Width); $n=New-Object System.Drawing.Bitmap $i,900,$h; $m=New-Object IO.MemoryStream; $c=[System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $p=New-Object System.Drawing.Imaging.EncoderParameters 1; $p.Param[0]=New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality,[long]45); $n.Save($m,$c,$p); [Convert]::ToBase64String($m.ToArray())`);
     console.log(`PICTURE ${name} ${b}`);
   } catch (e) { console.log(`no picture: ${e.message.slice(0, 300)}`); }
 }
 function facts() {
-  console.log(shell(`Get-Process fluffin,msedgewebview2 -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,MainWindowTitle,Responding | Format-Table | Out-String -Width 160; Get-NetTCPConnection -State Listen -LocalPort ${PORT} -ErrorAction SilentlyContinue | Out-String; Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 1 -ExpandProperty CommandLine; Get-WinEvent -FilterHashtable @{LogName='Application';Level=2} -MaxEvents 3 -ErrorAction SilentlyContinue | Format-List TimeCreated,Message | Out-String -Width 200; Get-ChildItem "$env:APPDATA\\app.museai.desktop","$env:LOCALAPPDATA\\app.museai.desktop" -Recurse -Filter *.log* -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch 'EBWebView' } | ForEach-Object { $_.FullName; Get-Content $_ -Tail 15 }`));
+  console.log(shell(`Get-Process fluffin,msedgewebview2 -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,MainWindowTitle,Responding | Format-Table | Out-String -Width 160; Get-NetTCPConnection -State Listen -LocalPort ${PORT} -ErrorAction SilentlyContinue | Out-String; Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 1 -ExpandProperty CommandLine; Get-WinEvent -FilterHashtable @{LogName='Application';Level=2} -MaxEvents 3 -ErrorAction SilentlyContinue | Format-List TimeCreated,Message | Out-String -Width 200; Get-ChildItem "$env:APPDATA\\app.museai.desktop","$env:LOCALAPPDATA\\app.museai.desktop" -Recurse -Filter *.log* -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch 'EBWebView' } | ForEach-Object { $_.FullName; Get-Content $_.FullName -Tail 15 }`));
 }
 const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` };
 const open = () => spawn(app, [], { env, detached: true, stdio: "ignore" }).unref();
@@ -66,6 +67,7 @@ async function step(name, fn) {
   try { await fn(); console.log(`ok    ${name} (${Date.now() - t} ms)`); results.push(true); } catch (e) { console.log(`FAIL  ${name}: ${e.message}`); results.push(false); try { screen(`fail-${results.length}`); picture(`fail-${results.length}`); facts(); } catch (x) { console.log(x.message.slice(0, 400)); } }
 }
 
+for (const root of ["HKLM", "HKCU"]) shell(`$k='${root}:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'; New-Item -Path $k -Force | Out-Null; Set-ItemProperty -Path $k -Name 'fluffin.exe' -Value '--remote-debugging-port=${PORT}'`);
 let main;
 await step("installs without questions and opens", async () => {
   execFileSync(setup, ["/S"], { stdio: "inherit" });
@@ -121,6 +123,58 @@ $c=New-Object System.Windows.Forms.Timer;$c.Interval=200;$c.Add_Tick({[IO.File]:
     assert.equal(shell("Get-Clipboard"), "my own clipboard");
   } finally { other.kill(); }
 });
+await step("Pombo sees another program and types into it after a yes, and F9 stops him", async () => {
+  const queue = [];
+  const server = createServer((q, r) => {
+    let body = "";
+    q.on("data", (d) => (body += d)).on("end", () => {
+      if (q.url.endsWith("/models")) return r.setHeader("content-type", "application/json").end(JSON.stringify({ object: "list", data: [{ id: "scripted", object: "model" }] }));
+      const next = queue.shift(), seen = JSON.parse(body).messages.at(-1).content;
+      console.log(`      the model gets: ${JSON.stringify(seen).slice(0, 260)}`);
+      const delta = next ? { role: "assistant", tool_calls: [{ index: 0, id: `c${Date.now()}`, type: "function", function: { name: next[0], arguments: JSON.stringify(next[1]) } }] } : { role: "assistant", content: "It is written." };
+      r.setHeader("content-type", "text/event-stream");
+      r.end([{ choices: [{ index: 0, delta }] }, { choices: [{ index: 0, delta: {}, finish_reason: next ? "tool_calls" : "stop" }] }].map((x) => `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", ...x })}\n\n`).join("") + "data: [DONE]\n\n");
+    });
+  }).listen(9444, "127.0.0.1");
+  const file = join(tmpdir(), "used.txt"), script = join(tmpdir(), "used.ps1");
+  writeFileSync(script, `Add-Type -AssemblyName System.Windows.Forms
+$f=New-Object System.Windows.Forms.Form;$f.Text='Paper';$f.Width=700;$f.Height=300
+$t=New-Object System.Windows.Forms.TextBox;$t.Multiline=$true;$t.Dock='Fill';$t.Text='start ';$f.Controls.Add($t)
+$f.Add_Shown({$f.Activate();$t.Focus();$t.Select(6,0)})
+$c=New-Object System.Windows.Forms.Timer;$c.Interval=200;$c.Add_Tick({[IO.File]::WriteAllText('${file}',$t.Text)});$c.Start()
+[System.Windows.Forms.Application]::Run($f)`);
+  const other = spawn("powershell", ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", script], { stdio: "ignore" });
+  const paper = () => readFileSync(file, "utf8");
+  try {
+    await until("the other program", () => existsSync(file) && paper().includes("start"));
+    const s = await main.invoke("get_settings");
+    await main.invoke("set_settings", { settings: { ...s, usePc: true, customServers: [{ id: "test", name: "Test", url: "http://127.0.0.1:9444" }] } });
+    const c = await main.invoke("create_conversation", { model: "test:scripted", workspace: null, params: { systemPrompt: "", pc: true } });
+    const talk = async (...calls) => {
+      queue.push(...calls);
+      await main.invoke("send_message", { request: { conversationId: c.id, content: "Do it", images: [], documents: [] } });
+      const step = await until("the question", async () => (await main.invoke("get_messages", { id: c.id })).at(-1).steps.find((x) => x.state === "asking"), 20000);
+      await main.invoke("answer_tool", { step: step.id, answer: "chat" });
+    };
+    const last = async () => (await main.invoke("get_messages", { id: c.id })).at(-1);
+    await talk(["switch_window", { title: "Paper" }], ["look_at_screen", {}], ["type_text", { text: "Pombo was here" }]);
+    const m = await until("the end", async () => { const m = await last(); return m.status !== "streaming" && m; }, 40000);
+    console.log(`      ${m.status}: ${m.steps.map((x) => `${x.title} [${x.state}] ${x.state === "failed" ? x.result : ""}`).join("; ")}`);
+    await until("the typed text", () => paper() === "start Pombo was here", 5000).catch((e) => { throw new Error(`${e.message}: ${paper()}`); });
+    await talk(["switch_window", { title: "Paper" }], ["type_text", { text: "x".repeat(4000) }]);
+    await until("typing", () => paper().includes("xxx"), 20000);
+    screen("5b-using");
+    press("{F9}");
+    const stopped = await until("the stop", async () => { const m = await last(); return m.status !== "streaming" && m; }, 10000);
+    await sleep(700);
+    const typed = paper().length;
+    await sleep(900);
+    console.log(`      F9 after ${typed} letters: ${stopped.status}`);
+    assert.equal(stopped.status, "stopped");
+    assert.ok(paper().length === typed && typed < 3900, `${typed} then ${paper().length}`);
+    await main.invoke("set_settings", { settings: { ...(await main.invoke("get_settings")), usePc: false, customServers: [] } });
+  } finally { queue.length = 0; other.kill(); server.close(); server.closeAllConnections(); }
+});
 await step("the installer updates the open program, which opens again with everything in place", async () => {
   const before = pids();
   assert.equal(before.length, 1);
@@ -140,6 +194,6 @@ await step("the installer updates the open program, which opens again with every
   await main.shot("7-after");
 });
 for (const p of pids()) shell(`Stop-Process -Id ${p} -Force`);
-for (const n of ["2-home", "4-marked", "5-replaced", "7-after"]) if (existsSync(join(shots, `${n}.png`))) picture(n);
+for (const n of ["2-home", "4-marked", "5-replaced", "5b-using", "7-after"]) if (existsSync(join(shots, `${n}.png`))) picture(n);
 console.log(results.every(Boolean) ? "All steps passed" : "Some steps failed");
 process.exit(results.every(Boolean) ? 0 : 1);

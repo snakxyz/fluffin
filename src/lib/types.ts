@@ -259,7 +259,7 @@ export interface LocalModels { models: LocalModel[]; loaded: LoadedModel[]; erro
 export interface LlamaBuild { id: string; label: string; why: string; recommended: boolean; size: number; assets: { name: string }[] }
 export interface LlamaPlan { version: string; page: string; folder: string; builds: LlamaBuild[] }
 
-export interface ChatParams { systemPrompt: string; temperature: number | null; topP: number | null; maxTokens: number | null; context: number | null; thinking?: Thinking | "none" | null; plain?: boolean }
+export interface ChatParams { systemPrompt: string; temperature: number | null; topP: number | null; maxTokens: number | null; context: number | null; thinking?: Thinking | "none" | null; plain?: boolean; pc?: boolean }
 export interface Conversation { id: string; title: string; model: string | null; params: ChatParams; createdAt: string; updatedAt: string; snippet: string | null; workspace: string | null }
 export interface Workspace { id: string; name: string; folder: string; instructions: string; model: string | null; createdAt: string; missing: boolean; chats: number }
 export interface Change { path: string; before: string | null; after: string; undone: boolean }
