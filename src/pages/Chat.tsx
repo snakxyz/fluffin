@@ -285,12 +285,13 @@ export function Chat() {
   const [askWeb, setAskWeb] = useState(false);
   const look = web && searchOn && !offline;
   const [askPc, setAskPc] = useState(false);
+  const extensions = useStore((s) => !!s.extensions?.some((e) => e.enabled));
   const send = async (sure = false, asked = false) => {
     if ((!text.trim() && !imgs.length && !clip && !docs.length) || live || clip === "reading" || opening) return;
     if (!imgs.length && !clip && !docs.length) {
       try { if (await remember(text)) return setText(""); } catch (e) { return void toast(errorText(e), "bad"); }
     }
-    if (!asked && (await mustAsk(text))) return setAskPc(true);
+    if (!asked && !conv?.workspace && !extensions && (await mustAsk(text))) return setAskPc(true);
     if (model?.tooBig && !sure && !accepted.has(model.reference)) return setHeavy(true);
     let to = id;
     if (!to) { const c = await attempt(api.createConversation(models[0]?.reference ?? null, { systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null })); if (!c) return; to = c.id; }

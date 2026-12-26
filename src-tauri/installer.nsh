@@ -1,4 +1,19 @@
 !macro NSIS_HOOK_PREINSTALL
+  ${If} $UpdateMode = 1
+  ${AndIf} ${FileExists} "$INSTDIR\fluffin.exe"
+    StrCpy $R2 0
+    ${Do}
+      ClearErrors
+      FileOpen $R3 "$INSTDIR\fluffin.exe" a
+      ${IfNot} ${Errors}
+        FileClose $R3
+        ${ExitDo}
+      ${EndIf}
+      Sleep 250
+      IntOp $R2 $R2 + 1
+    ${LoopUntil} $R2 >= 40
+    ClearErrors
+  ${EndIf}
   ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Muse AI" "InstallLocation"
   ${If} $R0 != ""
     StrCpy $R1 $R0 1

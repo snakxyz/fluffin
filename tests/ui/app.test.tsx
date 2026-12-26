@@ -343,6 +343,14 @@ test("using the PC is off until confirmed, and each step says what it does", asy
   expect(of("answer_tool")).toEqual([{ step: "p1", answer: "chat" }]);
 });
 
+test("an extension that is on does its work without the question about the PC", async () => {
+  const { user, of } = await start({ list_extensions: () => [extension({ enabled: true, added: true })], list_conversations: () => [conv], get_messages: () => [], needs_pc: () => true, send_message: () => [u, a] });
+  await user.click(nav("Chat"));
+  await user.type(await screen.findByRole("textbox", { name: "Message" }), "write a file{Enter}");
+  await waitFor(() => expect(of("send_message")).toHaveLength(1));
+  expect(screen.queryByRole("dialog", { name: "Let Pombo use your PC?" })).toBeNull();
+});
+
 test("the PC is asked for once, when a message needs it", async () => {
   const { user, of } = await start({ list_conversations: () => [conv], get_messages: () => [], needs_pc: (x: { text: string }) => x.text.includes("game"), send_message: () => [u, a] });
   await user.click(nav("Chat"));
