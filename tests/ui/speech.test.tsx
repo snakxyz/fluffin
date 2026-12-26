@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { feel } from "../../src/lib/feelings";
-import { language, lips, sentences, split, spoken } from "../../src/lib/speech";
+import { opening, language, lips, sentences, split, spoken } from "../../src/lib/speech";
 
 test("only whole sentences are read while a reply is still arriving", () => {
   const a = sentences("Dr. Smith paid 3.50 dollars today. Then he le", false);
@@ -44,4 +44,11 @@ test("the mouth is shut in silence, opens for a vowel and shows teeth for a hiss
   expect(at(0.75).open).toBeGreaterThan(0.45);
   expect(at(1.25).teeth).toBeGreaterThan(at(0.75).teeth);
   expect(at(1.25).open).toBeLessThan(at(0.75).open);
+});
+test("the first words are ready before the sentence is finished", () => {
+  expect(opening("Hey! I can")).toBe(4);
+  expect(opening("Hey")).toBe(0);
+  expect("That sounds like a lovely plan, and we could".slice(0, opening("That sounds like a lovely plan, and we could"))).toBe("That sounds like a lovely plan,");
+  expect(opening("Well, yes")).toBe(0);
+  expect(opening("Dr. Smith is")).toBe(0);
 });

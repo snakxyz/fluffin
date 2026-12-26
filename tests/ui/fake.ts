@@ -5,7 +5,7 @@ const GB = 1024 ** 3;
 export const settings: Settings = {
   theme: "dark", animation: "off", uiScale: 1, modelsDir: "C:\\Users\\t\\Muse AI\\Models", defaultModel: null, defaultRuntime: "auto", autoRefreshHours: 0, maxParallelDownloads: 2, notifyDownloads: true,
   gpuOffload: "auto", gpuLayers: 20, cpuThreads: 0, defaultContext: 4096, maxContext: 32768, ramReserveGb: 3, vramReserveGb: 0.8, keepLoadedMinutes: 10, ollamaUrl: "http://127.0.0.1:11434", llamaServerPath: null,
-  lmstudioUrl: "http://127.0.0.1:1234", customServers: [], localOnly: false, saveHistory: true, autoSetup: false, companion: true, voiceOn: false, voice: "F2", voiceSpeed: 1.05, voiceVolume: 0.9, updateRepo: "", onboarded: true,
+  lmstudioUrl: "http://127.0.0.1:1234", customServers: [], localOnly: false, saveHistory: true, autoSetup: false, companion: true, readAloud: false, callModel: null, voice: "F2", voiceSpeed: 1.05, voiceVolume: 0.9, updateRepo: "", onboarded: true,
   hideFromCapture: false, blurUnfocused: false, deleteAfterDays: 0, clearOnExit: false, stripMetadata: true, proxy: "", thinking: "quick", connections: 8, welcome: true,
 };
 export const hardware: Hardware = {

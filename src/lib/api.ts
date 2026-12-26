@@ -75,6 +75,7 @@ export const api = {
   answerTool: (step: string, answer: "once" | "chat" | "no") => call<void>("answer_tool", { step, answer }),
   localModels: () => call<T.LocalModels>("local_models"),
   load: (reference: string, context?: number) => call<void>("load_model", { reference, context }),
+  warmCall: (id: string) => call<void>("warm_call", { id }),
   unload: (reference: string) => call<void>("unload_model", { reference }),
   remove: (reference: string) => call<number>("remove_model", { reference }),
   importModel: () => call<string | null>("import_model"),

@@ -27,7 +27,7 @@ impl ChatParams {
         self.top_p = self.top_p.filter(|t| t.is_finite()).map(|t| t.clamp(0.01, 1.0));
         self.max_tokens = self.max_tokens.filter(|m| *m > 0).map(|m| m.min(131_072));
         self.context = self.context.map(|c| c.clamp(512, max_context));
-        self.thinking = self.thinking.filter(|t| matches!(t.as_str(), "quick" | "short" | "full"));
+        self.thinking = self.thinking.filter(|t| matches!(t.as_str(), "none" | "quick" | "short" | "full"));
         self
     }
 }
@@ -389,6 +389,16 @@ impl Chats {
     }
     pub fn stop_all(&self) {
         self.active.lock().values().for_each(|t| t.cancel());
+    }
+
+    pub async fn warm(&self, conv: &str, rt: Arc<dyn Runtime>, model: &str) -> Result<()> {
+        let c = self.get(conv)?;
+        let s = self.settings.read().clone();
+        let load = LoadOptions::new(&s, c.params.context);
+        let msgs = [("system", c.params.system_prompt.trim()), ("user", "Hi")].into_iter().filter(|m| !m.1.is_empty()).map(|(r, t)| Msg { role: r.into(), content: t.into(), ..Default::default() }).collect();
+        let req = ChatRequest { model: split_ref(model)?.1.into(), messages: msgs, max_tokens: Some(1), thinking: c.params.thinking.unwrap_or(s.thinking), load, ..Default::default() };
+        rt.load(&req.model, &req.load, &CancellationToken::new()).await?;
+        rt.chat(&req, &mut |_| {}, &CancellationToken::new()).await.map(|_| ())
     }
 
     pub fn generate(self: &Arc<Self>, conv: &str, rt: Arc<dyn Runtime>, model: &str) -> Result<Message> {

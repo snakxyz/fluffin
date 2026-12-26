@@ -56,12 +56,15 @@ impl OpenAi {
             body["return_progress"] = json!(true);
         }
         let kwargs = match req.thinking.as_str() {
-            "quick" => Some(json!({"enable_thinking": false, "reasoning_effort": "low"})),
+            "none" | "quick" => Some(json!({"enable_thinking": false, "reasoning_effort": "low"})),
             "short" => Some(json!({"enable_thinking": true, "reasoning_effort": "medium"})),
             _ => None,
         };
         if let (Some(k), "llamacpp") = (kwargs, self.id.as_str()) {
             body["chat_template_kwargs"] = k;
+            if req.thinking == "none" {
+                body["thinking_budget_tokens"] = json!(0);
+            }
         }
         if !req.tools.is_empty() {
             body["tools"] = json!(req.tools);

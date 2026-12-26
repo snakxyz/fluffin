@@ -38,9 +38,11 @@ Videos need a graphics card with its own memory. Without one they can take hours
 
 Pombo is the fluffy one on *Home* and in chats. His face follows what the model does and the words in its reply; this is acting from keywords and punctuation, not real feelings. He walks, dozes off when you are away, and reacts when you stroke or click him.
 
-He can read replies aloud in 31 languages with [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), which runs on the processor of your computer. The voice is optional: Muse AI asks before it downloads the files (about 460 MB, pinned versions, checksums verified). The model has an OpenRAIL-M licence with use restrictions. Everything is under *Settings > Companion*.
+He talks in calls and when you click him, in 31 languages, with [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), which runs on the processor of your computer. The voice is optional: Muse AI asks before it downloads the files (about 460 MB, pinned versions, checksums verified). The model has an OpenRAIL-M licence with use restrictions. Everything is under *Settings > Companion*.
 
-**Call Pombo** starts a voice call. He listens with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), thinks with your chat model and answers aloud; talk over him to interrupt. The first call asks before it downloads his hearing (about 60 MB). Sound is worked out in memory on this computer and never stored; the text of a call is kept as a conversation.
+Typed chats stay silent unless you turn on *Read chat replies aloud*.
+
+**Call Pombo** starts a voice call. It uses your usual model if that is quick on this computer, and otherwise the best quick one you have; you can choose one under *Settings > Pombo*. He listens with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), thinks with your chat model and answers aloud; talk over him to interrupt. The first call asks before it downloads his hearing (about 60 MB). Sound is worked out in memory on this computer and never stored; the text of a call is kept as a conversation.
 
 You can also import a GGUF file you already have under *Installed*. It stays where it is.
 

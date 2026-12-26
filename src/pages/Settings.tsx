@@ -7,7 +7,7 @@ import { Facts } from "../components/ModelCard";
 import { Select } from "../components/Select";
 import { Bar, Button, Confirm, Empty, IconButton, Notice, Panel, Segmented, Toggle, cx } from "../components/ui";
 import { api } from "../lib/api";
-import { UNKNOWN, ago, bytes, percent, time } from "../lib/format";
+import { UNKNOWN, ago, bytes, percent, plain, time } from "../lib/format";
 import { setVolume, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
 import { attempt, refreshRecommendations, refreshVoice, scan, toast, updateSettings, usableModels, useStore } from "../lib/store";
 import type { AppInfo, Contact, Settings as S, UpdateInfo } from "../lib/types";
@@ -54,6 +54,7 @@ function Slider({ label, value, min, max, onSave, onMove }: { label: string; val
 }
 function CompanionTab({ s }: { s: S }) {
   const v = useStore((x) => x.voice), job = useStore((x) => x.voiceJob);
+  const models = usableModels(useStore((x) => x.local));
   const talking = useSpeech((x) => x.id === "try");
   const [gone, setGone] = useState(false);
   const say = () => (talking ? stopSpeaking() : speakText("try", "Hello! I am Pombo, and I am so happy you are here. What should we make today?"));
@@ -63,13 +64,16 @@ function CompanionTab({ s }: { s: S }) {
       <Group title="Pombo">
         <Row title="Show Pombo" hint="The fluffy one on Home and in chats. His face follows what the model does and the words in its reply. Stroke him, or click him."><Toggle label="Show Pombo" checked={s.companion} onChange={(companion) => updateSettings({ companion })} /></Row>
       </Group>
+      <Group title="Calls">
+        <Row title="Model for calls" hint="Automatic uses your usual model if it is quick here, and otherwise the best quick one you have."><Select label="Model for calls" className="min-w-52" value={s.callModel ?? ""} options={[{ value: "", label: "Automatic" }, ...models.map((m) => ({ value: m.reference, label: plain(m.name) }))]} onChange={(r) => void updateSettings({ callModel: r || null })} /></Row>
+      </Group>
       <Group title="Voice">
         {!v?.installed ? (
           <Row title="Voice" hint={v?.supported === false ? "The voice needs 64-bit Windows." : job ? <>Downloading, {bytes(job.done)} of {bytes(job.total)}</> : `A natural voice that runs on this computer, in 31 languages. ${v ? `Downloads ${bytes(v.size)} once.` : ""}`}>
             {job ? <><span className="w-40"><Bar label="Voice download" value={job.total ? (job.done / job.total) * 100 : 0} /></span><Button onClick={() => attempt(api.cancelVoiceInstall())}>Cancel</Button></> : <Button variant="primary" disabled={!v?.supported} onClick={() => useStore.setState({ voiceAsk: true })}>Get the voice</Button>}
           </Row>
         ) : <>
-          <Row title="Read replies aloud" hint="Starts with the first sentence while the rest is still being written. Code is skipped."><Toggle label="Read replies aloud" checked={s.voiceOn} onChange={(voiceOn) => { if (!voiceOn) stopSpeaking(); void updateSettings({ voiceOn }); }} /></Row>
+          <Row title="Read chat replies aloud" hint="Off: he talks only in calls and when you click him. On: he also reads what he writes in chats."><Toggle label="Read chat replies aloud" checked={s.readAloud} onChange={(readAloud) => { if (!readAloud) stopSpeaking(); void updateSettings({ readAloud }); }} /></Row>
           <Row title="Voice"><Select label="Voice" className="min-w-52" value={s.voice} options={VOICES.map(([value, label, hint]) => ({ value: value as string, label, hint }))} onChange={(voice) => { stopSpeaking(); void updateSettings({ voice }); }} /><Button onClick={say}>{talking ? "Stop" : "Listen"}</Button></Row>
           <Row title="Speed"><Slider label="Speed" value={s.voiceSpeed} min={0.8} max={1.3} onSave={(voiceSpeed) => updateSettings({ voiceSpeed })} /></Row>
           <Row title="Volume"><Slider label="Volume" value={s.voiceVolume} min={0} max={1} onMove={setVolume} onSave={(voiceVolume) => updateSettings({ voiceVolume })} /></Row>

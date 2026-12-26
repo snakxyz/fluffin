@@ -23,7 +23,7 @@ expose![
     plan_download, start_download, list_downloads, pause_download, resume_download, cancel_download, dismiss_download, runtime_status, start_ollama, stop_ollama, plan_llama, install_llama, setup_engine, cancel_install,
     voice_status, install_voice, cancel_voice_install, remove_voice, speak,
     list_extensions, add_extension, read_custom_extension, add_custom_extension, cancel_add_extension, enable_extension, set_extension_folder, remove_extension, answer_tool,
-    local_models, load_model, unload_model, remove_model, import_model, check_model_update, list_conversations, create_conversation, update_conversation, delete_conversation, delete_all_conversations,
+    local_models, load_model, warm_call, unload_model, remove_model, import_model, check_model_update, list_conversations, create_conversation, update_conversation, delete_conversation, delete_all_conversations,
     export_conversations, get_messages, send_message, regenerate, edit_message, stop_generation, active_chats, watch_performance, run_benchmark, cancel_benchmark, list_benchmarks, delete_benchmark,
     best_for, catalog_more, search_online, media_models, make_media, cancel_media, media_progress, list_creations, creation_file, creation_preview, save_creation, delete_creation,
     hearing_status, setup_hearing, start_hearing, stop_hearing, hear, list_skills, look_for_skills, add_skill, enable_skill, remove_skill, contacts, forget_contacts,
@@ -323,6 +323,10 @@ async fn local_models(m: M<'_>) -> Result<LocalModels> {
 #[tauri::command]
 async fn load_model(m: M<'_>, reference: String, context: Option<u32>) -> Result<()> {
     m.load_model(&reference, context).await
+}
+#[tauri::command]
+async fn warm_call(m: M<'_>, id: String) -> Result<()> {
+    m.warm(&id).await
 }
 #[tauri::command]
 async fn unload_model(m: M<'_>, reference: String) -> Result<()> {

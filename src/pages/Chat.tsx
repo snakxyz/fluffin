@@ -208,7 +208,7 @@ export function Chat() {
         early.current.set(p.messageId, so);
         if (p.conversationId !== cur.current) return;
         const { settings: s, voice } = useStore.getState();
-        if (s.voiceOn && voice?.installed && so.content && spoke.current !== p.messageId) { spoke.current = p.messageId; beginSpeaking(p.messageId); }
+        if (s.readAloud && voice?.installed && so.content && spoke.current !== p.messageId) { spoke.current = p.messageId; beginSpeaking(p.messageId); }
         if (so.content) hear(p.messageId, so.content, false);
         beat.current = Math.min(1.2, beat.current + 0.25 + (p.text.length + p.reasoning.length) / 40);
         setMsgs((ms) => ms.map((m) => (m.id === p.messageId ? add(m) : m)));

@@ -2,29 +2,34 @@ import { create } from "zustand";
 import { api, errorText } from "./api";
 import type { Feeling, Mouth } from "./face";
 import { feel, PACE } from "./feelings";
-import { FRAME, language, lips, sentences, split, spoken } from "./speech";
+import { FRAME, language, lips, opening, sentences, split, spoken } from "./speech";
 import { toast, useStore } from "./store";
 
 export const useSpeech = create<{ id: string | null; feeling: Feeling | null }>(() => ({ id: null, feeling: null }));
 
-interface Line { text: string; feeling: Feeling }
+interface Line { text: string; feeling: Feeling; gap: number }
 interface Sound { from: number; to: number; mouth: Mouth[] }
 const RATE = 44100;
 const AHEAD = 2;
 
 let ctx: AudioContext | null = null, gain: GainNode | null = null, input: AudioNode | null = null;
-let run = 0, raw = "", at = 0, ended = false, making = false, free = 0, lang = "en";
+let bus: GainNode | null = null;
+let run = 0, raw = "", at = 0, ended = false, making = false, begun = false, free = 0, lang = "en";
 let lines: Line[] = [], sounds: Sound[] = [], nodes: AudioBufferSourceNode[] = [], timers: number[] = [];
 
+export function polish(c: BaseAudioContext, to: AudioNode): AudioNode {
+  const even = new DynamicsCompressorNode(c, { threshold: -22, knee: 24, ratio: 2.6, attack: 0.008, release: 0.24 });
+  const lift = new GainNode(c, { gain: 1.7 });
+  const cap = new DynamicsCompressorNode(c, { threshold: -5, knee: 3, ratio: 20, attack: 0.002, release: 0.12 });
+  even.connect(lift).connect(cap).connect(to);
+  return even;
+}
 function audio() {
   if (!ctx) {
     ctx = new AudioContext();
     gain = ctx.createGain();
-    const even = new DynamicsCompressorNode(ctx, { threshold: -16, knee: 8, ratio: 5, attack: 0.004, release: 0.16 });
-    const lift = new GainNode(ctx, { gain: 1.7 });
-    const cap = new DynamicsCompressorNode(ctx, { threshold: -2, knee: 0, ratio: 20, attack: 0.001, release: 0.06 });
-    even.connect(lift).connect(cap).connect(gain).connect(ctx.destination);
-    input = even;
+    input = polish(ctx, gain);
+    gain.connect(ctx.destination);
   }
   void ctx.resume();
   gain!.gain.value = useStore.getState().settings.voiceVolume;
@@ -34,10 +39,12 @@ const heard = () => (ctx ? ctx.currentTime - (ctx.outputLatency || ctx.baseLaten
 
 export function stopSpeaking() {
   run++;
-  for (const n of nodes) { n.onended = null; try { n.stop(); } catch { } }
+  if (bus && ctx) bus.gain.setTargetAtTime(0, ctx.currentTime, 0.015);
+  for (const n of nodes) { n.onended = null; try { n.stop((ctx?.currentTime ?? 0) + 0.09); } catch { } }
+  bus = null;
   timers.forEach(clearTimeout);
   [lines, sounds, nodes, timers] = [[], [], [], []];
-  [raw, at, ended, making, free] = ["", 0, false, false, 0];
+  [raw, at, ended, making, begun, free] = ["", 0, false, false, false, 0];
   if (useSpeech.getState().id) useSpeech.setState({ id: null, feeling: null });
 }
 export function beginSpeaking(id: string) {
@@ -48,10 +55,18 @@ export function beginSpeaking(id: string) {
 export function hear(id: string, text: string, end: boolean) {
   if (useSpeech.getState().id !== id || ended) return;
   raw = text;
+  if (!begun && !raw.includes("```")) {
+    const n = end ? 0 : opening(raw), first = spoken(raw.slice(0, n)).trim();
+    if (/[\p{L}\p{N}]/u.test(first)) {
+      for (const text of split(first)) lines.push({ text, feeling: feel(text), gap: /[,;:—–]$/.test(text) ? 0.06 : 0.24 });
+      at = n;
+      begun = true;
+    }
+  }
   for (;;) {
     const tail = raw.slice(at), fence = tail.indexOf("```");
     const { done, rest } = sentences(fence < 0 ? tail : tail.slice(0, fence), end || fence >= 0);
-    for (const d of done) for (const text of split(spoken(d).trim())) if (/[\p{L}\p{N}]/u.test(text)) lines.push({ text, feeling: feel(text) });
+    for (const d of done) for (const text of split(spoken(d).trim())) if (/[\p{L}\p{N}]/u.test(text)) { lines.push({ text, feeling: feel(text), gap: 0.24 }); begun = true; }
     if (fence < 0) { at = raw.length - rest.length; break; }
     const close = tail.indexOf("```", fence + 3);
     if (close < 0) { at += end ? tail.length : fence; break; }
@@ -77,7 +92,7 @@ async function make() {
     try {
       const pcm = new Int16Array(await api.speak(l.text, s.voice, lang, s.voiceSpeed * (PACE[l.feeling] ?? 1)));
       if (mine !== run) return;
-      play(pcm, l.feeling, mine);
+      play(pcm, l, mine);
     } catch (e) {
       if (mine !== run) return;
       stopSpeaking();
@@ -94,17 +109,18 @@ export function level(f: Float32Array): number {
   for (const x of f) if (Math.abs(x) > 0.01) { sum += x * x; n++; }
   return n ? Math.max(0.5, Math.min(6, 0.16 / Math.sqrt(sum / n))) : 1;
 }
-function play(pcm: Int16Array, feeling: Feeling, mine: number) {
+function play(pcm: Int16Array, { feeling, gap }: Line, mine: number) {
   const c = audio(), f = new Float32Array(pcm.length);
   for (let i = 0; i < f.length; i++) f[i] = pcm[i]! / 32768;
   const mouth = lips(f, RATE), loud = level(f), b = c.createBuffer(1, Math.max(1, f.length), RATE), n = c.createBufferSource();
   for (let i = 0; i < f.length; i++) f[i] = f[i]! * loud;
   b.copyToChannel(f, 0);
   n.buffer = b;
-  n.connect(input!);
+  if (!bus) { bus = c.createGain(); bus.connect(input!); }
+  n.connect(bus);
   const from = Math.max(c.currentTime + 0.04, free);
   n.start(from);
-  free = from + b.duration + 0.14;
+  free = from + b.duration + gap;
   sounds.push({ from, to: from + b.duration, mouth });
   nodes.push(n);
   timers.push(window.setTimeout(() => mine === run && useSpeech.setState({ feeling }), (from - c.currentTime) * 1000));

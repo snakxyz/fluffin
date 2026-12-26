@@ -56,6 +56,7 @@
     "allow-cancel-install",
     "allow-local-models",
     "allow-load-model",
+    "allow-warm-call",
     "allow-unload-model",
     "allow-remove-model",
     "allow-import-model",

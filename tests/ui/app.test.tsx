@@ -242,14 +242,14 @@ test("the voice is downloaded only after the size and licence were confirmed", a
   expect(await screen.findByText(/OpenRAIL-M/)).toBeTruthy();
   expect(of("install_voice")).toHaveLength(0);
   await user.click(screen.getByRole("button", { name: "Download 458 MB" }));
-  expect(await screen.findByRole("switch", { name: "Read replies aloud" })).toBeTruthy();
+  expect(await screen.findByRole("switch", { name: "Read chat replies aloud" })).toBeTruthy();
   expect(of("install_voice")).toHaveLength(1);
-  expect(of("set_settings").at(-1).settings.voiceOn).toBe(true);
+  expect(of("set_settings").some((x) => x.settings.readAloud)).toBe(false);
 });
 test("a reply is read aloud, without its code, and can be stopped", async () => {
   class Node { buffer: unknown; onended = null; connect() {} start() {} stop() {} }
   for (const n of ["DynamicsCompressorNode", "GainNode"]) vi.stubGlobal(n, class { connect(x: unknown) { return x; } });
-  vi.stubGlobal("AudioContext", class { currentTime = 0; destination = {}; resume() { return Promise.resolve(); } createGain() { return { gain: { value: 1 }, connect(x: unknown) { return x; } }; } createBufferSource() { return new Node(); } createBuffer(_: number, n: number, r: number) { return { duration: n / r, copyToChannel() {} }; } });
+  vi.stubGlobal("AudioContext", class { currentTime = 0; destination = {}; resume() { return Promise.resolve(); } createGain() { return { gain: { value: 1, setTargetAtTime() {} }, connect(x: unknown) { return x; } }; } createBufferSource() { return new Node(); } createBuffer(_: number, n: number, r: number) { return { duration: n / r, copyToChannel() {} }; } });
   const c = { id: "c1", title: "Sorting", model: model.reference, params: { systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null }, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", snippet: null };
   const { user, of } = await start({
     voice_status: () => ({ installed: true, supported: true, size: 0, folder: "", license: "" }), speak: () => new Int16Array(44100).buffer,

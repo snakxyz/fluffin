@@ -281,7 +281,7 @@ impl Runtime for Ollama {
         if !req.tools.is_empty() {
             body["tools"] = json!(req.tools);
         }
-        if req.thinking == "quick" {
+        if matches!(req.thinking.as_str(), "none" | "quick") {
             body["think"] = json!(false);
         }
         let t = Instant::now();

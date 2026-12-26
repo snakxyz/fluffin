@@ -78,7 +78,8 @@ export interface Settings {
   welcome: boolean;
   autoSetup: boolean;
   companion: boolean;
-  voiceOn: boolean;
+  readAloud: boolean;
+  callModel: string | null;
   voice: string;
   voiceSpeed: number;
   voiceVolume: number;
@@ -244,7 +245,7 @@ export interface LocalModels { models: LocalModel[]; loaded: LoadedModel[]; erro
 export interface LlamaBuild { id: string; label: string; why: string; recommended: boolean; size: number; assets: { name: string }[] }
 export interface LlamaPlan { version: string; page: string; folder: string; builds: LlamaBuild[] }
 
-export interface ChatParams { systemPrompt: string; temperature: number | null; topP: number | null; maxTokens: number | null; context: number | null; thinking?: Thinking | null; plain?: boolean }
+export interface ChatParams { systemPrompt: string; temperature: number | null; topP: number | null; maxTokens: number | null; context: number | null; thinking?: Thinking | "none" | null; plain?: boolean }
 export interface Conversation { id: string; title: string; model: string | null; params: ChatParams; createdAt: string; updatedAt: string; snippet: string | null }
 export interface ChatStats {
   loadMs: number | null;

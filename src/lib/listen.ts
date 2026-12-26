@@ -1,10 +1,10 @@
 export const HEARING_RATE = 16000;
 const FRAME = 320;
-const START = 5, WINDOW = 8, HANG = 36, PRE = 18, SHORTEST = 14, LONGEST = 1400;
+const START = 5, WINDOW = 8, PAUSE = 11, HANG = 28, PRE = 18, SHORTEST = 14, LONGEST = 1400;
 
 const rms = (f: Float32Array) => { let s = 0; for (const v of f) s += v * v; return Math.sqrt(s / f.length); };
 
-export interface Turn { onStart: () => void; onEnd: (speech: Float32Array) => void; onDrop: () => void }
+export interface Turn { onStart: () => void; onEnd: (speech: Float32Array) => void; onDrop: () => void; onPause?: (speech: Float32Array) => void; onResume?: () => void }
 
 export class Turns {
   private noise = 0.004;
@@ -35,16 +35,23 @@ export class Turns {
       }
       return;
     }
-    this.quiet = e > floor * 0.7 ? 0 : this.quiet + 1;
+    if (e > floor * 0.7) {
+      if (this.quiet >= PAUSE) this.on.onResume?.();
+      this.quiet = 0;
+    } else this.quiet++;
     if (voice) this.loud++;
+    if (this.quiet === PAUSE && this.loud >= SHORTEST) this.on.onPause?.(this.cut());
     if (this.quiet >= HANG || this.kept.length >= LONGEST) {
-      const frames = this.kept.slice(0, this.kept.length - Math.max(0, this.quiet - 10)), enough = this.loud >= SHORTEST;
+      const all = this.cut(), enough = this.loud >= SHORTEST;
       this.reset();
       if (!enough) return this.on.onDrop();
-      const all = new Float32Array(frames.length * FRAME);
-      frames.forEach((f, i) => all.set(f, i * FRAME));
       this.on.onEnd(all);
     }
+  }
+  private cut() {
+    const frames = this.kept.slice(0, this.kept.length - Math.max(0, this.quiet - 10)), all = new Float32Array(frames.length * FRAME);
+    frames.forEach((f, i) => all.set(f, i * FRAME));
+    return all;
   }
   reset() {
     this.talking = false;

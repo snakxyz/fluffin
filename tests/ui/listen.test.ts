@@ -36,3 +36,13 @@ test("the recording is a plain 16 kHz wave file", () => {
   expect(new TextDecoder().decode(b.slice(0, 4))).toBe("RIFF");
   expect([v.getUint32(24, true), v.getUint32(40, true), v.getInt16(46, true)]).toEqual([16000, 6, 32767]);
 });
+test("a short pause lets him start listening early, and going on cancels that", () => {
+  const on = { onStart: vi.fn(), onEnd: vi.fn(), onDrop: vi.fn(), onPause: vi.fn(), onResume: vi.fn() }, t = new Turns(on);
+  feed(t, 0.001, 60); feed(t, 0.2, 40); feed(t, 0.001, 14);
+  expect(on.onPause).toHaveBeenCalledTimes(1);
+  feed(t, 0.2, 10);
+  expect(on.onResume).toHaveBeenCalledTimes(1);
+  feed(t, 0.001, 30);
+  expect([on.onPause.mock.calls.length, on.onEnd.mock.calls.length]).toEqual([2, 1]);
+  expect(on.onEnd.mock.calls[0]![0].length).toBeLessThanOrEqual(on.onPause.mock.calls[1]![0].length);
+});

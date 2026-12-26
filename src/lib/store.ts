@@ -193,7 +193,7 @@ export async function installVoice() {
   try {
     await api.installVoice();
     await refreshVoice();
-    if (get().voice?.installed) { await updateSettings({ voiceOn: true }); toast("Pombo can talk now", "good"); }
+    if (get().voice?.installed) toast("Pombo can talk now", "good");
   } catch (e) {
     if (!/cancel/i.test(errorText(e))) toast(errorText(e), "bad");
     void refreshVoice();
@@ -234,6 +234,18 @@ export function defaultModel(): string | null {
   const all = usableModels(local);
   const has = (r?: string | null) => (r && all.some((m) => m.reference === r) ? r : null);
   return has(settings.defaultModel) ?? has(local?.loaded[0]?.reference) ?? all.find((m) => m.runtime === settings.defaultRuntime)?.reference ?? all[0]?.reference ?? null;
+}
+
+const QUICK = 3.2e9;
+export function callModel(): string | null {
+  const { local, settings, hardware } = get();
+  const all = usableModels(local), wanted = all.find((m) => m.reference === settings.callModel);
+  if (wanted) return wanted.reference;
+  const vram = Math.max(0, ...(hardware?.gpus ?? []).map((g) => g.vramTotal ?? 0));
+  const quick = (m: T.LocalModel) => m.size != null && (m.size <= QUICK || m.size * 1.25 <= vram);
+  const usual = all.find((m) => m.reference === defaultModel());
+  if (!usual || quick(usual)) return usual?.reference ?? null;
+  return all.filter(quick).sort((a, b) => b.size! - a.size!)[0]?.reference ?? usual.reference;
 }
 
 let booted = false;

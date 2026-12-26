@@ -5,7 +5,7 @@ import { api, errorText } from "../lib/api";
 import { bytes, plain } from "../lib/format";
 import { openMicrophone, Turns, wav, type Microphone } from "../lib/listen";
 import { beginSpeaking, hear, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
-import { defaultModel, emptyParams, go, installVoice, usableModels, useStore } from "../lib/store";
+import { callModel, emptyParams, go, installVoice, usableModels, useStore } from "../lib/store";
 import type { HearingStatus, Message } from "../lib/types";
 import { Companion } from "./Companion";
 import { Voice } from "./Voice";
@@ -15,6 +15,7 @@ const MANNER = "You are Pombo, a small, round, fluffy creature who lives in this
 const HELLO = ["Hey! I can hear you. What's up?", "Hi there! Good to hear from you. What's on your mind?", "Hello! I'm all ears."];
 type Phase = "connecting" | "listening" | "hearing" | "thinking" | "talking";
 const SAY: Record<Phase, string> = { connecting: "Connecting", listening: "Listening", hearing: "I hear you", thinking: "Thinking", talking: "Talking" };
+const SLOW = 6000;
 const close = () => useStore.setState({ calling: false });
 
 function Clock() {
@@ -77,8 +78,11 @@ function Live() {
   const speaking = useSpeech((s) => s.id != null);
   const beat = useRef(0);
   const mic = useRef<Microphone | null>(null);
-  const state = useRef({ conv: "", reply: "", over: false, busy: false, turn: 0, used: false });
-  const model = useStore((s) => s.local?.models.find((m) => m.reference === defaultModel())?.name);
+  const state = useRef({ conv: "", reply: "", over: false, busy: false, turn: 0, used: false, since: 0 });
+  const [reference] = useState(callModel);
+  const model = useStore((s) => s.local?.models.find((m) => m.reference === reference)?.name);
+  const [warming, setWarming] = useState(true);
+  const [slow, setSlow] = useState(0);
 
   useEffect(() => {
     const s = state.current;
@@ -88,14 +92,20 @@ function Live() {
       stopSpeaking();
       if (s.busy) void api.stop(s.conv).catch(() => {});
     };
+    const listenTo = (audio: Float32Array) => { const p = api.hear(wav(audio)); p.catch(() => {}); return p; };
+    let early: ReturnType<typeof listenTo> | null = null;
     const turns = new Turns({
-      onStart: () => { interrupt(); setPhase("hearing"); },
+      onPause: (audio) => { early = listenTo(audio); },
+      onResume: () => { early = null; },
+      onStart: () => { early = null; interrupt(); setPhase("hearing"); },
       onDrop: () => setPhase("listening"),
       onEnd: async (audio) => {
-        const turn = ++s.turn;
+        const turn = ++s.turn, first = early;
+        early = null;
+        s.since = performance.now();
         setPhase("thinking");
         try {
-          const { text } = await api.hear(wav(audio));
+          const { text } = await (first ?? listenTo(audio));
           if (s.over || turn !== s.turn) return;
           if (!text) return setPhase("listening");
           setHeard(text);
@@ -122,6 +132,7 @@ function Live() {
             const all = (texts.get(p.messageId) ?? "") + p.text;
             texts.set(p.messageId, all);
             setSaid(all);
+            if (s.since) { setSlow(performance.now() - s.since); s.since = 0; }
             setPhase("talking");
             hear(p.messageId, all, false);
           }),
@@ -136,13 +147,13 @@ function Live() {
         const texts = new Map<string, string>();
         const [m, c] = await Promise.all([
           openMicrophone((f) => { if (s.over) return; turns.push(f, !!useSpeech.getState().id); beat.current = Math.max(beat.current, turns.loudness); }),
-          api.createConversation(defaultModel(), { ...emptyParams(), systemPrompt: MANNER, maxTokens: 260, thinking: "quick", plain: true }),
+          api.createConversation(reference, { ...emptyParams(), systemPrompt: MANNER, maxTokens: 260, thinking: "none", plain: true }),
           api.startHearing(),
         ]);
         if (s.over) return m.stop();
         mic.current = m;
         s.conv = c.id;
-        void api.load(defaultModel()!).catch((e) => !s.over && setError(errorText(e)));
+        void api.warmCall(c.id).catch((e) => !s.over && setError(errorText(e))).finally(() => setWarming(false));
         const hello = HELLO[Math.floor(Math.random() * HELLO.length)]!;
         setSaid(hello);
         setPhase("talking");
@@ -171,12 +182,13 @@ function Live() {
       <p className="flex items-center gap-3 text-muted"><Clock />{model && <span className="max-w-80 truncate text-faint">{plain(model)}</span>}</p>
       <Companion size={360} live={phase === "thinking" || phase === "talking"} reply={said} typing={phase === "hearing"} trouble={!!error} className="pop -mt-6" />
       <div className="mt-1 w-full max-w-2xl text-center" aria-live="polite">
-        <p key={phase} className="appear text-sm text-faint">{muted && phase === "listening" ? "Your microphone is off" : SAY[phase]}</p>
+        <p key={phase} className="appear text-sm text-faint">{muted && phase === "listening" ? "Your microphone is off" : warming && phase === "thinking" ? "Waking up, the first answer takes longer" : SAY[phase]}</p>
         <p className="mt-3 min-h-14 text-xl leading-snug tracking-tight text-balance">{said.length > 260 ? `…${said.slice(-240)}` : said}</p>
         {heard && <p className="appear mt-3 truncate text-muted" key={heard}>You: {heard}</p>}
       </div>
       <Voice active={phase === "hearing" || phase === "talking"} beat={beat} height={46} className="mt-6 max-w-lg" />
       {error && <div className="mt-4 w-full max-w-lg"><Notice tone="bad">{error}</Notice></div>}
+      {!error && slow > SLOW && <div className="mt-4 flex w-full max-w-lg items-center gap-4 text-left text-sm text-muted"><p className="flex-1">{plain(model ?? "This model")} took {Math.round(slow / 1000)} seconds to answer. A smaller model answers much sooner in calls.</p><Button onClick={() => { close(); useStore.setState({ finder: "fast" }); }}>Find a quick one</Button></div>}
       <div className="mt-8 flex gap-3">
         <button type="button" aria-label={muted ? "Turn the microphone on" : "Turn the microphone off"} data-tip={muted ? "Microphone on" : "Microphone off"} aria-pressed={muted} onClick={mute} className={cx("flex size-14 items-center justify-center rounded-full transition-[background-color,transform] active:scale-[0.92]", muted ? "bg-text text-bg" : "bg-raised hover:bg-line")}>{muted ? <MicOff size={20} /> : <Mic size={20} />}</button>
         <button type="button" aria-label="Hang up" data-tip="Hang up" onClick={() => { const { conv, used } = state.current; close(); if (used) go("chat", { conversationId: conv }); }} className="flex size-14 items-center justify-center rounded-full bg-[#d9483b] text-[#fff] transition-[background-color,transform] hover:bg-[#c43b2f] active:scale-[0.92]"><PhoneOff size={20} /></button>

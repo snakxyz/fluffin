@@ -17,6 +17,12 @@ export function spoken(md: string): string {
 }
 
 const SHORT = /(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|e\.g|i\.e|No|approx)|\b[A-Z])\.$/;
+export function opening(text: string): number {
+  const m = /[.!?…]+["'”’)\]]*(?=\s)|[。！？]+/.exec(text);
+  if (m && /[\p{L}\p{N}]{2}/u.test(text.slice(0, m.index)) && !SHORT.test(text.slice(0, m.index + 1))) return m.index + m[0].length;
+  const c = /^.{18,}?[,;:—–](?=\s)/su.exec(text);
+  return c ? c[0].length : 0;
+}
 export function sentences(text: string, end: boolean): { done: string[]; rest: string } {
   const done: string[] = [];
   let from = 0;

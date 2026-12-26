@@ -340,8 +340,36 @@ impl Engine {
         let x = Tensor::from_array(([1, DIM, len], x)).map_err(bad)?;
         let o = self.vocoder.run(ort::inputs! { "latent" => &x }).map_err(bad)?;
         let wav = o["wav_tts"].try_extract_tensor::<f32>().map_err(bad)?.1;
-        Ok(pcm(&wav[..samples.min(wav.len())]))
+        Ok(pcm(&tidy(&wav[..samples.min(wav.len())])))
     }
+}
+
+fn tidy(wav: &[f32]) -> Vec<f32> {
+    const FRAME: usize = RATE / 100;
+    let k = 1.0 - std::f32::consts::TAU * 70.0 / RATE as f32;
+    let (mut px, mut py) = (0.0f32, 0.0f32);
+    let mut out: Vec<f32> = wav
+        .iter()
+        .map(|&x| {
+            py = k * (py + x - px);
+            px = x;
+            py
+        })
+        .collect();
+    let rms: Vec<f32> = out.chunks(FRAME).map(|c| (c.iter().map(|v| v * v).sum::<f32>() / c.len() as f32).sqrt()).collect();
+    let floor = (rms.iter().copied().fold(0.0, f32::max) * 0.02).max(0.0015);
+    let loud: Vec<bool> = rms.iter().map(|r| *r > floor).collect();
+    let (Some(first), Some(last)) = (loud.iter().position(|l| *l), loud.iter().rposition(|l| *l)) else { return out };
+    let near = |i: usize| loud[i.saturating_sub(5)..(i + 3).min(loud.len())].iter().any(|l| *l);
+    let step = 1.0 / (RATE as f32 * 0.03);
+    let mut g = 0.0f32;
+    for (i, v) in out.iter_mut().enumerate() {
+        let want = if near(i / FRAME) { 1.0 } else { 0.0 };
+        g += (want - g).clamp(-step, step * 3.0);
+        *v *= g * g * (3.0 - 2.0 * g);
+    }
+    let (from, to) = (first.saturating_sub(3) * FRAME, ((last + 11) * FRAME).min(out.len()));
+    out[from..to].to_vec()
 }
 
 fn pcm(wav: &[f32]) -> Vec<u8> {
@@ -381,6 +409,16 @@ mod tests {
         let mean = v.iter().sum::<f32>() / v.len() as f32;
         let var = v.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / v.len() as f32;
         assert!(mean.abs() < 0.03 && (var - 1.0).abs() < 0.05, "{mean} {var}");
+    }
+    #[test]
+    fn no_tone_is_left_around_the_words() {
+        let tone = |i: usize| (i as f32 * 860.0 * std::f32::consts::TAU / RATE as f32).sin() * 0.002;
+        let word = |i: usize| (i as f32 * 200.0 * std::f32::consts::TAU / RATE as f32).sin() * 0.3;
+        let s: Vec<f32> = (0..RATE * 2).map(|i| tone(i) + if (RATE / 2..RATE).contains(&i) { word(i) } else { 0.0 }).collect();
+        let t = tidy(&s);
+        assert!((0.5..0.7).contains(&(t.len() as f32 / RATE as f32)), "{}", t.len());
+        assert!(t[t.len() - RATE / 50..].iter().all(|v| v.abs() < 1e-4));
+        assert!(t[RATE / 10..RATE / 10 + 400].iter().any(|v| *v > 0.28));
     }
     #[test]
     fn sound_fades_at_both_ends() {

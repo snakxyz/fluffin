@@ -543,6 +543,10 @@ impl Muse {
         let u = self.chats.add_user(&r.conversation_id, &r.content, r.images)?;
         Ok((u, self.chats.generate(&r.conversation_id, rt, &model)?))
     }
+    pub async fn warm(&self, conv: &str) -> Result<()> {
+        let (rt, model) = self.chat_model(conv)?;
+        self.chats.warm(conv, rt, &model).await
+    }
     pub fn regenerate(&self, conv: &str) -> Result<Message> {
         let (rt, model) = self.chat_model(conv)?;
         self.chats.drop_last_reply(conv)?;
