@@ -7,25 +7,30 @@ import { go, openModel, scan, startChat, useStore, type Page } from "../lib/stor
 import type { Card, Conversation } from "../lib/types";
 import { useSetup } from "./Hardware";
 import { Glyph, Mark } from "./brand";
-import { IconButton, LevelBadge, Roll, cx } from "./ui";
+import { IconButton, LevelBadge, Roll, Segmented, cx } from "./ui";
 
-export const NAV: { id: Page; label: string }[] = [
+export const NAV: { id: Page; label: string; parts?: [Page, string][] }[] = [
   { id: "home", label: "Home" },
-  { id: "explore", label: "Models" },
+  { id: "explore", label: "Models", parts: [["explore", "Find"], ["models", "Installed"]] },
   { id: "create", label: "Create" },
   { id: "chat", label: "Chat" },
   { id: "workspaces", label: "Workspaces" },
-  { id: "models", label: "Installed" },
-  { id: "performance", label: "Performance" },
-  { id: "benchmarks", label: "Benchmarks" },
+  { id: "performance", label: "Performance", parts: [["performance", "Live"], ["benchmarks", "Benchmarks"]] },
   { id: "settings", label: "Settings" },
 ];
+export const tabOf = (page: Page) => NAV.findIndex((n) => n.id === page || n.parts?.some(([p]) => p === page));
+
+export function Parts() {
+  const page = useStore((s) => s.page);
+  const tab = NAV[tabOf(page)];
+  return tab?.parts ? <div className="px-8 pt-1"><Segmented label={tab.label} value={page} options={tab.parts} onChange={(p) => go(p)} /></div> : null;
+}
 
 function Nav() {
   const page = useStore((s) => s.page);
   const list = useRef<HTMLUListElement>(null);
   const block = useRef<HTMLDivElement>(null);
-  const at = NAV.findIndex((n) => n.id === page);
+  const at = tabOf(page);
   useLayoutEffect(() => {
     const place = () => {
       const [ul, li] = [list.current!, list.current!.children[at] as HTMLElement];
@@ -41,7 +46,7 @@ function Nav() {
     <nav aria-label="Main" className="relative">
       <ul ref={list} className="relative flex">
         {NAV.map(({ id, label }, i) => (
-          <li key={id}><button type="button" aria-current={page === id ? "page" : undefined} data-tip={`Ctrl ${i + 1}`} onClick={() => go(id)} className={cx(item, "rounded-lg text-muted transition-colors hover:text-text")}>{label}</button></li>
+          <li key={id}><button type="button" aria-current={i === at ? "page" : undefined} data-tip={`Ctrl ${i + 1}`} onClick={() => go(id)} className={cx(item, "rounded-lg text-muted transition-colors hover:text-text")}>{label}</button></li>
         ))}
       </ul>
       <div ref={block} aria-hidden className="pointer-events-none absolute inset-0 flex bg-text text-bg transition-[clip-path] duration-420 ease-(--spring)">{NAV.map(({ id, label }) => <span key={id} className={item}>{label}</span>)}</div>
@@ -130,7 +135,7 @@ export function Palette() {
   const items: Item[] = useMemo(() => {
     const low = q.toLowerCase();
     const act: Item[] = [
-      ...NAV.map((n) => ({ id: n.id, group: "Go to", label: n.label, run: () => go(n.id) })),
+      ...NAV.flatMap((n) => [{ id: n.id, group: "Go to", label: n.label, run: () => go(n.id) }, ...(n.parts ?? []).slice(1).map(([id, label]) => ({ id, group: "Go to", label, run: () => go(id) }))]),
       { id: "new", group: "Actions", label: "New conversation", icon: <Plus size={15} className="mx-1 text-faint" />, run: () => void startChat(null) },
       { id: "best", group: "Actions", label: "Find my best model", icon: <Target size={15} className="mx-1 text-faint" />, run: () => useStore.setState({ finder: "" }) },
       { id: "call", group: "Actions", label: "Call Pombo", icon: <Phone size={15} className="mx-1 text-faint" />, run: () => useStore.setState({ calling: true }) },

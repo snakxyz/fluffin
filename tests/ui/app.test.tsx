@@ -139,7 +139,8 @@ test("settings save, and roll back when refused", async () => {
 
 test("destructive actions ask first", async () => {
   const { user, of } = await start({ remove_model: () => 4 * GB });
-  await user.click(nav("Installed"));
+  await user.click(nav("Models"));
+  await user.click(screen.getByRole("radio", { name: "Installed" }));
   await user.click(await screen.findByRole("button", { name: "Remove Test 7B" }));
   expect(of("remove_model")).toHaveLength(0);
   await user.click(await screen.findByRole("button", { name: "Delete model" }));
@@ -182,7 +183,8 @@ test("the engine is not installed when that is switched off", async () => {
 test("a missing engine is installed on start, and a failure is shown with a way to retry", async () => {
   const { user, of } = await start({ get_settings: () => ({ ...settings, autoSetup: true }), runtime_status: () => none, setup_engine: () => { throw { kind: "network", message: "github.com could not be reached." }; } });
   expect(await screen.findByText("Setup did not finish")).toBeTruthy();
-  await user.click(nav("Installed"));
+  await user.click(nav("Models"));
+  await user.click(screen.getByRole("radio", { name: "Installed" }));
   expect(await screen.findByText(/github.com could not be reached/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(of("setup_engine")).toHaveLength(2));
