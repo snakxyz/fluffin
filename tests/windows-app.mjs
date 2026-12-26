@@ -226,7 +226,7 @@ using System; using System.IO; using System.Windows.Forms; class P { [STAThread]
     wait = 0;
     queue.length = 0;
     const before = asked;
-    if (process.env.GITHUB_ACTIONS) shell("New-Item HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge -Force | Out-Null; Set-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge HideFirstRunExperience 1 -Type DWord");
+    if (process.env.GITHUB_ACTIONS) shell("Set-ItemProperty HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge HideFirstRunExperience 1 -Type DWord");
     for (const [say, sign] of [["Open Google", /google|edge|chrome/i], ["bro open a new tab please", /new tab/i], ["open calculator", /calculator/i]]) {
       await main.invoke("send_message", { request: { conversationId: c.id, content: say, images: [], documents: [] } });
       const d = await until(say, async () => { const m = await last(); return m.status !== "streaming" && m; }, 20000);

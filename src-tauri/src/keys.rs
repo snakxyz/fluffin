@@ -350,11 +350,13 @@ fn open_marked(app: &AppHandle) {
     let_go();
     let origin = front();
     let got = with_clipboard(app, |c| {
-        let _ = c.clear();
-        for _ in 0..2 {
+        if !cfg!(windows) {
+            let _ = c.clear();
+        }
+        for _ in 0..3 {
             let before = clipboard_changes();
             press_with_control('c')?;
-            for _ in 0..30 {
+            for _ in 0..25 {
                 std::thread::sleep(Duration::from_millis(20));
                 if clipboard_changes() == before && cfg!(windows) {
                     continue;
@@ -396,8 +398,8 @@ pub fn replace_marked(app: &AppHandle, text: &str) -> Result<()> {
     }
     let_go();
     with_clipboard(app, |c| {
-        put_text(c, text).map_err(|e| Error::Runtime(format!("The text could not be put there: {e}")))?;
-        std::thread::sleep(Duration::from_millis(60));
+        patiently(|| put_text(c, text.clone()))?.ok_or_else(|| Error::Runtime("The text could not be put there.".into()))?;
+        std::thread::sleep(Duration::from_millis(150));
         press_with_control('v')?;
         std::thread::sleep(Duration::from_millis(500));
         Ok(())
@@ -408,21 +410,34 @@ fn with_clipboard<T>(app: &AppHandle, work: impl FnOnce(&mut Clipboard) -> Resul
     let bad = |e: arboard::Error| Error::Runtime(format!("The clipboard cannot be used right now: {e}"));
     let kept = app.state::<Keys>().0.lock().clipboard.take();
     let mut c = match kept { Some(c) => c, None => Clipboard::new().map_err(bad)? };
-    let files = c.get().file_list().ok().filter(|f| !f.is_empty());
-    let (text, html, image) = if files.is_some() { (None, None, None) } else { (c.get_text().ok(), c.get().html().ok(), c.get_image().ok()) };
+    let files = patiently(|| c.get().file_list())?.filter(|f| !f.is_empty());
+    let (text, html, image) = if files.is_some() { (None, None, None) } else { (patiently(|| c.get_text())?, patiently(|| c.get().html())?, patiently(|| c.get_image())?) };
+    let before = clipboard_changes();
     let r = work(&mut c);
-    let back = match (files, image, html, text) {
-        (Some(f), ..) => c.set().file_list(&f),
-        (_, Some(i), _, None) => c.set_image(i),
-        (_, _, Some(h), t) => c.set_html(h, t),
-        (_, _, _, Some(t)) => put_text(&mut c, t),
-        _ => c.clear(),
-    };
-    if let Err(e) = back {
-        tracing::warn!("the clipboard was not put back: {e}");
+    if clipboard_changes() != before || !cfg!(windows) {
+        let back = patiently(|| match (&files, &image, &html, &text) {
+            (Some(f), ..) => c.set().file_list(f),
+            (_, Some(i), _, None) => c.set_image(i.clone()),
+            (_, _, Some(h), t) => c.set_html(h.clone(), t.clone()),
+            (_, _, _, Some(t)) => put_text(&mut c, t.clone()),
+            _ => c.clear(),
+        });
+        if !matches!(back, Ok(Some(()))) {
+            tracing::warn!("the clipboard was not put back");
+        }
     }
     app.state::<Keys>().0.lock().clipboard = Some(c);
     r
+}
+fn patiently<T>(mut work: impl FnMut() -> std::result::Result<T, arboard::Error>) -> Result<Option<T>> {
+    for _ in 0..25 {
+        match work() {
+            Ok(v) => return Ok(Some(v)),
+            Err(arboard::Error::ClipboardOccupied) => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => return Ok(None),
+        }
+    }
+    Err(Error::Runtime("Another program is using the clipboard. Try again in a moment.".into()))
 }
 #[cfg(windows)]
 fn put_text(c: &mut Clipboard, text: String) -> std::result::Result<(), arboard::Error> {
