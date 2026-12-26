@@ -395,6 +395,82 @@ if (gguf) {
     if (!/412/.test(said)) throw new Error(`the answer did not have the fact: ${said.slice(0, 200)}`);
   });
 }
+await step("a reminder is understood in another language", async () => {
+  await a.click("Reminders", "header[data-tauri-drag-region]");
+  await a.type("Remind me", "recuérdame en 20 minutos llamar a Ana");
+  await a.see(/Llamar a Ana/, 5000, "[role=dialog]");
+  await a.click("Add", "[role=dialog]");
+  const l = await a.until("the reminder", async () => { const r = await invoke("list_reminders"); return r.length === 1 && r; });
+  const minutes = (new Date(l[0].at) - Date.now()) / 60000;
+  assert.ok(minutes > 18 && minutes < 21, `${minutes} minutes`);
+  await a.shot("55-reminder-es");
+  await invoke("remove_reminder", { id: l[0].id });
+  await a.click("Close", "[role=dialog]");
+  await a.until("the dialog to go", () => a.js(`return !document.querySelector('[role=dialog]')`));
+});
+if (gguf) {
+  await step("Pombo remembers what is said, and a backup brings it back", async () => {
+    await a.go("Installed");
+    await a.click("Chat", "main");
+    await a.find("Message");
+    await a.type("Message", "My name is Zoe.");
+    await a.click("Send");
+    await a.until("the memory", async () => (await invoke("list_memories")).some((m) => /Zoe/.test(m.text)), 10000);
+    await a.until("the reply", () => a.js(`return !document.querySelector('[aria-label="Stop"]')`), 90000);
+    const file = join(mkdtempSync(join(tmpdir(), "muse-backup-")), "mine.fluffin");
+    const choose = async (title) => {
+      const win = await a.until("the file dialog", () => windowOf(title), 8000);
+      await sleep(700);
+      execFileSync("xdotool", ["windowfocus", win]);
+      execFileSync("xdotool", ["key", title === "Save a backup" ? "ctrl+a" : "ctrl+l"]);
+      execFileSync("xdotool", ["type", "--delay", "8", file]);
+      await sleep(500);
+      execFileSync("xdotool", ["key", "Return"]);
+    };
+    await a.go("Settings");
+    await a.click("Application", "[role=tablist]");
+    await a.click("Save backup", "main");
+    await choose("Save a backup");
+    await a.until("the file", () => existsSync(file), 10000);
+    await a.click("Pombo", "[role=tablist]");
+    await a.see("What Pombo remembers");
+    await a.shot("56-memory");
+    const [m] = await invoke("list_memories");
+    await a.click(`Forget: ${m.text}`);
+    await a.until("it to be gone", async () => !(await invoke("list_memories")).length);
+    const chats = (await invoke("list_conversations", { search: "" })).length;
+    await a.click("Application", "[role=tablist]");
+    await a.click("Choose file", "main");
+    await choose("Choose a backup");
+    await a.see("Bring this backup back?", 10000);
+    await a.shot("57-backup");
+    await a.click("Bring back", "[role=dialog]");
+    await a.until("the memory to be back", async () => (await invoke("list_memories")).some((x) => x.text === m.text), 10000);
+    assert.equal((await invoke("list_conversations", { search: "" })).length, chats, "no chat was doubled or lost");
+    await a.until("the dialog to go", () => a.js(`return !document.querySelector('[role=dialog]')`));
+  });
+  await step("marked text opens in Pombo's window and is worked on", async () => {
+    await a.click("Reminders", "header[data-tauri-drag-region]");
+    await a.type("Remind me", "the cat sit on the mat");
+    await a.js(`const e = document.querySelector('[aria-label="Remind me"]'); e.focus(); e.select()`);
+    const before = (await invoke("list_conversations", { search: "" })).length;
+    execFileSync("xdotool", ["key", "ctrl+shift+e"]);
+    const win = await a.until("Pombo's window", () => windowOf("^Pombo$"), 10000);
+    await sleep(1800);
+    screenshot("58-marked");
+    execFileSync("xdotool", ["windowfocus", win]);
+    execFileSync("xdotool", ["type", "--delay", "12", "Fix the grammar"]);
+    execFileSync("xdotool", ["key", "Return"]);
+    const m = await a.until("an answer", async () => { const l = await invoke("list_conversations", { search: "" }); if (l.length !== before + 1) return false; const x = await invoke("get_messages", { id: l[0].id }); return x.length === 2 && x[1].status === "done" && x; }, 90000);
+    assert.match(m[0].content, /the cat sit on the mat/);
+    await sleep(700);
+    screenshot("59-marked-answer");
+    execFileSync("xdotool", ["key", "ctrl+shift+space"]);
+    await a.until("the window to close", () => !windowOf("^Pombo$"), 5000);
+    await a.click("Close", "[role=dialog]");
+    await a.until("the dialog to go", () => a.js(`return !document.querySelector('[role=dialog]')`));
+  });
+}
 await step("data survives a restart and nothing is left running", async () => {
   const home = a.home;
   await a.quit();

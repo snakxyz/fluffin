@@ -64,7 +64,7 @@ export function Create() {
   const [model, setModel] = useState("");
   const [prompt, setPrompt] = useState("");
   const [avoid, setAvoid] = useState("");
-  const [shape, setShape] = useState<Shape>("square");
+  const [shape, setShape] = useState<Shape | null>(null);
   const [seconds, setSeconds] = useState("2");
   const [seed, setSeed] = useState("");
   const [steps, setSteps] = useState("");
@@ -86,6 +86,7 @@ export function Create() {
     return () => { on = alive.current = false; offs.forEach((f) => f()); };
   }, [reload]);
   useEffect(() => void api.mediaModels().then((x) => setModels(x.filter((y) => !y.missing)), () => setModels([])), [local]);
+  const look: Shape = shape ?? (m?.kind === "video" ? "wide" : "square");
   const size = (k: Shape) => {
     if (!m) return [512, 512] as const;
     if (m.kind === "video") return k === "tall" ? [m.height, m.width] as const : k === "square" ? [m.height, m.height] as const : [m.width, m.height] as const;
@@ -94,7 +95,7 @@ export function Create() {
   };
   const start = async () => {
     if (!m || p) return;
-    const [width, height] = size(shape);
+    const [width, height] = size(look);
     setError(null);
     setP({ id: "", stage: "starting", step: 0, steps: 0, etaSeconds: null, preview: 0 });
     try {
@@ -126,7 +127,7 @@ export function Create() {
             <label className="block"><span className="text-sm text-muted">What do you want to see?</span><textarea className="field mt-1.5 h-36 w-full resize-y text-base" value={prompt} placeholder="A small lighthouse at dusk, waves below, soft film photo" onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && prompt.trim()) void start(); }} /></label>
             {m && <div><Select label="Model" className="w-full" value={m.id} options={(models ?? []).map((x) => ({ value: x.id, label: plain(x.name), hint: x.kind === "video" ? "Video" : "Picture" }))} onChange={setModel} /><p className="mt-2 flex items-center justify-between gap-3 text-sm text-muted"><span>{m.compat.headline}</span><LevelBadge level={m.compat.level} /></p></div>}
             <div className="flex flex-wrap items-center gap-3">
-              <Segmented<Shape> label="Shape" value={shape} onChange={setShape} options={[["square", "Square"], ["wide", "Wide"], ["tall", "Tall"]]} />
+              <Segmented<Shape> label="Shape" value={look} onChange={setShape} options={[["square", "Square"], ["wide", "Wide"], ["tall", "Tall"]]} />
               {m?.kind === "video" && <Segmented label="Length" value={seconds} onChange={setSeconds} options={[["1", "1 s"], ["2", "2 s"], ["3", "3 s"], ["5", "5 s"]]} />}
             </div>
             <div>

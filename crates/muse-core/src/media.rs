@@ -68,12 +68,12 @@ pub const RECIPES: &[Recipe] = &[
     Recipe {
         id: "wan21-1b", kind: "video", repos: &["samuelchristlie/Wan2.1-T2V-1.3B-GGUF"], main_flag: "--diffusion-model", params: 1_419_000_000, fixed_size: None, license: "apache-2.0",
         parts: &[UMT5, Part { role: "Video decoder", flag: "--vae", repo: "Comfy-Org/Wan_2.1_ComfyUI_repackaged", path: "split_files/vae/wan_2.1_vae.safetensors", size: 242 * MB }],
-        width: 832, height: 480, multiple: 16, steps: 20, args: &["--cfg-scale", "6", "--sampling-method", "euler", "--flow-shift", "3"], work: 2400 * MB, rank: 1,
+        width: 832, height: 480, multiple: 16, steps: 25, args: &["--cfg-scale", "6", "--sampling-method", "euler", "--flow-shift", "8"], work: 2400 * MB, rank: 1,
     },
     Recipe {
         id: "wan22-5b", kind: "video", repos: &["QuantStack/Wan2.2-TI2V-5B-GGUF", "unsloth/Wan2.2-TI2V-5B-GGUF"], main_flag: "--diffusion-model", params: 5_000_000_000, fixed_size: None, license: "apache-2.0",
         parts: &[UMT5, Part { role: "Video decoder", flag: "--vae", repo: "QuantStack/Wan2.2-TI2V-5B-GGUF", path: "VAE/Wan2.2_VAE.safetensors", size: 1344 * MB }],
-        width: 832, height: 480, multiple: 32, steps: 20, args: &["--cfg-scale", "5", "--sampling-method", "euler", "--flow-shift", "5"], work: 3000 * MB, rank: 2,
+        width: 1280, height: 704, multiple: 32, steps: 25, args: &["--cfg-scale", "5", "--sampling-method", "euler", "--flow-shift", "5"], work: 3000 * MB, rank: 2,
     },
 ];
 
@@ -84,6 +84,9 @@ pub fn recipe(id: &str) -> Option<&'static Recipe> {
     RECIPES.iter().find(|r| r.id == id)
 }
 impl Recipe {
+    pub fn fps(&self) -> u32 {
+        if self.id == "wan22-5b" { 24 } else { 16 }
+    }
     pub fn main_size(&self, bits: f64) -> u64 {
         self.fixed_size.unwrap_or((self.params as f64 * bits / 8.0) as u64)
     }
@@ -221,7 +224,7 @@ pub struct Media {
 }
 
 const EXE: &str = if cfg!(windows) { "sd-cli.exe" } else { "sd-cli" };
-const FPS: u32 = 16;
+const WAN_AVOID: &str = "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走";
 
 impl Media {
     pub fn new(db: Arc<Db>, events: Events, settings: Arc<RwLock<Settings>>, managed_dir: PathBuf, out_dir: PathBuf) -> Self {
@@ -324,8 +327,8 @@ impl Media {
         let preview = self.out_dir.join(format!(".work-{id}-preview.png"));
         let mut c = background_command(&bin);
         if video {
-            let frames = ((q.seconds.unwrap_or(2.0).clamp(0.3, 5.0) * FPS as f32) as u32 / 4 * 4 + 1).to_string();
-            c.args(["-M", "vid_gen", "--fps", &FPS.to_string(), "--video-frames", &frames]);
+            let frames = ((q.seconds.unwrap_or(2.0).clamp(0.3, 5.0) * r.fps() as f32) as u32 / 4 * 4 + 1).to_string();
+            c.args(["-M", "vid_gen", "--fps", &r.fps().to_string(), "--video-frames", &frames]);
         } else {
             c.args(["--preview", "proj", "--preview-interval", "1", "--preview-path"]).arg(&preview);
         }
@@ -336,7 +339,10 @@ impl Media {
         c.args(r.args).args(["-W", &w.to_string(), "-H", &h.to_string(), "--steps", &steps.to_string(), "--seed", &seed.to_string(), "--vae-tiling", "--mmap"]);
         c.args(["--flash-attn", "off,diffusion=on"]);
         c.arg("--prompt").arg(&prompt);
-        let avoid: String = q.avoid.trim().chars().take(2000).collect();
+        let mut avoid: String = q.avoid.trim().chars().take(2000).collect();
+        if video {
+            avoid = if avoid.is_empty() { WAN_AVOID.into() } else { format!("{avoid}, {WAN_AVOID}") };
+        }
         if !avoid.is_empty() {
             c.arg("--negative-prompt").arg(&avoid);
         }

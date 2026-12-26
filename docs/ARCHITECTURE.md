@@ -60,7 +60,17 @@ The registry's parameter count describes one file, which can be a helper or the 
 - Entrances and transitions change only `opacity` and `transform`. Charts and the memory picture are drawn on a canvas and stop their loop when nothing moves (`paint.ts`). The Animation setting and the system's reduced-motion setting switch them off.
 - Colours, spacing and motion curves are defined once in `styles.css`.
 
+## Web, memory, scans, backup and updates
+
+- `web.rs` reads the plain DuckDuckGo results page and the Wikipedia API. Results are data for the model, marked as such in the prompt; links are checked and only `http` or `https` is kept.
+- `memory.rs` finds facts by fixed sentence patterns, not by a model, so nothing is learned that the person cannot see.
+- `ocr.rs` uses `Windows.Media.Ocr` and `Windows.Data.Pdf`. Other systems return a clear error.
+- `backup.rs` writes a zip with one JSON line per row, without temporary conversations and extensions. Restoring adds rows with unknown ids only.
+- `update.rs` reads the latest release, needs a SHA-256 for the installer and refuses a file that differs.
+
 ## Testing
+
+`node tests/windows-app.mjs` runs on Windows after a build: it installs the app, opens it, reads scans, replaces marked text in another program and updates the open app. It changes the user profile it runs in, so use it on a build machine.
 
 The tests in `tests/live.rs` use real programs and networks and are skipped by default. They read these variables:
 

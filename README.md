@@ -4,7 +4,7 @@ A Windows app that finds, downloads and runs AI models on your own computer: cha
 
 ## Install
 
-1. Run `Fluffin_1.0.0_x64-setup.exe`. It installs for your user only and does not ask for administrator rights.
+1. Run `Fluffin_1.1.0_x64-setup.exe`. It installs for your user only and does not ask for administrator rights.
 2. Windows may show "Windows protected your PC", because the installer is not signed with a paid certificate. Choose **More info**, then **Run anyway**.
 3. If Microsoft Edge WebView2 is missing (it is part of Windows 11 and most Windows 10 systems), the installer downloads it from Microsoft.
 
@@ -59,13 +59,17 @@ Typed chats stay silent unless you turn on *Read chat replies aloud*.
 
 **Talk to type** is off until you choose keys for it. Hold them and speak; when you let go, your words are typed where the cursor is. The microphone is on only while you hold the keys, the speech is turned into text on this computer, and line breaks are never typed, so nothing is sent by accident. It uses the same hearing files as calls. It cannot type into programs that run as administrator, because Windows does not allow that.
 
-**Reminders:** write "remind me at 6 to call mom" in a chat, say it in a call, or use the bell. The sentences are understood in English. Reminders ring only while Fluffin runs; *Stay by the clock* keeps it running when you close the window.
+**Reminders:** write "remind me at 6 to call mom" in a chat, say it in a call, or use the bell. The sentences are understood in English, Greek, Spanish, French, German, Italian and Portuguese. Reminders ring only while Fluffin runs; *Stay by the clock* keeps it running when you close the window.
 
-His colour, hat and the mood of his voice are under *Settings > Pombo*.
+**Explain or rewrite:** mark text in any program and press `Ctrl + Shift + E`. Pombo explains, fixes, shortens, softens or translates it, and *Replace it* puts the new text in place of the old. Fluffin copies the marked text to read it, then puts your clipboard back. It cannot reach programs that run as administrator.
+
+**What he remembers:** your name, what you like and whatever you ask him to remember. Each fact is listed under *Settings > Pombo*, where you can delete one, delete all or turn it off. It is kept only on this computer.
+
+His colour, hat, tricks and the mood of his voice are under *Settings > Pombo*.
 
 ## Documents
 
-Drop a PDF, a Word file (`.docx`) or a text file on a chat, or use the paper clip. The text is read on this computer and saved with the conversation. A short document is given to the model whole. From a long one, the model gets the passages that fit your question best, and the reply says how many of them it read, so a question about the whole of a long document can miss parts. Scanned pages are pictures without text and cannot be read this way.
+Drop a PDF, a Word file (`.docx`) or a text file on a chat, or use the paper clip. The text is read on this computer and saved with the conversation. A short document is given to the model whole. From a long one, the model gets the passages that fit your question best, and the reply says how many of them it read, so a question about the whole of a long document can miss parts. Scanned pages and photos of text are read with the text recognition built into Windows, on this computer; it knows the languages installed in Windows, and hard-to-read scans can have mistakes.
 
 You can also import a GGUF file you already have under *Models > Installed*. It stays where it is.
 
@@ -94,6 +98,16 @@ Paste the address of a GitHub project and Fluffin looks inside. It reads text fi
 - **Extensions** with an MCP configuration in their README can be set up from there, after you confirm the exact program.
 - Tools made for a terminal or for one other app, such as RTK, cannot work here. Fluffin says so when it finds nothing it can use.
 
+## Web search
+
+Off until you press the globe in a chat and agree. Then Fluffin sends your question to DuckDuckGo and Wikipedia, gives the model what they return, and lists the sources under the reply. No account or key is needed. DuckDuckGo sometimes refuses automatic searches; Fluffin then uses Wikipedia alone. Small models can still misread a source, so open it when it matters.
+
+## Backup and updates
+
+*Settings > Application > Save a backup* writes chats, workspaces, reminders, skills, settings and what Pombo remembers into one file. It has no password. *Bring a backup back* adds to what is there and deletes nothing. Models and things made in *Create* are not in it.
+
+Fluffin looks for a new version once a day on its GitHub page and tells you. Nothing is downloaded or installed until you press *Update*; the file is checked against its SHA-256 before it runs.
+
 ## What the ratings mean
 
 | Rating | Meaning |
@@ -109,7 +123,7 @@ A rating adds up the model file, the memory for the conversation at the chosen c
 
 - Conversations, settings and results are in a SQLite database in your user profile. They are not sent anywhere.
 - There is no telemetry, analytics or crash reporting.
-- Fluffin only connects to Hugging Face, Ollama and GitHub, for the catalogue, downloads, skills and update checks, to Microsoft if the Visual C++ runtime is missing, and to nodejs.org and the npm registry when you add an extension. *Settings > Privacy* lists each host, and **Local-only mode** blocks them all.
+- Fluffin only connects to Hugging Face, Ollama and GitHub, for the catalogue, downloads, skills and update checks, to DuckDuckGo and Wikipedia if you turn on web search, to Microsoft if the Visual C++ runtime is missing, and to nodejs.org and the npm registry when you add an extension. *Settings > Privacy* lists each host, and **Local-only mode** blocks them all.
 - Adding an OpenAI-compatible server that is not on this computer sends the messages of chats that use it to that server. The app warns you.
 - Extensions are other people's programs. Those that use the internet can send what a model gives them; you see that before you allow it. In Local-only mode they stay off.
 
@@ -125,7 +139,6 @@ More under *Settings > Privacy*: hide the window from screenshots and screen sha
 
 - Ollama has no public catalogue API, so its library is read from the public web page. If that page changes, the app reports an error for that source and keeps the saved list.
 - Models that need you to accept terms on Hugging Face cannot be downloaded in the app. Download the GGUF file in your browser and import it.
-- "Check for updates" needs a GitHub repository, set in *Settings > Application*.
 
 ## Development
 
