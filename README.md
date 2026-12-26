@@ -34,6 +34,15 @@ Videos need a graphics card with its own memory. Without one they can take hours
 3. **Choose a model** with *Find my best model* or on *Models*. Before anything is downloaded you see the size, free space, estimated memory and how well it fits.
 4. **Chat.** Replies are made on your computer. You can attach pictures, or a video (MP4 with H.264, or WebM): Muse AI takes 8 pictures from it and shows the model those, without sound.
 
+## Workspaces
+
+A workspace is a folder on your computer with its own chats, model and instructions. The model can list, search and read the text files in it, and suggest changes. Each change is shown line by line and is saved only when you press *Save change*; *Undo this change* puts the old text back, as long as nothing else has changed the file since.
+
+- Nothing outside the folder can be reached, not even through links. Whole drives, your whole user folder and system folders cannot be chosen.
+- Files up to 256 KB are read. The model cannot run programs or delete files.
+- Removing a workspace leaves the folder alone and keeps its chats.
+- The model must support tools, and small models often get changes wrong. Read each change before you save it.
+
 ## Pombo
 
 Pombo is the fluffy one on *Home* and in chats. His face follows what the model does and the words in its reply; this is acting from keywords and punctuation, not real feelings. He walks, dozes off when you are away, and reacts when you stroke or click him.

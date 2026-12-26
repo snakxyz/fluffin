@@ -380,7 +380,10 @@ impl Runtime for LlamaCpp {
             }
         }
         let _b = Busy(self);
-        let mut st = api.stream(req, on, cancel).await?;
+        let mut st = match api.answer_only(req, on, cancel).await? {
+            Some(s) => s,
+            None => api.stream(req, on, cancel).await?,
+        };
         st.load_ms = load_ms;
         st.context = Some(ctx as u64);
         Ok(st)

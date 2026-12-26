@@ -12,6 +12,10 @@ pub struct OpenAi {
     pub net: Net,
 }
 
+const HANDS_OVER: &str = "<|start|>assistant";
+const NO_THOUGHTS: &str = " to=self<|message|><|eom|><|start|>assistant to=user<|message|>";
+const THINKS_ALOUD: &str = "# Valid recipients: \"self\"";
+
 impl OpenAi {
     fn req(&self, m: Method, p: &str) -> Result<reqwest::RequestBuilder> {
         let rb = self.net.server(m, &format!("{}{p}", self.base))?;
@@ -24,6 +28,52 @@ impl OpenAi {
     pub async fn list(&self) -> Result<Vec<String>> {
         let v: Value = serde_json::from_slice(&read_capped(send(self.req(Method::GET, "/v1/models")?.timeout(Duration::from_secs(3))).await?, 4 << 20).await?)?;
         Ok(v["data"].as_array().ok_or_else(|| Error::Runtime("The server did not send a model list.".into()))?.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect())
+    }
+
+    pub async fn answer_only(&self, req: &ChatRequest, on: OnChunk<'_>, cancel: &CancellationToken) -> Result<Option<ChatStats>> {
+        if req.thinking != "none" || !req.tools.is_empty() || req.messages.iter().any(|m| !m.images.is_empty() || !m.calls.is_empty() || m.answers.is_some()) {
+            return Ok(None);
+        }
+        let msgs: Vec<Value> = req.messages.iter().map(|m| json!({"role": m.role, "content": m.content})).collect();
+        let ask = self.req(Method::POST, "/apply-template")?.timeout(Duration::from_secs(10)).json(&json!({"messages": msgs, "chat_template_kwargs": {"enable_thinking": false, "reasoning_effort": "low"}}));
+        let sent = tokio::select! { _ = cancel.cancelled() => return Err(Error::Cancelled), r = send(ask) => r };
+        let Ok(resp) = sent else { return Ok(None) };
+        let v: Value = serde_json::from_slice(&read_capped(resp, 16 << 20).await?)?;
+        let Some(prompt) = v["prompt"].as_str().filter(|p| p.ends_with(HANDS_OVER) && p.contains(THINKS_ALOUD)) else { return Ok(None) };
+        let mut body = json!({"prompt": format!("{prompt}{NO_THOUGHTS}"), "stream": true, "cache_prompt": true, "stop": ["<|eot|>", "<|start|>"]});
+        for (k, v) in [("temperature", req.temperature.map(|x| json!(x))), ("top_p", req.top_p.map(|x| json!(x))), ("n_predict", req.max_tokens.map(|x| json!(x))), ("seed", req.seed.map(|x| json!(x)))] {
+            if let Some(v) = v {
+                body[k] = v;
+            }
+        }
+        let t = Instant::now();
+        let resp = tokio::select! { _ = cancel.cancelled() => return Err(Error::Cancelled), r = send(self.req(Method::POST, "/completion")?.json(&body)) => r? };
+        let mut lines = Lines::new(resp);
+        let mut st = ChatStats::default();
+        loop {
+            let l = tokio::select! { _ = cancel.cancelled() => return Err(Error::Cancelled), l = lines.next() => l? };
+            let l = l.ok_or_else(|| Error::Runtime("The model server closed the connection before finishing. It may have run out of memory.".into()))?;
+            let Some(d) = l.strip_prefix("data:").map(str::trim).filter(|d| *d != "[DONE]") else { continue };
+            let v: Value = serde_json::from_str(d)?;
+            if let Some(m) = v["error"]["message"].as_str() {
+                return Err(Error::Runtime(m.into()));
+            }
+            if let Some(s) = v["content"].as_str().filter(|s| !s.is_empty()) {
+                st.ttft_ms.get_or_insert(t.elapsed().as_secs_f64() * 1000.0);
+                on(Chunk::Text(s.into()));
+            }
+            if v["stop"].as_bool() == Some(true) {
+                let tm = &v["timings"];
+                st.engine_timed = tm["predicted_per_second"].is_number();
+                st.tokens_per_second = tm["predicted_per_second"].as_f64();
+                st.output_ms = tm["predicted_ms"].as_f64();
+                st.prompt_ms = tm["prompt_ms"].as_f64();
+                st.output_tokens = tm["predicted_n"].as_u64();
+                st.prompt_tokens = v["tokens_evaluated"].as_u64();
+                st.finish = Some(if v["stop_type"] == "limit" { "length" } else { "stop" }.into());
+                return Ok(Some(st));
+            }
+        }
     }
 
     pub async fn stream(&self, req: &ChatRequest, on: OnChunk<'_>, cancel: &CancellationToken) -> Result<ChatStats> {
@@ -62,9 +112,6 @@ impl OpenAi {
         };
         if let (Some(k), "llamacpp") = (kwargs, self.id.as_str()) {
             body["chat_template_kwargs"] = k;
-            if req.thinking == "none" {
-                body["thinking_budget_tokens"] = json!(0);
-            }
         }
         if !req.tools.is_empty() {
             body["tools"] = json!(req.tools);
@@ -104,6 +151,13 @@ impl OpenAi {
             }
             let v: Value = serde_json::from_str(d)?;
             if let Some(m) = v["error"]["message"].as_str().or(v["error"].as_str()) {
+                if m.contains("does not match the expected") {
+                    if first.is_some() && calls.is_empty() {
+                        st.finish = Some("length".into());
+                        break;
+                    }
+                    return Err(Error::Runtime("The model used up the whole reply with hidden thoughts, or wrote something the engine cannot read. Try again, or raise the maximum reply length in the conversation settings.".into()));
+                }
                 return Err(Error::Runtime(m.into()));
             }
             let pp = &v["prompt_progress"];

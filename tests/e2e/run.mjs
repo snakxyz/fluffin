@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { launch, sleep } from "./driver.mjs";
@@ -262,6 +262,43 @@ if (tools && files) {
     await a.until("the file", () => existsSync(join(dir, "new.txt")), 10000);
     await a.click("Stop", undefined, 1500).catch(() => {});
     await a.shot("34-write");
+  });
+  await step("a workspace reads its folder, and saves and undoes a change after a yes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "muse-space-"));
+    writeFileSync(join(dir, "ship.txt"), "speed = 4\nlives = 3\n");
+    await a.go("Workspaces");
+    await a.click("New workspace", "main");
+    await a.click("Choose a folder", "[role=dialog]");
+    const win = await a.until("the folder dialog", () => execFileSync("xdotool", ["search", "--onlyvisible", "--name", "Choose a folder"], { encoding: "utf8" }).trim().split("\n").at(-1));
+    await sleep(700);
+    execFileSync("xdotool", ["windowfocus", win]);
+    execFileSync("xdotool", ["key", "ctrl+l"]);
+    execFileSync("xdotool", ["type", "--delay", "8", dir]);
+    await sleep(500);
+    execFileSync("xdotool", ["key", "Return"]);
+    await a.see(dir, 20000);
+    await a.click("Create workspace", "[role=dialog]");
+    await a.find("New chat");
+    await a.click("Model for new chats", "main");
+    await a.js(`[...document.querySelectorAll('[role=option]')].find(o=>/qwen/i.test(o.innerText)).dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
+    await a.until("the model is kept", () => a.js(`return /qwen/i.test(document.querySelector('[aria-label="Model for new chats"]').innerText)`), 5000);
+    await a.shot("40-workspace");
+    await a.click("New chat", "main");
+    await a.find("Message");
+    await a.type("Message", "Use edit_file on ship.txt with old_text speed = 4 and new_text speed = 8 /no_think");
+    await a.click("Send");
+    await a.until("the change", () => a.js(`return [...document.querySelectorAll('section[role=group]')].some(e=>e.innerText.includes('Save this change?')&&e.innerText.includes('speed = 8'))`), 90000);
+    await sleep(400);
+    await a.shot("41-change");
+    if (!readFileSync(join(dir, "ship.txt"), "utf8").startsWith("speed = 4\n")) throw new Error("the file changed before the answer");
+    await a.click("Save change");
+    await a.until("the reply", () => a.js(`return !document.querySelector('[aria-label="Stop"]')`), 90000);
+    if (readFileSync(join(dir, "ship.txt"), "utf8") !== "speed = 8\nlives = 3\n") throw new Error("the file was not changed as shown");
+    await a.click("Change: ship.txt");
+    await a.click("Undo this change");
+    await a.see("Change: ship.txt, undone");
+    if (readFileSync(join(dir, "ship.txt"), "utf8") !== "speed = 4\nlives = 3\n") throw new Error("the change was not undone");
+    await a.shot("42-undone");
   });
 }
 await step("data survives a restart and nothing is left running", async () => {

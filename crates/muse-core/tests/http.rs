@@ -134,6 +134,18 @@ async fn route(w: &World, method: &str, path: &str, range: Option<String>, body:
             let _ = c.write_all(b"{\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":11,\"eval_count\":30,\"eval_duration\":2000000000,\"prompt_eval_duration\":100000000}\n").await;
         }
         ("GET", "/v1/models") => reply(c, "200 OK", "", &ok(json!({"data": [{"id": "lm-model"}]}))).await,
+        (_, "/apply-template") => {
+            let plain = body["messages"].to_string().contains("ordinary");
+            let end = "<|start|>user<|message|>Hello<|eot|><|start|>assistant";
+            reply(c, "200 OK", "", &ok(json!({"prompt": if plain { "<|im_start|>assistant\n".to_string() } else { format!("# Valid recipients: \"self\", \"user\".{end}") }}))).await
+        }
+        (_, "/completion") => {
+            let s = "data: {\"content\":\"Hello \",\"stop\":false}\n\ndata: {\"content\":\"you!\",\"stop\":false}\n\ndata: {\"content\":\"\",\"stop\":true,\"stop_type\":\"word\",\"tokens_evaluated\":9,\"timings\":{\"predicted_per_second\":20.0,\"predicted_n\":3,\"predicted_ms\":150.0}}\n\n";
+            reply(c, "200 OK", "Content-Type: text/event-stream\r\n", s.as_bytes()).await
+        }
+        (_, "/v1/chat/completions") if body["messages"].to_string().contains("thinks too long") => {
+            reply(c, "200 OK", "Content-Type: text/event-stream\r\n", b"data: {\"error\":{\"code\":500,\"message\":\"The model produced output that does not match the expected peg-native format\"}}\n\n").await
+        }
         (_, "/v1/chat/completions") => {
             let s = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hm\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2},\"timings\":{\"predicted_per_second\":42.0,\"predicted_ms\":47.0,\"predicted_n\":2,\"prompt_n\":3,\"prompt_ms\":5.0}}\n\ndata: [DONE]\n\n";
             reply(c, "200 OK", "Content-Type: text/event-stream\r\n", s.as_bytes()).await
@@ -448,4 +460,21 @@ async fn missing_runtimes_are_reported_plainly() {
     assert!(e.m.local_models().await.errors.is_empty());
     let d = e.m.diagnostics().await.unwrap();
     assert!(d.contains("\"hardware\"") && !d.contains("Be brief"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_skips_hidden_thoughts_where_the_model_always_writes_them() {
+    let e = env(|_| {}).await;
+    let api = openai::OpenAi { id: "llamacpp".into(), name: "t".into(), base: e.base.clone(), key: None, net: muse_core::net::Net::new(true).unwrap() };
+    let ask = |t: &str, thinking: &str| ChatRequest { messages: vec![Msg { role: "user".into(), content: t.into(), ..Default::default() }], thinking: thinking.into(), max_tokens: Some(50), ..Default::default() };
+    let never = CancellationToken::new();
+    let mut said = String::new();
+    let st = api.answer_only(&ask("Hello", "none"), &mut |c| if let Chunk::Text(t) = c { said += &t }, &never).await.unwrap().unwrap();
+    assert_eq!((said.as_str(), st.finish.as_deref(), st.tokens_per_second, st.prompt_tokens), ("Hello you!", Some("stop"), Some(20.0), Some(9)));
+    let b = e.w.bodies.lock().unwrap().last().unwrap().1.clone();
+    assert!(b["prompt"].as_str().unwrap().ends_with("<|start|>assistant to=self<|message|><|eom|><|start|>assistant to=user<|message|>") && b["n_predict"] == 50);
+    assert!(api.answer_only(&ask("Hello", "quick"), &mut |_| {}, &never).await.unwrap().is_none());
+    assert!(api.answer_only(&ask("ordinary", "none"), &mut |_| {}, &never).await.unwrap().is_none());
+    let err = api.stream(&ask("thinks too long", "quick"), &mut |_| {}, &never).await.unwrap_err().to_string();
+    assert!(err.contains("hidden thoughts"), "{err}");
 }
