@@ -382,3 +382,31 @@ fn scanned_pages_are_read() {
     println!("{:?}", p.pages);
     assert!(p.scanned && p.pages[0].contains("Bakery") && p.pages[0].contains("18.40"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs MUSE_LLAMA_SERVER and MUSE_GGUF"]
+async fn a_prepared_call_answers_sooner() {
+    let system = "You are Pombo, a small, round, fluffy creature who lives in this computer. You are on a voice call, so answer the way people talk, in one or two short sentences without lists. ".repeat(3);
+    let mut waits = vec![];
+    for prepared in [false, true] {
+        let d = tempfile::tempdir().unwrap();
+        let m = open(d.path());
+        with_llama(&m);
+        let i = m.import_model(Path::new(&std::env::var("MUSE_GGUF").unwrap())).unwrap();
+        let c = m.chats.create(Some(format!("llamacpp:{}", i.id)), ChatParams { system_prompt: system.clone(), max_tokens: Some(12), plain: true, ..Default::default() }).unwrap();
+        if prepared {
+            m.warm(&c.id).await.unwrap();
+        }
+        let t = Instant::now();
+        m.send(SendRequest { conversation_id: c.id.clone(), content: "Hello".into(), ..Default::default() }).unwrap();
+        while m.chats.is_active(&c.id) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let r = m.chats.messages(&c.id).unwrap().pop().unwrap();
+        println!("prepared {prepared}: {:?} in all, {:?}", t.elapsed(), r.stats);
+        assert_eq!(r.status, "done");
+        waits.push(t.elapsed());
+        m.shutdown();
+    }
+    assert!(waits[1] < waits[0]);
+}
