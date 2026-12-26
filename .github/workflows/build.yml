@@ -5,6 +5,9 @@ on:
       only_pc:
         type: boolean
         default: false
+      installer:
+        type: string
+        default: ""
       only_app:
         type: boolean
         default: false
@@ -14,7 +17,7 @@ permissions:
   contents: read
 jobs:
   windows:
-    if: ${{ !inputs.only_app && !inputs.only_pc }}
+    if: ${{ !inputs.only_app && !inputs.only_pc && !inputs.installer }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -61,6 +64,7 @@ jobs:
           cargo test -p muse-core --lib -- --nocapture ready_made_ones_work
           exit $LASTEXITCODE
   pc:
+    if: ${{ !inputs.installer }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,7 +76,7 @@ jobs:
           MUSE_EXTENSIONS: "1"
         run: cargo test -p muse-core --lib -- --nocapture ready_made_ones_work
   app:
-    if: ${{ !inputs.only_pc }}
+    if: ${{ !inputs.only_pc && !inputs.installer }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,3 +99,17 @@ jobs:
           name: windows-shots
           path: windows-shots
           if-no-files-found: ignore
+  installer:
+    if: ${{ inputs.installer != '' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.installer }}
+        run: gh release download $env:TAG --dir ready --pattern *-setup.exe
+      - name: The installed app
+        env:
+          FLUFFIN_SETUP: ready
+        run: node tests/windows-app.mjs
