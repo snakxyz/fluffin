@@ -2,6 +2,8 @@
 
 Fluffin runs AI models on your own Windows PC. You can chat, write code, make pictures and talk out loud with Pombo, who is small, yellow and lives in the app. There is no account and nothing to pay, and your chats stay on your computer.
 
+Meet him and try the demos: **[snakxyz.github.io/fluffin](https://snakxyz.github.io/fluffin/)**
+
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/pictures/home-light.webp">
   <img src="docs/pictures/home-dark.webp" alt="The home page of Fluffin, with Pombo, the memory of the computer and the model that suits it best">
