@@ -342,13 +342,16 @@ await step("the talk key gives one permission to type, and only then", async () 
   await a.click("Reminders", "header[data-tauri-drag-region]");
   await a.find("Remind me");
   await a.js(`document.querySelector('[aria-label="Remind me"]').focus()`);
-  execFileSync("xdotool", ["keydown", "F9"]);
-  await sleep(400);
-  execFileSync("xdotool", ["keyup", "F9"]);
-  await sleep(4200);
-  await a.js(`document.querySelector('[aria-label="Remind me"]').focus()`);
-  await invoke("type_text", { text: "Olá, at 6\ncall Zoë" });
-  await a.until("the words", () => a.js(`return document.querySelector('[aria-label="Remind me"]').value==='Olá, at 6 call Zoë'`), 5000).catch(async (e) => { throw new Error(`${e.message}: ${await a.js(`return document.querySelector('[aria-label="Remind me"]').value`)}`); });
+  for (let turn = 0; turn < 5; turn++) {
+    await a.js(`const e = document.querySelector('[aria-label="Remind me"]'); e.focus(); e.select()`);
+    execFileSync("xdotool", ["keydown", "F9"]);
+    await sleep(400);
+    execFileSync("xdotool", ["keyup", "F9"]);
+    await sleep(4200);
+    await a.js(`document.querySelector('[aria-label="Remind me"]').select()`);
+    await invoke("type_text", { text: "Olá, at 6\ncall Zoë" });
+    await a.until("the words", () => a.js(`return document.querySelector('[aria-label="Remind me"]').value==='Olá, at 6 call Zoë'`), 5000).catch(async (e) => { throw new Error(`${e.message}: ${await a.js(`return document.querySelector('[aria-label="Remind me"]').value`)}`); });
+  }
   assert.equal(await refused("twice"), true);
   await a.click("Close", "[role=dialog]");
   await a.until("the dialog to go", () => a.js(`return !document.querySelector('[role=dialog]')`));

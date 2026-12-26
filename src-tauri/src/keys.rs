@@ -214,7 +214,11 @@ pub fn type_text(app: &AppHandle, text: &str) -> Result<()> {
     }
     let_go();
     let bad = |e: String| Error::Runtime(format!("Windows did not accept the text: {e}"));
-    Enigo::new(&enigo::Settings::default()).map_err(|e| bad(e.to_string()))?.text(&text).map_err(|e| bad(e.to_string()))
+    let mut keyboard = Enigo::new(&enigo::Settings::default()).map_err(|e| bad(e.to_string()))?;
+    let sent = keyboard.text(&text).map_err(|e| bad(e.to_string()));
+    #[cfg(not(windows))]
+    std::thread::sleep(Duration::from_millis(400));
+    sent
 }
 fn typed(text: &str) -> String {
     text.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ").chars().take(LONGEST).collect()
