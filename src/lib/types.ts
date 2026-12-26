@@ -79,6 +79,7 @@ export interface Settings {
   autoSetup: boolean;
   companion: boolean;
   readAloud: boolean;
+  simple: boolean;
   callModel: string | null;
   voice: string;
   voiceSpeed: number;

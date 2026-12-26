@@ -2,7 +2,7 @@ import { Columns2, Download, ExternalLink, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errorText } from "../lib/api";
 import { CATEGORY, LICENSE, RUNTIME, access, ago, bytes, count, params, plain, tokens } from "../lib/format";
-import { attempt, openModel, toggleCompare, useStore } from "../lib/store";
+import { attempt, openModel, toggleCompare, useSimple, useStore } from "../lib/store";
 import type { Compat, ModelDetail as Detail, Reason } from "../lib/types";
 import { Glyph } from "./brand";
 import { Glide } from "./Glide";
@@ -75,6 +75,7 @@ export function ModelDetail() {
 
   const e = d?.entry;
   const v = d?.variants.find((x) => x.id === sel);
+  const simple = useSimple();
   const maxCtx = e?.contextLength ?? 131072;
   const owned = (id: string) => (e?.source === "ollama" ? local?.models.some((m) => m.reference === `ollama:${e.id}:${id}`) : local?.models.some((m) => m.key === key && m.path?.replaceAll("\\", "/").endsWith(id)));
   const active = (id: string) => jobs.some((j) => j.key === key && j.variant === id && ["queued", "downloading", "verifying", "paused"].includes(j.state));
@@ -118,7 +119,7 @@ export function ModelDetail() {
               <section aria-label="Compatibility">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                   <h3 className="text-lg font-semibold tracking-tight">How {v.label} fits this computer</h3>
-                  {!e.runtimes.includes("sdcpp") && <Select label="Context" value={String(ctx)} onChange={(x) => setCtx(+x)} options={[...new Set([...CONTEXTS, ctx])].sort((a, b) => a - b).filter((c) => c <= Math.max(maxCtx, ctx)).map((c) => ({ value: String(c), label: `${tokens(c)} context` }))} />}
+                  {!simple && !e.runtimes.includes("sdcpp") && <Select label="Context" value={String(ctx)} onChange={(x) => setCtx(+x)} options={[...new Set([...CONTEXTS, ctx])].sort((a, b) => a - b).filter((c) => c <= Math.max(maxCtx, ctx)).map((c) => ({ value: String(c), label: `${tokens(c)} context` }))} />}
                 </div>
                 <div className=""><CompatPanel compat={v.compat} /></div>
               </section>
@@ -133,7 +134,7 @@ export function ModelDetail() {
                     <Button variant="ghost" busy={busy} onClick={() => load(true)} aria-label="Check again">{!busy && <RefreshCw size={14} />}</Button>
                   </span>
                 </div>
-                <p className="mb-3 text-sm text-muted">{e.source === "ollama" ? "Larger sizes answer better and need more memory." : "The same model, stored with more or fewer bits per number. Fewer bits means smaller and faster, but less accurate."}</p>
+                <p className="mb-3 text-sm text-muted">{e.source === "ollama" ? "Larger sizes answer better and need more memory." : simple ? "Bigger versions answer better, smaller ones are faster. The suggested one fits this computer best." : "The same model, stored with more or fewer bits per number. Fewer bits means smaller and faster, but less accurate."}</p>
                 <div role="radiogroup" aria-label="Version" className="relative -mx-3"><Glide />
                   {d.variants.map((x) => (
                     <button key={x.id} type="button" role="radio" data-glide aria-checked={x.id === sel} onClick={() => setSel(x.id)} className={cx("relative flex h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition-colors", x.id === sel && "bg-raised")}>
@@ -154,11 +155,13 @@ export function ModelDetail() {
               <h3 className="mb-2 text-lg font-semibold tracking-tight">Details</h3>
               <Facts className="grid-cols-2 gap-x-8" rows={[
                 ["Parameters", e.params ? `${params(e.params)}${e.paramsPublished ? "" : " (from name)"}` : "Unknown"],
-                ["Architecture", e.architecture ?? "Unknown"],
-                ["Context window", e.contextLength ? `${e.contextLength.toLocaleString("en")} tokens` : "Unknown"],
-                ["Layers", d.header?.blockCount ? String(d.header.blockCount) : "Unknown"],
+                ...(simple ? [] : [
+                  ["Architecture", e.architecture ?? "Unknown"],
+                  ["Context window", e.contextLength ? `${e.contextLength.toLocaleString("en")} tokens` : "Unknown"],
+                  ["Layers", d.header?.blockCount ? String(d.header.blockCount) : "Unknown"],
+                  ["Runs with", e.runtimes.map((r) => RUNTIME[r]).join(", ") || "Nothing here yet"],
+                ] as [string, string][]),
                 ["Based on", e.baseModel ?? "Unknown"],
-                ["Runs with", e.runtimes.map((r) => RUNTIME[r]).join(", ") || "Nothing here yet"],
                 [e.source === "ollama" ? "Downloads" : "Downloads (30 days)", count(e.downloads)],
                 ["Updated", ago(e.updatedAt)],
               ]} />

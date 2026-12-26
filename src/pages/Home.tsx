@@ -8,7 +8,7 @@ import { MemoryField, regions } from "../components/MemoryField";
 import { Button, Empty, LevelBadge, Modal, Notice, Num, Panel, Roll, Skeleton, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { UNKNOWN, bytes, params, percent, plain, tokens } from "../lib/format";
-import { go, openModel, refreshCatalog, scan, startChat, usableModels, useStore } from "../lib/store";
+import { go, openModel, refreshCatalog, scan, startChat, usableModels, useSimple, useStore } from "../lib/store";
 import type { Recommendation, Sample } from "../lib/types";
 
 function useLatest(): Sample | null {
@@ -28,7 +28,7 @@ function Stat({ name, children }: { name: string; children: string }) {
 }
 
 function Picks({ recs, at, onAt }: { recs: Recommendation[]; at: number; onAt: (i: number) => void }) {
-  const local = useStore((s) => s.local);
+  const local = useStore((s) => s.local), simple = useSimple();
   const { card: c, title, why } = recs[at]!;
   const have = local?.models.find((m) => m.key === c.key);
   const move = (e: React.KeyboardEvent) => {
@@ -59,9 +59,9 @@ function Picks({ recs, at, onAt }: { recs: Recommendation[]; at: number; onAt: (
         </div>
         <dl className="grid grid-cols-2 content-start gap-x-8 gap-y-6">
           <Stat name="Memory while it runs">{bytes(c.pick?.compat.total)}</Stat>
-          <Stat name={`Download, ${c.pick?.label ?? "suggested"} version`}>{`${c.pick?.compat.sizeExact ? "" : "~"}${bytes(c.pick?.size)}`}</Stat>
-          <Stat name="Parameters">{params(c.pick?.params ?? c.params)}</Stat>
-          <Stat name="Longest conversation">{c.contextLength ? `${tokens(c.contextLength)} tokens` : UNKNOWN}</Stat>
+          <Stat name={simple ? "Download" : `Download, ${c.pick?.label ?? "suggested"} version`}>{`${c.pick?.compat.sizeExact ? "" : "~"}${bytes(c.pick?.size)}`}</Stat>
+          {!simple && <><Stat name="Parameters">{params(c.pick?.params ?? c.params)}</Stat>
+          <Stat name="Longest conversation">{c.contextLength ? `${tokens(c.contextLength)} tokens` : UNKNOWN}</Stat></>}
         </dl>
       </div>
     </>

@@ -5,7 +5,7 @@ import { Select } from "../components/Select";
 import { Button, Empty, IconButton, Notice, Skeleton, Toggle, cx } from "../components/ui";
 import { api, errorText } from "../lib/api";
 import { CATEGORY, LEVEL, LICENSE, ago } from "../lib/format";
-import { attempt, refreshCatalog, toast, useStore } from "../lib/store";
+import { attempt, refreshCatalog, toast, useSimple, useStore } from "../lib/store";
 import type { Level, LicenseClass, Query, QueryResult } from "../lib/types";
 
 const START: Query = { sort: "best", runnableOnly: true, freeOnly: true, page: 0, pageSize: 24 };
@@ -16,6 +16,7 @@ function Pick<V extends string>({ label, any, value, options, onChange }: { labe
 }
 
 export function Explore() {
+  const simple = useSimple();
   const text = useStore((s) => s.exploreText);
   const rev = useStore((s) => s.catalogRev);
   const cat = useStore((s) => s.catalog);
@@ -74,8 +75,8 @@ export function Explore() {
         <div className="fold" data-open={wide} inert={!wide}><div><div className="flex flex-wrap items-center gap-2 pt-1">
           <Pick<"gpu" | "cpu"> label="Runs on" any="GPU or CPU" value={q.fits} options={[["gpu", "Fits the GPU"], ["cpu", "Runs on the CPU"]]} onChange={(fits) => change({ fits })} />
           <Pick label="Source" any="Any source" value={q.source} options={[["huggingface", "Hugging Face"], ["ollama", "Ollama library"]]} onChange={(source) => change({ source })} />
-          <Pick label="Format" any="Any format" value={q.format} options={[["gguf", "GGUF"], ["safetensors", "Safetensors"]]} onChange={(format) => change({ format, ...(format === "safetensors" ? { runnableOnly: false } : {}) })} />
-          <Pick label="Quantisation" any="Any precision" value={q.quant} options={(res?.quants ?? []).map(([v, n]) => [v, v, n])} onChange={(quant) => change({ quant })} />
+          {!simple && <><Pick label="Format" any="Any format" value={q.format} options={[["gguf", "GGUF"], ["safetensors", "Safetensors"]]} onChange={(format) => change({ format, ...(format === "safetensors" ? { runnableOnly: false } : {}) })} />
+          <Pick label="Quantisation" any="Any precision" value={q.quant} options={(res?.quants ?? []).map(([v, n]) => [v, v, n])} onChange={(quant) => change({ quant })} /></>}
           <Pick<LicenseClass> label="Licence type" any="Any licence type" value={q.licenseClass} options={(Object.keys(LICENSE) as LicenseClass[]).map((k) => [k, LICENSE[k].label])} onChange={(licenseClass) => change({ licenseClass })} />
           <Pick label="Licence" any="Any licence" value={q.license} options={(res?.licenses ?? []).map(([v, n]) => [v, v, n])} onChange={(license) => change({ license })} />
           <label className="mr-3 flex h-8 items-center gap-2 text-sm text-muted"><Toggle label="Hide cloud and gated models" checked={!!q.freeOnly} onChange={(freeOnly) => change({ freeOnly })} />Free to download</label>
@@ -91,7 +92,7 @@ export function Explore() {
         {!res || (res.total === 0 && cat?.refreshing) ? <div className="mt-4 space-y-2">{Array.from({ length: 7 }, (_, i) => <Skeleton key={i} className="h-19" />)}</div>
           : res.total === 0 ? <Empty title={cat?.models ? "No model matches" : "The catalogue is empty"} action={<>{cat?.models ? <Button onClick={() => { setQ(START); type(""); }}>Clear search and filters</Button> : <Button onClick={() => refreshCatalog(true)} disabled={localOnly}>Refresh catalogue</Button>}{text.trim() && !localOnly && <Button variant="primary" busy={online} onClick={searchOnline}>Search online</Button>}</>}>{cat?.models ? "Try fewer filters, or search the registries directly." : "Connect to the internet once to load it. It is then kept on this computer."}</Empty>
           : <>
-              <div className={cx("model-row sticky top-0 z-10 -mx-3 h-9 border-b border-line bg-bg px-3 text-sm text-faint")}><span>{res.total.toLocaleString("en")} {res.total === 1 ? "model" : "models"}</span><span>Size</span><span>Context</span><span>Popularity</span><span>Memory it takes here</span><span /></div>
+              <div className={cx("model-row sticky top-0 z-10 -mx-3 h-9 border-b border-line bg-bg px-3 text-sm text-faint")}><span>{res.total.toLocaleString("en")} {res.total === 1 ? "model" : "models"}</span><span>Size</span><span className="expert">Context</span><span>Popularity</span><span>Memory it takes here</span><span /></div>
               <ul key={JSON.stringify(q)} className="appear -mx-3">{res.items.map((c) => <ModelRow key={c.key} card={c} />)}</ul>
               <div className="mt-6 flex items-center justify-center gap-3">
                 <Button disabled={res.page === 0} onClick={() => setQ((s) => ({ ...s, page: res.page - 1 }))}><ChevronLeft size={15} />Previous</Button>

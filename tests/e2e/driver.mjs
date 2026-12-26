@@ -46,7 +46,11 @@ export async function launch({ home, bin, size = [1280, 820] } = {}) {
     async type(name, text, within) { const e = await app.find(name, within); await call("POST", `${s}/element/${e[KEY]}/clear`, {}).catch(() => {}); await call("POST", `${s}/element/${e[KEY]}/value`, { text }); },
     text: (sel = "body") => js(`return [...document.querySelectorAll(arguments[0])].map((e) => e.innerText).join('\\n')`, sel),
     see: (t, ms, sel) => app.until(`text "${t}"`, async () => (t instanceof RegExp ? t.test(await app.text(sel)) : (await app.text(sel)).includes(t)), ms),
-    go: (page) => app.click(page, "nav"),
+    go: async (page) => {
+      const tab = { Installed: "Models", Benchmarks: "Performance" }[page];
+      await app.click(tab ?? page, "nav");
+      if (tab) await app.click(page, `[role=radiogroup][aria-label=${tab}]`);
+    },
     async shot(name) { await sleep(350); mkdirSync("tests/e2e/shots", { recursive: true }); writeFileSync(`tests/e2e/shots/${name}.png`, Buffer.from(await call("GET", `${s}/screenshot`), "base64")); },
     async quit() {
       await js(`document.querySelector('[aria-label="Close"]').click()`).catch(() => {});

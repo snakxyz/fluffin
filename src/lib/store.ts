@@ -228,6 +228,7 @@ export async function startChat(reference: string | null, workspace: string | nu
 }
 export const emptyParams = (): T.ChatParams => ({ systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null, thinking: null, plain: false });
 
+export const useSimple = () => useStore((s) => s.settings.simple);
 export function usableModels(l: T.LocalModels | null): T.LocalModel[] {
   return (l?.models ?? []).filter((m) => m.chat && !m.missing);
 }

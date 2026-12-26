@@ -1,7 +1,7 @@
 import { Columns2, Download } from "lucide-react";
 import { memo } from "react";
 import { CATEGORY, LICENSE, RUNTIME, access, ago, bytes, count, params, tokens } from "../lib/format";
-import { openModel, toggleCompare, useStore } from "../lib/store";
+import { openModel, toggleCompare, useSimple, useStore } from "../lib/store";
 import type { Card } from "../lib/types";
 import { Glyph } from "./brand";
 import { FitBar } from "./FitBar";
@@ -24,6 +24,7 @@ export function Facts({ rows, className }: { rows: [string, React.ReactNode][]; 
 
 export const ModelRow = memo(function ModelRow({ card: c }: { card: Card }) {
   const picked = useStore((s) => s.compare.includes(c.key));
+  const simple = useSimple();
   const installed = useStore((s) => s.local?.models.some((m) => m.key === c.key) ?? false);
   const p = c.pick;
   const runnable = c.runtimes.length > 0;
@@ -40,12 +41,12 @@ export const ModelRow = memo(function ModelRow({ card: c }: { card: Card }) {
           </h3>
           <p className="truncate text-sm text-muted">{c.description}</p>
           <p className="truncate text-sm text-faint">
-            {c.creator} on {SOURCE[c.source]}, <span data-tip={LICENSE[c.licenseClass].hint} className="relative z-10">{c.license ?? "unknown"} licence</span>, {[c.architecture ? `${c.architecture} architecture` : null, ...c.categories.slice(0, 2).map((x) => (CATEGORY[x] ?? x).toLowerCase()), c.capabilities.includes("tools") && "tools"].filter(Boolean).join(", ")}
+            {simple ? c.creator : `${c.creator} on ${SOURCE[c.source]}`}, <span data-tip={LICENSE[c.licenseClass].hint} className="relative z-10">{c.license ?? "unknown"} licence</span>, {[!simple && c.architecture ? `${c.architecture} architecture` : null, ...c.categories.slice(0, 2).map((x) => (CATEGORY[x] ?? x).toLowerCase()), c.capabilities.includes("tools") && "tools"].filter(Boolean).join(", ")}
           </p>
         </div>
       </div>
-      <Pair a={p?.size ? `${p.compat.sizeExact ? "" : "~"}${bytes(p.size)}` : "Unknown"} b={[(p?.params ?? c.params) ? params(p?.params ?? c.params) : null, p?.label ?? c.quants[0] ?? c.format].filter(Boolean).join(", ")} hint="Download size, parameters and version" />
-      <Pair a={tokens(c.contextLength)} b={c.runtimes.map((r) => RUNTIME[r] ?? r).join(", ") || "Nothing here yet"} />
+      <Pair a={p?.size ? `${p.compat.sizeExact ? "" : "~"}${bytes(p.size)}` : "Unknown"} b={simple ? "to download" : [(p?.params ?? c.params) ? params(p?.params ?? c.params) : null, p?.label ?? c.quants[0] ?? c.format].filter(Boolean).join(", ")} hint="Download size, parameters and version" />
+      {!simple && <Pair a={tokens(c.contextLength)} b={c.runtimes.map((r) => RUNTIME[r] ?? r).join(", ") || "Nothing here yet"} />}
       <Pair a={count(c.downloads)} b={ago(c.updatedAt)} hint="Downloads, and when it was last updated" />
       <div className="min-w-0">{runnable ? <><div className="mb-1.5">{p && <FitBar compat={p.compat} />}</div><LevelBadge level={p?.compat.level ?? "unknown"} /></> : <span className="text-sm text-faint">{c.cloud ? "Runs in the cloud" : "Not runnable here"}</span>}</div>
       <div className={cx("relative z-10 flex justify-end transition-opacity", !picked && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100")}>

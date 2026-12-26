@@ -9,7 +9,7 @@ import { Finder } from "./components/Finder";
 import { FirstRun } from "./components/Hardware";
 import { Intro } from "./components/Intro";
 import { ModelDetail } from "./components/ModelDetail";
-import { NAV, Palette, TopBar } from "./components/Shell";
+import { NAV, Palette, Parts, TopBar, tabOf } from "./components/Shell";
 import { Pulse } from "./components/brand";
 import { Tooltips } from "./components/Tooltip";
 import { Notice, Toasts } from "./components/ui";
@@ -41,6 +41,7 @@ function useAppearance(s: Settings | null) {
         setTimeout(() => delete root.dataset.fading, 240);
       }
       root.dataset.theme = theme;
+      root.toggleAttribute("data-simple", s.simple);
     };
     apply();
     light.addEventListener("change", apply);
@@ -70,7 +71,7 @@ function useShortcuts() {
       else if (k === "=" || k === "+") scale(s.settings.uiScale + 0.1);
       else if (k === "-") scale(s.settings.uiScale - 0.1);
       else if (k === "0") scale(1);
-      else if (/^[1-9]$/.test(k)) go(NAV[+k - 1]!.id);
+      else if (/^[1-7]$/.test(k)) go(NAV[+k - 1]!.id);
       else return;
       e.preventDefault();
     };
@@ -96,7 +97,7 @@ export function App() {
   useShortcuts();
   useBlur(settings?.blurUnfocused ?? false);
   const View = PAGES[page];
-  const at = NAV.findIndex((n) => n.id === page);
+  const at = tabOf(page);
   const was = useRef({ at, dir: 1 });
   if (was.current.at !== at) was.current = { at, dir: at > was.current.at ? 1 : -1 };
   const sheet = useStore((s) => !!s.detailKey);
@@ -114,8 +115,9 @@ export function App() {
         <TopBar bare={!settings.onboarded} />
         {settings.onboarded ? (
           <main className="relative min-h-0 flex-1 overflow-hidden">
-            <div className="h-full">
-              <div key={page} className="page h-full" style={{ "--dir": was.current.dir } as CSSProperties}><View /></div>
+            <div className="flex h-full flex-col">
+              <Parts />
+              <div key={page} className="page min-h-0 flex-1" style={{ "--dir": was.current.dir } as CSSProperties}><View /></div>
             </div>
             {page !== "chat" && <CompareBar />}
           </main>
