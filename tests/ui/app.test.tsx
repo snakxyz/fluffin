@@ -301,3 +301,26 @@ test("extensions are switched next to the message box", async () => {
   await user.click(screen.getByRole("switch", { name: "Files" }));
   expect(of("enable_extension")).toEqual([{ id: "files", on: false }]);
 });
+
+test("simple mode hides technical words, and turning it off brings them back", async () => {
+  const detail = { entry: card(1), variants: [], projector: null, header: null, summary: null, recommended: null, fetchedAt: "2026-01-01T00:00:00Z" };
+  const { user } = await start({ model_detail: () => detail });
+  const open = async () => {
+    await user.click(nav("Models"));
+    await user.click(await screen.findByRole("button", { name: "Model 1" }));
+    await screen.findByText("Based on");
+  };
+  const flip = async () => {
+    await user.keyboard("{Escape}");
+    await user.click(nav("Settings"));
+    await user.click(await screen.findByRole("switch", { name: "Simple mode" }));
+  };
+  await open();
+  expect(screen.getByText("Architecture")).toBeTruthy();
+  await flip();
+  await open();
+  expect(screen.queryByText("Architecture")).toBeNull();
+  await flip();
+  await open();
+  expect(screen.getByText("Architecture")).toBeTruthy();
+});

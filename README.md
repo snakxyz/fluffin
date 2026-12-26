@@ -30,7 +30,7 @@ Videos need a graphics card with its own memory. Without one they can take hours
 1. **Set up this computer.** One button does two things, and shows each step:
    - It reads the processor, graphics cards, memory, free space and acceleration support. This is read-only and does not open your files.
    - It installs **llama.cpp**, the program that runs the models. Muse AI picks the official build for your hardware from GitHub and checks its SHA-256. If Windows lacks Microsoft's Visual C++ runtime, that is downloaded from Microsoft, its signature is checked, and Windows asks for your permission. A switch under the button turns this off. If it is missing later, it is installed again on start (*Settings > Performance*).
-2. **Other programs are optional.** *Installed* links to **Ollama**. **LM Studio**, or another program with an OpenAI-compatible address on your computer, is found when its server runs.
+2. **Other programs are optional.** *Models > Installed* links to **Ollama**. **LM Studio**, or another program with an OpenAI-compatible address on your computer, is found when its server runs.
 3. **Choose a model** with *Find my best model* or on *Models*. Before anything is downloaded you see the size, free space, estimated memory and how well it fits.
 4. **Chat.** Replies are made on your computer. You can attach pictures, or a video (MP4 with H.264, or WebM): Muse AI takes 8 pictures from it and shows the model those, without sound.
 
@@ -53,7 +53,7 @@ Typed chats stay silent unless you turn on *Read chat replies aloud*.
 
 **Call Pombo** starts a voice call. It uses your usual model if that is quick on this computer, and otherwise the best quick one you have; you can choose one under *Settings > Pombo*. He listens with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), thinks with your chat model and answers aloud; talk over him to interrupt. The first call asks before it downloads his hearing (about 60 MB). Sound is worked out in memory on this computer and never stored; the text of a call is kept as a conversation.
 
-You can also import a GGUF file you already have under *Installed*. It stays where it is.
+You can also import a GGUF file you already have under *Models > Installed*. It stays where it is.
 
 ## Extensions
 
@@ -103,6 +103,7 @@ More under *Settings > Privacy*: hide the window from screenshots and screen sha
 
 ## Speed
 
+- *Simple mode* (Settings > Appearance) is on at first. It hides technical words such as context and precision, and the finer chat settings. Turn it off to see everything.
 - *Thinking before it answers* (Settings > Models, or per conversation) sets how long a reasoning model thinks first. The default is hardly any, which gives the fastest answers.
 - Large files are downloaded over 8 connections. Change it under *Settings > Models*.
 
