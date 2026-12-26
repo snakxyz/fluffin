@@ -63,6 +63,10 @@ Typed chats stay silent unless you turn on *Read chat replies aloud*.
 
 **Explain or rewrite:** mark text in any program and press `Ctrl + Shift + E`. Pombo explains, fixes, shortens, softens or translates it, and *Replace it* puts the new text in place of the old. Fluffin copies the marked text to read it, then puts your clipboard back. It cannot reach programs that run as administrator.
 
+**Using your PC:** turn on *Settings > Pombo > Let Pombo use your PC*, then press the pointer button in a chat. Any model that can use tools can then see the window in front (its buttons, fields and text, and a picture if the model can see), click, type, press keys, scroll, switch windows and open programs, pages, files and folders. He asks before each step, or once for the whole task. `F9` stops him. Command windows and the registry editor ask every time, script files are never opened, and he cannot click in Fluffin itself. He cannot use programs that run as administrator, the lock screen or Windows' permission prompts. Models under about 4 billion parameters often fail at this. What he sees stays on this computer unless your model runs on another server.
+
+**Exactly what you say:** *Settings > Models > Do exactly what I say* tells every model to follow your words to the letter. It cannot remove what a model's makers trained it to refuse.
+
 **What he remembers:** your name, what you like and whatever you ask him to remember. Each fact is listed under *Settings > Pombo*, where you can delete one, delete all or turn it off. It is kept only on this computer.
 
 His colour, hat, tricks and the mood of his voice are under *Settings > Pombo*.
