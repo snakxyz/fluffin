@@ -1,20 +1,9 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test, vi } from "vitest";
-import { backend, card, compat, emit, extension, message, model, settings } from "./fake";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import { card, compat, emit, extension, message, model, settings } from "./fake";
+import { nav, start } from "./start";
 
 const GB = 1024 ** 3;
-async function start(over: Parameters<typeof backend>[0] = {}) {
-  const b = backend(over);
-  const { App } = await import("../../src/App");
-  const { boot } = await import("../../src/lib/store");
-  render(<App />);
-  await act(() => boot());
-  return { ...b, user: userEvent.setup() };
-}
-beforeEach(() => vi.resetModules());
-const nav = (n: string) => within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: n });
-
 test("first run asks before scanning and shows what was found", async () => {
   const { user, of } = await start({ get_settings: () => ({ ...settings, onboarded: false }), get_hardware: () => null });
   expect(of("scan_hardware")).toHaveLength(0);

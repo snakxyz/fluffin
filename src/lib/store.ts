@@ -3,13 +3,16 @@ import { create } from "zustand";
 import { api, errorText } from "./api";
 import type * as T from "./types";
 
-export type Page = "home" | "explore" | "create" | "models" | "chat" | "performance" | "benchmarks" | "settings";
+export type Page = "home" | "explore" | "create" | "models" | "chat" | "workspaces" | "performance" | "benchmarks" | "settings";
 export interface Toast { id: number; tone: "info" | "good" | "bad"; text: string }
 
 interface State {
   ready: boolean;
   fatal: string | null;
   page: Page;
+  workspaces: T.Workspace[] | null;
+  workspaceId: string | null;
+  chatSpace: string | null;
   settingsTab: string;
   settings: T.Settings;
   hardware: T.Hardware | null;
@@ -49,6 +52,9 @@ export const useStore = create<State>(() => ({
   ready: false,
   fatal: null,
   page: "home",
+  workspaces: null,
+  workspaceId: null,
+  chatSpace: null,
   settingsTab: "appearance",
   settings: null as unknown as T.Settings,
   hardware: null,
@@ -212,10 +218,13 @@ export function toggleCompare(key: string) {
   else set({ compare: [...c, key] });
 }
 
-export async function startChat(reference: string | null) {
+export async function refreshWorkspaces() {
+  try { set({ workspaces: await api.workspaces() }); } catch (e) { toast(errorText(e), "bad"); }
+}
+export async function startChat(reference: string | null, workspace: string | null = null) {
   const model = reference ?? defaultModel();
-  const c = await attempt(api.createConversation(model, emptyParams()));
-  if (c) go("chat", { conversationId: c.id });
+  const c = await attempt(api.createConversation(model, emptyParams(), workspace));
+  if (c) go("chat", { conversationId: c.id, chatSpace: workspace });
 }
 export const emptyParams = (): T.ChatParams => ({ systemPrompt: "", temperature: null, topP: null, maxTokens: null, context: null, thinking: null, plain: false });
 
@@ -285,6 +294,7 @@ export async function boot() {
     void refreshRecommendations();
     void refreshVoice();
     void refreshExtensions();
+    void refreshWorkspaces();
     if (settings.autoRefreshHours > 0 && !settings.localOnly) void refreshCatalog(false);
     setInterval(() => document.visibilityState === "visible" && void refreshEngines(), 20000);
     window.addEventListener("focus", () => void refreshEngines());

@@ -246,7 +246,9 @@ export interface LlamaBuild { id: string; label: string; why: string; recommende
 export interface LlamaPlan { version: string; page: string; folder: string; builds: LlamaBuild[] }
 
 export interface ChatParams { systemPrompt: string; temperature: number | null; topP: number | null; maxTokens: number | null; context: number | null; thinking?: Thinking | "none" | null; plain?: boolean }
-export interface Conversation { id: string; title: string; model: string | null; params: ChatParams; createdAt: string; updatedAt: string; snippet: string | null }
+export interface Conversation { id: string; title: string; model: string | null; params: ChatParams; createdAt: string; updatedAt: string; snippet: string | null; workspace: string | null }
+export interface Workspace { id: string; name: string; folder: string; instructions: string; model: string | null; createdAt: string; missing: boolean; chats: number }
+export interface Change { path: string; before: string | null; after: string; undone: boolean }
 export interface ChatStats {
   loadMs: number | null;
   ttftMs: number | null;
@@ -261,7 +263,7 @@ export interface ChatStats {
   trimmed: number;
 }
 export interface Message { id: string; conversationId: string; seq: number; role: "user" | "assistant"; content: string; reasoning: string | null; images: string[]; model: string | null; stats: ChatStats | null; status: string; createdAt: string; steps: Step[] }
-export interface Step { id: string; function: string; extension: string; title: string; args: string; reads: boolean; state: "asking" | "running" | "done" | "failed" | "refused" | "stopped"; result: string | null; at: number }
+export interface Step { id: string; function: string; extension: string; title: string; args: string; reads: boolean; state: "asking" | "running" | "done" | "failed" | "refused" | "stopped"; result: string | null; at: number; change?: Change | null }
 export interface Extension {
   id: string; name: string; maker: string | null; about: string | null; url: string | null; license: string | null;
   added: boolean; enabled: boolean; running: boolean; online: boolean; needsFolder: boolean; folder: string | null; command: string | null;

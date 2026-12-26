@@ -14,6 +14,7 @@ export const NAV: { id: Page; label: string }[] = [
   { id: "explore", label: "Models" },
   { id: "create", label: "Create" },
   { id: "chat", label: "Chat" },
+  { id: "workspaces", label: "Workspaces" },
   { id: "models", label: "Installed" },
   { id: "performance", label: "Performance" },
   { id: "benchmarks", label: "Benchmarks" },

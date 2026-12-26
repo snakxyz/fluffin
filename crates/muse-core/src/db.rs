@@ -29,7 +29,8 @@ CREATE TABLE messages (
 );
 CREATE INDEX messages_conv ON messages(conversation_id, seq);
 CREATE TABLE benchmarks (id TEXT PRIMARY KEY, json TEXT NOT NULL, created_at TEXT NOT NULL);
-"#, "ALTER TABLE messages ADD COLUMN steps TEXT;", "CREATE TABLE creations (id TEXT PRIMARY KEY, json TEXT NOT NULL, created_at TEXT NOT NULL);"];
+"#, "ALTER TABLE messages ADD COLUMN steps TEXT;", "CREATE TABLE creations (id TEXT PRIMARY KEY, json TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE TABLE workspaces (id TEXT PRIMARY KEY, json TEXT NOT NULL, created_at TEXT NOT NULL); ALTER TABLE conversations ADD COLUMN workspace TEXT; CREATE INDEX conversations_workspace ON conversations(workspace);"];
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {

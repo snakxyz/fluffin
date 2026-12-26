@@ -322,7 +322,7 @@ impl Extensions {
         Ok(())
     }
 
-    fn check_folder(&self, f: &str) -> Result<String> {
+    pub(crate) fn check_folder(&self, f: &str) -> Result<String> {
         let p = Path::new(f);
         if !p.is_absolute() || !p.is_dir() {
             return Err(Error::NotFound("That folder does not exist.".into()));

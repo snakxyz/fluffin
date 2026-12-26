@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { ArrowUp, ChevronRight, Download, ImagePlus, Pencil, Phone, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, Volume2, X } from "lucide-react";
+import { ArrowUp, ChevronRight, Download, FolderOpen, ImagePlus, Pencil, Phone, Plus, RefreshCw, Search, SlidersHorizontal, Square, Trash2, Volume2, X } from "lucide-react";
 import { Fragment, memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Pulse } from "../components/brand";
 import { Companion } from "../components/Companion";
@@ -32,14 +32,16 @@ function StateDot({ model }: { model: string | null }) {
 
 function List({ current, rev, onChanged }: { current: string | null; rev: number; onChanged: () => void }) {
   const [q, setQ] = useState("");
+  const at = useStore((s) => s.chatSpace), spaces = useStore((s) => s.workspaces);
+  const space = spaces?.find((w) => w.id === at);
   const [rows, setRows] = useState<Conversation[]>([]);
   const [edit, setEdit] = useState<{ id: string; title: string } | null>(null);
   const [gone, setGone] = useState<Conversation | null>(null);
   useEffect(() => {
     let on = true;
-    const t = setTimeout(() => api.conversations(q).then((r) => on && setRows(r), () => {}), q ? 120 : 0);
+    const t = setTimeout(() => api.conversations(q).then((r) => on && setRows(space ? r.filter((c) => c.workspace === space.id) : r), () => {}), q ? 120 : 0);
     return () => { on = false; clearTimeout(t); };
-  }, [q, rev, current]);
+  }, [q, rev, current, space?.id]);
   const rename = async () => {
     if (!edit) return;
     const e = edit;
@@ -56,14 +58,15 @@ function List({ current, rev, onChanged }: { current: string | null; rev: number
     <aside className="flex w-64 shrink-0 flex-col">
       <div className="flex gap-1.5 px-4 pt-2 pb-3">
         <div className="relative min-w-0 flex-1"><Search size={14} className="absolute top-2.75 left-3 text-faint" /><input aria-label="Search conversations" placeholder="Search" className="field w-full pl-9" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        <IconButton label="New conversation (Ctrl+N)" className="bg-raised/60" onClick={() => startChat(null)}><Plus size={16} /></IconButton>
+        <IconButton label="New conversation (Ctrl+N)" className="bg-raised/60" onClick={() => startChat(space?.model ?? null, space?.id ?? null)}><Plus size={16} /></IconButton>
       </div>
+      {space && <div className="appear flex items-center gap-1 pr-4 pb-2 pl-7"><button type="button" onClick={() => go("workspaces", { workspaceId: space.id })} className="min-w-0 flex-1 truncate text-left font-semibold hover:underline hover:underline-offset-4">{space.name}</button><IconButton label="Show all conversations" className="size-7" onClick={() => useStore.setState({ chatSpace: null })}><X size={14} /></IconButton></div>}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4"><ul className="relative"><Glide />
         {rows.map((c) => (
           <li key={c.id} data-glide className={cx("group relative rounded-lg transition-colors", c.id === current && "bg-raised")}>
             {edit?.id === c.id ? <input autoFocus aria-label="Conversation name" className="field w-full" value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} onBlur={rename} onKeyDown={(e) => { if (e.key === "Enter") void rename(); if (e.key === "Escape") setEdit(null); }} /> : (
               <>
-                <button type="button" aria-current={c.id === current || undefined} onClick={() => useStore.setState({ conversationId: c.id })} onDoubleClick={() => setEdit({ id: c.id, title: c.title })} className="block w-full px-3 py-2 text-left"><span className="block truncate">{c.title}</span><span className="block truncate text-xs text-faint">{c.snippet ?? ago(c.updatedAt)}</span></button>
+                <button type="button" aria-current={c.id === current || undefined} onClick={() => useStore.setState({ conversationId: c.id })} onDoubleClick={() => setEdit({ id: c.id, title: c.title })} className="block w-full px-3 py-2 text-left"><span className="block truncate">{c.title}</span><span className="block truncate text-xs text-faint">{c.snippet ?? [!space && spaces?.find((w) => w.id === c.workspace)?.name, ago(c.updatedAt)].filter(Boolean).join(", ")}</span></button>
                 <span className="absolute top-1.5 right-1 flex rounded-md bg-raised opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"><IconButton label="Rename" className="size-7" onClick={() => setEdit({ id: c.id, title: c.title })}><Pencil size={13} /></IconButton><IconButton label="Delete" className="size-7" onClick={() => setGone(c)}><Trash2 size={13} /></IconButton></span>
               </>
             )}
@@ -144,7 +147,7 @@ const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Mes
   return (
     <article aria-label="Reply" className="rise group">
       {m.reasoning && <div className="mb-2"><button type="button" aria-expanded={think} onClick={() => setThink(!think)} className="flex items-center gap-1 text-sm text-muted hover:text-text"><ChevronRight size={14} className={cx("transition-transform", think && "rotate-90")} />{live && !m.content ? "Thinking" : "Thoughts"}</button><div className="fold" data-open={think} inert={!think}><div><div className="mt-2 pl-5 text-sm text-muted">{think && <Markdown text={m.reasoning} />}</div></div></div></div>}
-      {parts.map((p, i) => <Fragment key={i}>{p.text.trim() && <Markdown text={p.text} />}<StepRow s={p.step} live={live} /></Fragment>)}
+      {parts.map((p, i) => <Fragment key={i}>{p.text.trim() && <Markdown text={p.text} />}<StepRow s={p.step} live={live} message={m.id} /></Fragment>)}
       {rest.trim() ? (wrote ? <LiveMarkdown text={rest} live={live} /> : <Markdown text={rest} />) : live && !waits && !m.reasoning && <Pulse size={18} className="text-accent" />}
       {err && <div className="mt-2"><Notice tone="bad" action={last ? <Button onClick={onRetry}>Try again</Button> : undefined}>{err}</Notice></div>}
       {!live && (
@@ -288,6 +291,7 @@ export function Chat() {
   const online = useStore((s) => !s.settings.localOnly && !!s.extensions?.some((e) => e.enabled && e.online));
   const companion = useStore((s) => s.settings.companion);
   const newest = msgs.at(-1)?.role === "assistant" ? msgs.at(-1) : undefined;
+  const space = useStore((s) => s.workspaces?.find((w) => w.id === conv?.workspace));
   const usable = !!conv?.model && models.some((m) => m.reference === conv.model);
   return (
     <div className="flex h-full">
@@ -298,6 +302,7 @@ export function Chat() {
             <Select label="Model" className="max-w-96 min-w-0 bg-transparent text-lg font-semibold tracking-tight -ml-3" disabled={live} value={conv.model ?? ""} onChange={(m) => patch({ model: m })}
               options={[...(usable ? [] : [{ value: conv.model ?? "", label: conv.model ? `${modelName(conv.model)} (not available)` : "Choose a model" }]), ...models.map((m) => ({ value: m.reference, label: plain(m.name), hint: [m.quant, engineName(m.runtime)].filter(Boolean).join(", ") }))]} />
             <StateDot model={conv.model} />
+            {space && <button type="button" data-tip={space.folder} onClick={() => go("workspaces", { workspaceId: space.id })} className="flex min-w-0 items-center gap-1.5 text-sm text-muted hover:text-text"><FolderOpen size={14} className="shrink-0" /><span className="truncate">{space.name}</span></button>}
             <span className="flex-1" />
             {!saveHistory && <span className="text-sm text-limited">New conversations are not kept</span>}
             {companion && <IconButton label="Call Pombo" disabled={live} onClick={() => useStore.setState({ calling: true })}><Phone size={15} /></IconButton>}
@@ -310,7 +315,7 @@ export function Chat() {
             <div className="appear mx-auto flex h-full max-w-3xl flex-col justify-end px-6 pb-7">
               {companion && <Companion size={220} live={live} typing={!!text} trouble={!!error} asleep={!!local && !models.length} className="pop mb-4 -ml-8" />}
               <h2 className="display text-4xl text-balance">{local && !models.length ? "No model to chat with" : model && usable ? plain(model.name) : conv ? "Choose a model above" : "Start a conversation"}</h2>
-              <p className="mt-4 max-w-lg text-lg text-muted">{local && !models.length ? "Download a model that fits this computer, or import one you already have." : online ? "The model runs on this computer. An extension that is on can use the internet, and asks you first." : "It runs on this computer. Nothing you write here leaves it."}</p>
+              <p className="mt-4 max-w-lg text-lg text-muted">{local && !models.length ? "Download a model that fits this computer, or import one you already have." : space ? "Ask about the files in this folder, or ask for a change. You see each change before it is saved." : online ? "The model runs on this computer. An extension that is on can use the internet, and asks you first." : "It runs on this computer. Nothing you write here leaves it."}</p>
               {local && !models.length && <div className="mt-5"><Button variant="primary" onClick={() => go("explore")}>Explore models</Button></div>}
             </div>
           )}

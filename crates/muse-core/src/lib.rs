@@ -21,3 +21,4 @@ pub mod runtime;
 pub mod settings;
 pub mod util;
 pub mod voice;
+pub mod workspaces;

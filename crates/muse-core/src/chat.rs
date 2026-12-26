@@ -1,4 +1,4 @@
-use crate::{skills::Skills, db::Db, error::*, events::Events, extensions::{self, Extensions, Offer}, perf::Live, runtime::*, settings::Settings, util::*};
+use crate::{skills::Skills, db::Db, error::*, events::Events, extensions::{self, Extensions, Offer}, perf::Live, runtime::*, settings::Settings, util::*, workspaces::{self, Change, Workspace, Workspaces}};
 use parking_lot::{Mutex, RwLock};
 use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -42,6 +42,7 @@ pub struct Conversation {
     pub created_at: String,
     pub updated_at: String,
     pub snippet: Option<String>,
+    pub workspace: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -73,6 +74,7 @@ pub struct Step {
     pub state: String,
     pub result: Option<String>,
     pub at: usize,
+    pub change: Option<Change>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -93,6 +95,7 @@ pub struct Chats {
     asking: Mutex<HashMap<String, oneshot::Sender<Answer>>>,
     allowed: Mutex<HashSet<(String, String)>>,
     skills: Arc<Skills>,
+    workspaces: Arc<Workspaces>,
 }
 
 #[derive(Serialize)]
@@ -120,11 +123,11 @@ pub struct ModelState<'a> {
     pub detail: Option<String>,
 }
 
-const CONV: &str = "id,title,model,params,created_at,updated_at";
+const CONV: &str = "id,title,model,params,created_at,updated_at,workspace";
 const MSG: &str = "id,conversation_id,seq,role,content,reasoning,images,model,stats,status,created_at,steps";
 
 fn conv(r: &Row) -> rusqlite::Result<Conversation> {
-    Ok(Conversation { id: r.get(0)?, title: r.get(1)?, model: r.get(2)?, params: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(), created_at: r.get(4)?, updated_at: r.get(5)?, snippet: None })
+    Ok(Conversation { id: r.get(0)?, title: r.get(1)?, model: r.get(2)?, params: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(), created_at: r.get(4)?, updated_at: r.get(5)?, snippet: None, workspace: r.get(6)? })
 }
 fn msg(r: &Row) -> rusqlite::Result<Message> {
     let j = |i| r.get::<_, Option<String>>(i);
@@ -173,9 +176,9 @@ pub fn trim(msgs: &mut Vec<Msg>, context: u32, reserve: u32) -> usize {
 }
 
 impl Chats {
-    pub fn new(db: Arc<Db>, events: Events, settings: Arc<RwLock<Settings>>, live: Arc<Live>, extensions: Arc<Extensions>, skills: Arc<Skills>) -> Result<Self> {
+    pub fn new(db: Arc<Db>, events: Events, settings: Arc<RwLock<Settings>>, live: Arc<Live>, extensions: Arc<Extensions>, skills: Arc<Skills>, workspaces: Arc<Workspaces>) -> Result<Self> {
         db.lock().execute("UPDATE messages SET status='interrupted' WHERE status='streaming'", [])?;
-        let c = Self { db, events, settings, live, active: Default::default(), extensions, asking: Default::default(), allowed: Default::default(), skills };
+        let c = Self { db, events, settings, live, active: Default::default(), extensions, asking: Default::default(), allowed: Default::default(), skills, workspaces };
         c.forget_temporary()?;
         Ok(c)
     }
@@ -206,7 +209,7 @@ impl Chats {
         let v = st
             .query_map([like], |r| {
                 let mut x = conv(r)?;
-                x.snippet = r.get::<_, Option<String>>(6)?.map(|t| snippet(&t, q));
+                x.snippet = r.get::<_, Option<String>>(7)?.map(|t| snippet(&t, q));
                 Ok(x)
             })?
             .collect::<std::result::Result<_, _>>()?;
@@ -225,11 +228,15 @@ impl Chats {
     }
 
     pub fn create(&self, model: Option<String>, p: ChatParams) -> Result<Conversation> {
+        self.create_in(None, model, p)
+    }
+    pub fn create_in(&self, workspace: Option<String>, model: Option<String>, p: ChatParams) -> Result<Conversation> {
+        let own = workspace.as_deref().map(|w| self.workspaces.get(w)).transpose()?.and_then(|w| w.model);
         let (id, now) = (new_id(), now_iso());
         let s = self.settings.read().clone();
         self.db.lock().execute(
-            "INSERT INTO conversations VALUES(?1,'New conversation',?2,?3,?4,?4)",
-            params![id, model.or(s.default_model), serde_json::to_string(&p.validate(s.max_context))?, now],
+            "INSERT INTO conversations(id,title,model,params,created_at,updated_at,workspace) VALUES(?1,'New conversation',?2,?3,?4,?4,?5)",
+            params![id, model.or(own).or(s.default_model), serde_json::to_string(&p.validate(s.max_context))?, now, workspace],
         )?;
         if !s.save_history {
             let mut ids: Vec<String> = self.db.kv_get("temporary_conversations")?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
@@ -398,7 +405,10 @@ impl Chats {
         let msgs = [("system", c.params.system_prompt.trim()), ("user", "Hi")].into_iter().filter(|m| !m.1.is_empty()).map(|(r, t)| Msg { role: r.into(), content: t.into(), ..Default::default() }).collect();
         let req = ChatRequest { model: split_ref(model)?.1.into(), messages: msgs, max_tokens: Some(1), thinking: c.params.thinking.unwrap_or(s.thinking), load, ..Default::default() };
         rt.load(&req.model, &req.load, &CancellationToken::new()).await?;
-        rt.chat(&req, &mut |_| {}, &CancellationToken::new()).await.map(|_| ())
+        if let Err(e) = rt.chat(&req, &mut |_| {}, &CancellationToken::new()).await {
+            tracing::warn!("the first words were not prepared: {e}");
+        }
+        Ok(())
     }
 
     pub fn generate(self: &Arc<Self>, conv: &str, rt: Arc<dyn Runtime>, model: &str) -> Result<Message> {
@@ -406,7 +416,13 @@ impl Chats {
         let s = self.settings.read().clone();
         let mut load = LoadOptions::new(&s, c.params.context);
         let plain = c.params.plain;
-        let offers = if plain { vec![] } else { self.extensions.offers() };
+        let space = c.workspace.as_deref().filter(|_| !plain).map(|w| self.workspaces.get(w)).transpose()?;
+        if let Some(w) = space.as_ref().filter(|w| w.missing) {
+            return Err(Error::NotFound(format!("The folder of this workspace is not there: {}. Put it back, or choose another folder for the workspace.", w.folder)));
+        }
+        let mut offers = if plain { vec![] } else { self.extensions.offers() };
+        let place = space.as_ref().map(|w| w.prompt()).unwrap_or_default();
+        offers.splice(0..0, space.iter().flat_map(|w| w.offers()));
         let skills = if plain { String::new() } else { self.skills.prompt() };
         let skill_tokens = if skills.is_empty() { 0 } else { rough_tokens(&skills) };
         let tools: usize = offers.iter().map(extensions::tokens).sum::<usize>() + skill_tokens;
@@ -421,7 +437,7 @@ impl Chats {
             return Err(Error::Invalid("There is no message to answer.".into()));
         }
         let mut msgs: Vec<Msg> = vec![];
-        let system = [c.params.system_prompt.trim(), skills.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
+        let system = [place.trim(), c.params.system_prompt.trim(), skills.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
         if !system.is_empty() {
             msgs.push(Msg { role: "system".into(), content: system, ..Default::default() });
         }
@@ -444,12 +460,12 @@ impl Chats {
         };
         let req = ChatRequest { model: split_ref(model)?.1.into(), messages: msgs, temperature: c.params.temperature, top_p: c.params.top_p, max_tokens: c.params.max_tokens, seed: None, thinking: c.params.thinking.clone().unwrap_or(s.thinking), load, tools: offers.iter().map(Offer::definition).collect() };
         let (me, model, first) = (self.clone(), model.to_string(), m.clone());
-        tokio::spawn(async move { me.run(rt, req, offers, model, first, token, trimmed).await });
+        tokio::spawn(async move { me.run(rt, req, offers, space, model, first, token, trimmed).await });
         Ok(m)
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn run(&self, rt: Arc<dyn Runtime>, mut req: ChatRequest, offers: Vec<Offer>, model: String, mut m: Message, token: CancellationToken, trimmed: usize) {
+    async fn run(&self, rt: Arc<dyn Runtime>, mut req: ChatRequest, offers: Vec<Offer>, space: Option<Workspace>, model: String, mut m: Message, token: CancellationToken, trimmed: usize) {
         let state = |st: &str, detail: Option<String>| self.events.emit("model:state", &ModelState { model: &model, state: st, detail });
         state("loading", None);
         self.live.begin();
@@ -492,7 +508,7 @@ impl Chats {
                 rt.chat(&req, &mut on, &token).await
             };
             match r {
-                Err(Error::Http { detail, .. }) if !req.tools.is_empty() && detail.contains("does not support tools") => break Err(Error::Invalid("This model cannot use extensions. Turn them off, or choose another model.".into())),
+                Err(Error::Http { detail, .. }) if !req.tools.is_empty() && detail.contains("does not support tools") => break Err(Error::Invalid(if space.is_some() { "This model cannot work with files. Choose another model for this workspace." } else { "This model cannot use extensions. Turn them off, or choose another model." }.into())),
                 Err(e) => break Err(e),
                 Ok(mut s) => {
                     s.load_ms = load_ms.or(s.load_ms);
@@ -515,7 +531,7 @@ impl Chats {
             let mut stopped = false;
             for c in calls {
                 let at = out.text.encode_utf16().count();
-                let r = self.use_tool(&mut m, &offers, &c, at, req.load.context, &token).await;
+                let r = self.use_tool(&mut m, &offers, space.as_ref(), &c, at, req.load.context, &token).await;
                 stopped |= r.is_err();
                 req.messages.push(Msg { role: "tool".into(), content: r.unwrap_or_default(), answers: Some(c), ..Default::default() });
                 if stopped {
@@ -574,6 +590,24 @@ impl Chats {
         Ok(())
     }
 
+    pub fn undo_change(&self, message: &str, step: &str) -> Result<Vec<Step>> {
+        let gone = || Error::NotFound("This change can no longer be undone here.".into());
+        let c = self.db.lock();
+        let mut m = c.query_row(&format!("SELECT {MSG} FROM messages WHERE id=?1"), [message], msg).optional()?.ok_or_else(gone)?;
+        drop(c);
+        if self.is_active(&m.conversation_id) {
+            return Err(Error::Invalid("Wait for the current reply, or stop it first.".into()));
+        }
+        let space = self.workspaces.get(&self.get(&m.conversation_id)?.workspace.ok_or_else(gone)?)?;
+        let s = m.steps.iter_mut().find(|s| s.id == step && s.state == "done").ok_or_else(gone)?;
+        let p = s.change.as_mut().filter(|p| !p.undone).ok_or_else(gone)?;
+        space.undo(p)?;
+        p.undone = true;
+        s.result = Some(format!("Saved {}, but the user took this change back later.", p.path));
+        self.db.lock().execute("UPDATE messages SET steps=?2 WHERE id=?1", params![m.id, steps_json(&m.steps)])?;
+        Ok(m.steps)
+    }
+
     fn show_steps(&self, m: &Message) {
         self.events.emit("chat:steps", &Steps { conversation_id: &m.conversation_id, message_id: &m.id, steps: &m.steps });
         if let Err(e) = self.db.lock().execute("UPDATE messages SET steps=?2 WHERE id=?1", params![m.id, steps_json(&m.steps)]) {
@@ -581,7 +615,7 @@ impl Chats {
         }
     }
 
-    async fn use_tool(&self, m: &mut Message, offers: &[Offer], c: &Call, at: usize, context: u32, token: &CancellationToken) -> Result<String> {
+    async fn use_tool(&self, m: &mut Message, offers: &[Offer], space: Option<&Workspace>, c: &Call, at: usize, context: u32, token: &CancellationToken) -> Result<String> {
         let args = if c.args.trim().is_empty() { Ok(serde_json::json!({})) } else { serde_json::from_str::<serde_json::Value>(&c.args) };
         let offer = offers.iter().find(|o| o.function == c.name);
         let i = m.steps.len();
@@ -595,6 +629,7 @@ impl Chats {
             state: "asking".into(),
             result: None,
             at,
+            change: None,
         });
         let (offer, args) = match (offer, args) {
             (Some(o), Ok(a)) if a.is_object() => (o, a),
@@ -605,8 +640,23 @@ impl Chats {
                 return Ok(format!("Error: {why}"));
             }
         };
+        let space = space.filter(|_| offer.extension == workspaces::ID);
+        if let Some(w) = space.filter(|_| !offer.tool.reads) {
+            match w.plan(&offer.tool.name, &args) {
+                Ok(p) => m.steps[i].change = Some(p),
+                Err(e) => {
+                    (m.steps[i].state, m.steps[i].result) = ("failed".into(), Some(e.to_string()));
+                    self.show_steps(m);
+                    return Ok(format!("Error: {e}"));
+                }
+            }
+        }
+        if let Some(what) = space.and_then(|_| ["path", "text", "folder"].into_iter().find_map(|k| args.get(k)?.as_str())).filter(|w| !w.trim().is_empty()) {
+            let word = match offer.tool.name.as_str() { "read_file" => "Read", "search_files" => "Search for", "list_files" => "List files in", _ => "Change" };
+            m.steps[i].title = format!("{word} {}", what.trim().chars().take(120).collect::<String>());
+        }
         let key = (m.conversation_id.clone(), format!("{}/{}", offer.extension, offer.tool.name));
-        let allowed = offer.tool.reads && self.allowed.lock().contains(&key);
+        let allowed = offer.tool.reads && (space.is_some() || self.allowed.lock().contains(&key));
         if !allowed {
             let (tx, rx) = oneshot::channel();
             let id = m.steps[i].id.clone();
@@ -633,7 +683,15 @@ impl Chats {
         }
         m.steps[i].state = "running".into();
         self.show_steps(m);
-        let r = self.extensions.call(offer, args, token).await;
+        let r = match (space, m.steps[i].change.as_ref()) {
+            (Some(w), Some(p)) => w.apply(p).map(|_| (format!("Saved {}.", p.path), false)),
+            (Some(w), None) => {
+                let (w, tool) = (w.clone(), offer.tool.name.clone());
+                let work = tokio::task::spawn_blocking(move || w.read(&tool, &args));
+                tokio::select! { _ = token.cancelled() => Err(Error::Cancelled), r = work => r.map_err(|e| Error::Runtime(e.to_string())).and_then(|r| r).map(|t| (t, false)) }
+            }
+            _ => self.extensions.call(offer, args, token).await,
+        };
         let (state, text) = match r {
             Ok((t, bad)) => (if bad { "failed" } else { "done" }, if t.trim().is_empty() { "Done, with nothing to report.".into() } else { t }),
             Err(Error::Cancelled) => {
@@ -745,8 +803,11 @@ mod tests {
     fn no_skills() -> Arc<Skills> {
         Arc::new(Skills::new(Arc::new(Db::open_in_memory().unwrap()), crate::net::Net::new(false).unwrap(), Events(Arc::new(crate::events::NullSink))))
     }
+    fn no_spaces() -> Arc<Workspaces> {
+        Arc::new(Workspaces::new(Arc::new(Db::open_in_memory().unwrap()), none()))
+    }
     fn chats() -> Arc<Chats> {
-        Arc::new(Chats::new(Arc::new(Db::open_in_memory().unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), none(), no_skills()).unwrap())
+        Arc::new(Chats::new(Arc::new(Db::open_in_memory().unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), none(), no_skills(), no_spaces()).unwrap())
     }
 
     #[test]
@@ -775,7 +836,7 @@ mod tests {
     fn survives_restart_and_marks_interrupted() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("m.db");
-        let open = || Chats::new(Arc::new(Db::open(&p).unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), none(), no_skills()).unwrap();
+        let open = || Chats::new(Arc::new(Db::open(&p).unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), none(), no_skills(), no_spaces()).unwrap();
         let id = {
             let c = open();
             let v = c.create(None, ChatParams { temperature: Some(9.0), ..Default::default() }).unwrap();
@@ -793,7 +854,7 @@ mod tests {
     fn temporary_conversations_vanish() {
         let db = Arc::new(Db::open_in_memory().unwrap());
         let s = Arc::new(RwLock::new(Settings { save_history: false, ..Default::default() }));
-        let mk = |s: &Arc<RwLock<Settings>>| Chats::new(db.clone(), Events(Arc::new(NullSink)), s.clone(), Default::default(), none(), no_skills()).unwrap();
+        let mk = |s: &Arc<RwLock<Settings>>| Chats::new(db.clone(), Events(Arc::new(NullSink)), s.clone(), Default::default(), none(), no_skills(), no_spaces()).unwrap();
         mk(&s).create(None, Default::default()).unwrap();
         s.write().save_history = true;
         let c = db.lock().query_row("SELECT count(*) FROM conversations", [], |r| r.get::<_, i64>(0)).unwrap();
@@ -874,13 +935,66 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_workspace_reads_freely_and_saves_only_after_a_yes() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = d.path().join("notes");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("plan.md"), "Buy milk\n").unwrap();
+        let db = Arc::new(Db::open_in_memory().unwrap());
+        let ext = Arc::new(Extensions::new(db.clone(), crate::net::Net::new(false).unwrap(), Events(Arc::new(NullSink)), d.path().join("data/extensions")));
+        let spaces = Arc::new(Workspaces::new(db.clone(), ext.clone()));
+        let c = Arc::new(Chats::new(db, Events(Arc::new(NullSink)), Default::default(), Default::default(), ext, no_skills(), spaces.clone()).unwrap());
+        let w = spaces.save(Workspace { name: " My  notes ".into(), folder: folder.to_string_lossy().into(), instructions: "Be kind.".into(), model: Some("script:m".into()), ..Default::default() }).unwrap();
+        assert_eq!(w.name, "My notes");
+        assert!(spaces.save(Workspace { name: "x".into(), folder: "/".into(), ..Default::default() }).is_err());
+        let conv = c.create_in(Some(w.id.clone()), None, Default::default()).unwrap();
+        assert_eq!((conv.model.as_deref(), spaces.list().unwrap()[0].chats), (Some("script:m"), 1));
+        let edit = r#"{"path":"plan.md","old_text":"milk","new_text":"bread"}"#;
+        let play = |rounds: Vec<(&'static str, &'static str)>, yes: bool| {
+            let (c, conv) = (c.clone(), conv.id.clone());
+            async move {
+                let rt = Arc::new(Script { rounds: Mutex::new(rounds.into_iter().rev().collect()), seen: Default::default() });
+                c.add_user(&conv, "Go", vec![]).unwrap();
+                let id = c.generate(&conv, rt.clone(), "script:m").unwrap().id;
+                let mut asked = 0;
+                while c.is_active(&conv) {
+                    let open = c.asking.lock().keys().next().cloned();
+                    if let Some(s) = open {
+                        asked += 1;
+                        c.answer(&s, if yes { Answer::Once } else { Answer::No }).unwrap();
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                let m = c.messages(&conv).unwrap().into_iter().find(|m| m.id == id).unwrap();
+                let first = rt.seen.lock()[0].clone();
+                (m, asked, first)
+            }
+        };
+        let now = || std::fs::read_to_string(folder.join("plan.md")).unwrap();
+        let (m, asked, first) = play(vec![("read_file", r#"{"path":"plan.md"}"#), ("edit_file", edit)], false).await;
+        assert_eq!((asked, now().as_str(), m.steps[0].result.as_deref()), (1, "Buy milk\n", Some("Buy milk\n")));
+        assert_eq!(m.steps[0].title, "Read plan.md");
+        assert_eq!((m.steps[0].state.as_str(), m.steps[1].state.as_str()), ("done", "refused"));
+        assert!(first.messages[0].content.contains("plan.md") && first.messages[0].content.contains("Be kind.") && first.tools.len() == 5);
+        assert!(c.undo_change(&m.id, &m.steps[1].id).is_err());
+        let (m, asked, _) = play(vec![("edit_file", edit), ("write_file", r#"{"path":"../out.md","content":"x"}"#)], true).await;
+        assert_eq!((asked, now().as_str(), m.steps[1].state.as_str()), (1, "Buy bread\n", "failed"));
+        assert!(!d.path().join("out.md").exists());
+        assert!(c.undo_change(&m.id, &m.steps[0].id).unwrap()[0].change.as_ref().unwrap().undone);
+        assert_eq!(now(), "Buy milk\n");
+        assert!(c.undo_change(&m.id, &m.steps[0].id).is_err());
+        spaces.remove(&w.id).unwrap();
+        assert!(c.get(&conv.id).unwrap().workspace.is_none() && folder.join("plan.md").exists());
+    }
+
+    #[tokio::test]
     async fn asks_before_every_tool() {
         let d = tempfile::tempdir().unwrap();
         let x = Arc::new(Extensions::new(Arc::new(Db::open_in_memory().unwrap()), crate::net::Net::new(false).unwrap(), Events(Arc::new(NullSink)), d.path().join("x")));
         let t = serde_json::json!({"command": "node", "args": [concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-extension.mjs"), "ok"], "env": {"FAKE_KEY": "k"}}).to_string();
         let shown: Vec<String> = x.read_custom(&t).unwrap().into_iter().map(|c| c.command).collect();
         x.add_custom(&t, &shown).await.unwrap();
-        let c = Arc::new(Chats::new(Arc::new(Db::open_in_memory().unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), x.clone(), no_skills()).unwrap());
+        let c = Arc::new(Chats::new(Arc::new(Db::open_in_memory().unwrap()), Events(Arc::new(NullSink)), Default::default(), Default::default(), x.clone(), no_skills(), no_spaces()).unwrap());
         let conv = c.create(Some("script:m".into()), Default::default()).unwrap().id;
         let play = |rounds: Vec<(&'static str, &'static str)>, mut answers: Vec<Answer>| {
             let (c, conv) = (c.clone(), conv.clone());

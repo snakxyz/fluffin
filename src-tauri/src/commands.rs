@@ -1,6 +1,6 @@
 use muse_core::{
     app::*, bench::BenchResult, catalog::{recommend::Recommendation, *}, chat::*, diag, downloads::Job, error::*, hearing::{Heard, HearingStatus}, media::{Creation, MakeProgress, MakeRequest, MediaModel}, net::Contact, skills::{Found, Skill}, extensions::{Custom, Extension}, hardware::HardwareReport, perf::Sample,
-    runtime::{install, RuntimeStatus}, settings::Settings, voice::VoiceStatus,
+    runtime::{install, RuntimeStatus}, settings::Settings, voice::VoiceStatus, workspaces::Workspace,
 };
 use serde::Serialize;
 use std::sync::Arc;
@@ -27,7 +27,7 @@ expose![
     export_conversations, get_messages, send_message, regenerate, edit_message, stop_generation, active_chats, watch_performance, run_benchmark, cancel_benchmark, list_benchmarks, delete_benchmark,
     best_for, catalog_more, search_online, media_models, make_media, cancel_media, media_progress, list_creations, creation_file, creation_preview, save_creation, delete_creation,
     hearing_status, setup_hearing, start_hearing, stop_hearing, hear, list_skills, look_for_skills, add_skill, enable_skill, remove_skill, contacts, forget_contacts,
-    check_update, logs, open_folder, export_diagnostics, open_link, pick_folder, pick_llama_server,
+    check_update, logs, open_folder, export_diagnostics, open_link, pick_folder, list_workspaces, save_workspace, remove_workspace, open_workspace, undo_change, pick_llama_server,
 ];
 
 #[derive(Serialize)]
@@ -357,8 +357,32 @@ async fn list_conversations(m: M<'_>, search: String) -> Result<Vec<Conversation
     m.chats.list(&search)
 }
 #[tauri::command]
-async fn create_conversation(m: M<'_>, model: Option<String>, params: ChatParams) -> Result<Conversation> {
-    m.chats.create(model, params)
+async fn create_conversation(m: M<'_>, workspace: Option<String>, model: Option<String>, params: ChatParams) -> Result<Conversation> {
+    m.chats.create_in(workspace, model, params)
+}
+#[tauri::command]
+async fn list_workspaces(m: M<'_>) -> Result<Vec<Workspace>> {
+    m.workspaces.list()
+}
+#[tauri::command]
+async fn save_workspace(m: M<'_>, workspace: Workspace) -> Result<Workspace> {
+    m.workspaces.save(workspace)
+}
+#[tauri::command]
+async fn remove_workspace(m: M<'_>, id: String) -> Result<()> {
+    m.workspaces.remove(&id)
+}
+#[tauri::command]
+async fn open_workspace(app: AppHandle, m: M<'_>, id: String) -> Result<()> {
+    let w = m.workspaces.get(&id)?;
+    if w.missing {
+        return Err(Error::NotFound(format!("The folder is not there: {}", w.folder)));
+    }
+    app.opener().open_path(w.folder, None::<&str>).map_err(|e| Error::Runtime(format!("The folder could not be opened: {e}")))
+}
+#[tauri::command]
+async fn undo_change(m: M<'_>, message: String, step: String) -> Result<Vec<Step>> {
+    m.chats.undo_change(&message, &step)
 }
 #[tauri::command]
 async fn update_conversation(m: M<'_>, id: String, title: Option<String>, model: Option<String>, params: Option<ChatParams>) -> Result<Conversation> {

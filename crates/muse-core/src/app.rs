@@ -38,6 +38,7 @@ pub struct Muse {
     install_plan: Mutex<Option<install::Plan>>,
     pub voice: crate::voice::Voice,
     pub extensions: Arc<crate::extensions::Extensions>,
+    pub workspaces: Arc<crate::workspaces::Workspaces>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -110,12 +111,14 @@ impl Muse {
         }
         let extensions = Arc::new(crate::extensions::Extensions::new(db.clone(), net.clone(), events.clone(), paths.data.join("extensions")));
         let skills = Arc::new(crate::skills::Skills::new(db.clone(), net.clone(), events.clone()));
+        let workspaces = Arc::new(crate::workspaces::Workspaces::new(db.clone(), extensions.clone()));
         let me = Arc::new(Self {
+            workspaces: workspaces.clone(),
             catalog: Arc::new(Catalog::new(db.clone(), net.clone(), events.clone(), endpoints)?),
             downloads: Downloads::new(db.clone(), net.clone(), events.clone(), settings.clone())?,
             ollama: Arc::new(Ollama::new(net.clone(), settings.clone())),
             llama: Arc::new(LlamaCpp::new(net.clone(), settings.clone(), Store(db.clone()), paths.data.join("runtimes").join("llama.cpp"))),
-            chats: Arc::new(Chats::new(db.clone(), events.clone(), settings.clone(), monitor.live.clone(), extensions.clone(), skills.clone())?),
+            chats: Arc::new(Chats::new(db.clone(), events.clone(), settings.clone(), monitor.live.clone(), extensions.clone(), skills.clone(), workspaces.clone())?),
             hearing: Arc::new(crate::hearing::Hearing::new(net.clone(), events.clone(), paths.data.join("runtimes").join(install::HEARING.folder), paths.data.join("hearing"))),
             skills,
             bench: Arc::new(Bench { db: db.clone(), events: events.clone(), monitor: monitor.clone() }),

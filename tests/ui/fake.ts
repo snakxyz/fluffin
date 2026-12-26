@@ -35,7 +35,7 @@ export function backend(over: Record<string, Handler> = {}) {
     catalog_query: () => ({ items: [card(1), card(2)], total: 2, page: 0, pages: 1, licenses: [], quants: [] }),
     runtime_status: () => [{ id: "llamacpp", name: "llama.cpp", installed: true, running: false, version: "b1", detail: "", path: null, managed: true, canStart: false, optional: false }],
     local_models: () => ({ models: [model], loaded: [], errors: [] }), list_conversations: () => [], get_messages: () => [], active_chats: () => [], watch_performance: () => [], list_benchmarks: () => [],
-    list_extensions: () => [extension()], list_skills: () => [], best_for: () => [], media_models: () => [], list_creations: () => [], media_progress: () => null, contacts: () => [], hearing_status: () => ({ ready: false, download: 64e6 }), stop_hearing: () => null,
+    list_extensions: () => [extension()], list_skills: () => [], list_workspaces: () => [], best_for: () => [], media_models: () => [], list_creations: () => [], media_progress: () => null, contacts: () => [], hearing_status: () => ({ ready: false, download: 64e6 }), stop_hearing: () => null,
     voice_status: () => ({ installed: false, supported: true, size: 480e6, folder: "C:\\data\\voice", license: "https://huggingface.co/x" }),
     app_info: () => ({ version: "1.0.0", dataFolder: "C:\\data", webview: "1", hosts: [["huggingface.co", "Catalogue"]] }),
   };

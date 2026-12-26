@@ -23,8 +23,9 @@ import { Home } from "./pages/Home";
 import { Models } from "./pages/Models";
 import { Performance } from "./pages/Performance";
 import { SettingsPage } from "./pages/Settings";
+import { Workspaces } from "./pages/Workspaces";
 
-const PAGES: Record<Page, ComponentType> = { home: Home, explore: Explore, create: Create, models: Models, chat: Chat, performance: Performance, benchmarks: Benchmarks, settings: SettingsPage };
+const PAGES: Record<Page, ComponentType> = { home: Home, explore: Explore, create: Create, models: Models, chat: Chat, workspaces: Workspaces, performance: Performance, benchmarks: Benchmarks, settings: SettingsPage };
 
 function useAppearance(s: Settings | null) {
   useEffect(() => {
@@ -69,7 +70,7 @@ function useShortcuts() {
       else if (k === "=" || k === "+") scale(s.settings.uiScale + 0.1);
       else if (k === "-") scale(s.settings.uiScale - 0.1);
       else if (k === "0") scale(1);
-      else if (/^[1-8]$/.test(k)) go(NAV[+k - 1]!.id);
+      else if (/^[1-9]$/.test(k)) go(NAV[+k - 1]!.id);
       else return;
       e.preventDefault();
     };

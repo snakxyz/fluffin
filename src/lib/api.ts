@@ -82,7 +82,12 @@ export const api = {
   checkModelUpdate: (reference: string) => call<boolean>("check_model_update", { reference }),
 
   conversations: (search: string) => call<T.Conversation[]>("list_conversations", { search }),
-  createConversation: (model: string | null, params: T.ChatParams) => call<T.Conversation>("create_conversation", { model, params }),
+  createConversation: (model: string | null, params: T.ChatParams, workspace: string | null = null) => call<T.Conversation>("create_conversation", { workspace, model, params }),
+  workspaces: () => call<T.Workspace[]>("list_workspaces"),
+  saveWorkspace: (workspace: Omit<T.Workspace, "createdAt" | "missing" | "chats">) => call<T.Workspace>("save_workspace", { workspace }),
+  removeWorkspace: (id: string) => call<void>("remove_workspace", { id }),
+  openWorkspace: (id: string) => call<void>("open_workspace", { id }),
+  undoChange: (message: string, step: string) => call<T.Step[]>("undo_change", { message, step }),
   updateConversation: (id: string, p: { title?: string; model?: string; params?: T.ChatParams }) => call<T.Conversation>("update_conversation", { id, ...p }),
   deleteConversation: (id: string) => call<void>("delete_conversation", { id }),
   deleteAllConversations: () => call<number>("delete_all_conversations"),
