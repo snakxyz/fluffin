@@ -3,6 +3,7 @@ import { ArrowUp, ChevronRight, Download, FileText, FolderOpen, Globe, MousePoin
 import { Fragment, memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { PcConfirm } from "../components/PcConfirm";
 import { Pulse } from "../components/brand";
+import { ClearChats } from "../components/Cleanup";
 import { Companion } from "../components/Companion";
 import { ExtensionsButton } from "../components/Extensions";
 import { Glide } from "../components/Glide";
@@ -62,6 +63,7 @@ function List({ current, rev, onChanged }: { current: string | null; rev: number
   const [rows, setRows] = useState<Conversation[]>([]);
   const [edit, setEdit] = useState<{ id: string; title: string } | null>(null);
   const [gone, setGone] = useState<Conversation | null>(null);
+  const [all, setAll] = useState(false);
   useEffect(() => {
     let on = true;
     const t = setTimeout(() => api.conversations(q).then((r) => on && setRows(space ? r.filter((c) => c.workspace === space.id) : r), () => {}), q ? 120 : 0);
@@ -88,7 +90,7 @@ function List({ current, rev, onChanged }: { current: string | null; rev: number
       {space && <div className="appear flex items-center gap-1 pr-4 pb-2 pl-7"><button type="button" onClick={() => go("workspaces", { workspaceId: space.id })} className="min-w-0 flex-1 truncate text-left font-semibold hover:underline hover:underline-offset-4">{space.name}</button><IconButton label="Show all conversations" className="size-7" onClick={() => useStore.setState({ chatSpace: null })}><X size={14} /></IconButton></div>}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4"><ul className="relative"><Glide />
         {rows.map((c) => (
-          <li key={c.id} data-glide className={cx("group relative rounded-lg transition-colors", c.id === current && "bg-raised")}>
+          <li key={c.id} data-glide data-chat={c.id} className={cx("group relative rounded-lg transition-colors", c.id === current && "bg-raised")}>
             {edit?.id === c.id ? <input autoFocus aria-label="Conversation name" className="field w-full" value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} onBlur={rename} onKeyDown={(e) => { if (e.key === "Enter") void rename(); if (e.key === "Escape") setEdit(null); }} /> : (
               <>
                 <button type="button" aria-current={c.id === current || undefined} onClick={() => useStore.setState({ conversationId: c.id })} onDoubleClick={() => setEdit({ id: c.id, title: c.title })} className="block w-full px-3 py-2 text-left"><span className="block truncate">{c.title}</span><span className="block truncate text-xs text-faint">{c.snippet ?? [!space && spaces?.find((w) => w.id === c.workspace)?.name, ago(c.updatedAt)].filter(Boolean).join(", ")}</span></button>
@@ -99,6 +101,8 @@ function List({ current, rev, onChanged }: { current: string | null; rev: number
         ))}
         {!rows.length && <li className="px-3 py-4 text-sm text-faint">{q ? "Nothing matches." : "Conversations appear here."}</li>}
       </ul></div>
+      {!space && !q && rows.length > 0 && <div className="px-4 py-3"><Button variant="ghost" className="w-full" onClick={() => setAll(true)}><Trash2 size={14} />Delete all chats</Button></div>}
+      <ClearChats open={all} onClose={() => setAll(false)} onDone={onChanged} />
       <Confirm open={!!gone} title="Delete this conversation?" action="Delete conversation" danger onConfirm={remove} onClose={() => setGone(null)}>“{gone?.title}” is deleted from this computer. This cannot be undone.</Confirm>
     </aside>
   );

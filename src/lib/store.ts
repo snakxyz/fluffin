@@ -44,6 +44,7 @@ interface State {
   installProgress: { id: string; done: number; total: number; step: string } | null;
   voice: T.VoiceStatus | null;
   voiceAsk: boolean;
+  sweep: import("../components/Cleanup").Sweep | null;
   voiceJob: { done: number; total: number } | null;
   extensions: T.Extension[] | null;
   extensionJob: { id: string; step: string; done: number; total: number } | null;
@@ -92,6 +93,7 @@ export const useStore = create<State>(() => ({
   installProgress: null,
   voice: null,
   voiceAsk: false,
+  sweep: null,
   voiceJob: null,
   extensions: null,
   extensionJob: null,

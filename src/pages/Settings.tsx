@@ -3,6 +3,7 @@ import { HATS } from "../lib/hats";
 import { KeyField } from "../components/KeyField";
 import { FolderOpen, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { ClearChats } from "../components/Cleanup";
 import { Companion } from "../components/Companion";
 import { ExtensionsTab } from "../components/Extensions";
 import { HardwareReport, ScanProgress } from "../components/Hardware";
@@ -230,7 +231,7 @@ function Privacy({ s, info }: { s: S; info: AppInfo | null }) {
         <Row title="Clean picture files" hint="Leaves your description and the settings out of the pictures and videos you make."><Toggle label="Clean picture files" checked={s.stripMetadata} onChange={(stripMetadata) => updateSettings({ stripMetadata })} /></Row>
         <Row title="Keep conversations" hint="When off, conversations you start from then on are deleted when Fluffin closes. Earlier ones stay."><Toggle label="Keep conversations" checked={s.saveHistory} onChange={(saveHistory) => updateSettings({ saveHistory })} /></Row>
         <Row title="Export conversations"><Button onClick={() => out("markdown")}>Markdown</Button><Button onClick={() => out("json")}>JSON</Button></Row>
-        <Row title="Delete all conversations"><Button variant="danger" onClick={() => setWipe(true)}>Delete all</Button></Row>
+        <Row title="Delete all chats"><Button variant="danger" onClick={() => setWipe(true)}>Delete all</Button></Row>
         <Row title="Where your data is" hint={<>Conversations, settings and results: {info?.dataFolder}<br />Models: {s.modelsDir}</>}><Button onClick={() => attempt(api.openFolder("data"))}><FolderOpen size={14} />Open</Button></Row>
       </Group>
       <Group title="Contacted since you opened Fluffin">
@@ -240,7 +241,7 @@ function Privacy({ s, info }: { s: S; info: AppInfo | null }) {
       <Confirm open={!!old} title="Delete old conversations by itself?" action="Turn on" danger onClose={() => setOld(0)} onConfirm={() => { void updateSettings({ deleteAfterDays: old }); setOld(0); }}>Conversations without a new message for {old === 1 ? "a day" : `${old} days`} are deleted for good, starting now. Export any you want to keep first.</Confirm>
       <Confirm open={exit} title="Forget everything on exit?" action="Turn on" danger onClose={() => setExit(false)} onConfirm={() => { void updateSettings({ clearOnExit: true }); setExit(false); }}>When you close Fluffin, all conversations, pictures, videos and what Pombo remembers are deleted for good, including the ones you have now. Models and settings stay.</Confirm>
       <Group title="What Fluffin may connect to">{info?.hosts.map(([h, why]) => <div key={h} className="flex justify-between gap-6 py-3 text-sm"><span className="selectable font-medium">{h}</span><span className="text-right text-muted">{why}</span></div>)}</Group>
-      <Confirm open={wipe} title="Delete all conversations?" action="Delete all conversations" danger onClose={() => setWipe(false)} onConfirm={async () => { const n = await attempt(api.deleteAllConversations()); setWipe(false); if (n != null) { useStore.setState({ conversationId: null, lastReply: null }); toast(`Deleted ${n} ${n === 1 ? "conversation" : "conversations"}`, "good"); } }}>Every conversation is deleted from this computer. This cannot be undone. Export them first if you may need them.</Confirm>
+      <ClearChats open={wipe} onClose={() => setWipe(false)} />
     </>
   );
 }

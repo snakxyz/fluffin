@@ -14,6 +14,9 @@ export interface FluffProps {
   fur?: string;
   hat?: string;
   playful?: boolean;
+  to?: number;
+  carry?: boolean;
+  ride?: RefObject<HTMLElement | null>;
   className?: string;
 }
 
@@ -39,7 +42,7 @@ export function Fluff(props: FluffProps) {
   const now = useRef(props);
   const wake = useRef(() => {});
   now.current = props;
-  useEffect(() => wake.current(), [props.feeling, props.fur, props.hat]);
+  useEffect(() => wake.current(), [props.feeling, props.fur, props.hat, props.to, props.carry]);
   useEffect(() => {
     const el = canvas.current!;
     const look = Object.fromEntries(KEYS.map((k) => [k, new Spring(LOOKS[now.current.feeling][k], k === "open" ? 420 : 150, k === "open" ? 34 : 15)])) as Record<keyof Look, Spring>;
@@ -52,7 +55,8 @@ export function Fluff(props: FluffProps) {
 
     const l = loop((frame, time) => {
       const p = now.current, calm = still(), speaking = p.mouth?.() ?? null;
-      const busy = speaking || act !== "none" || hop || hv || x !== goal || pet > 0.05 || joy > 0 || shock > 0 || mouse.near || (p.beat?.current ?? 0) > 0.02 || p.feeling === "thinking" || p.feeling !== wasFeeling;
+      if (p.to != null) goal = p.to;
+      const busy = p.to != null || speaking || act !== "none" || hop || hv || x !== goal || pet > 0.05 || joy > 0 || shock > 0 || mouse.near || (p.beat?.current ?? 0) > 0.02 || p.feeling === "thinking" || p.feeling !== wasFeeling;
       held += frame;
       if (!calm && !busy && held < 30) return seen && !document.hidden;
       if (busy && !calm && seen) {
@@ -78,7 +82,7 @@ export function Fluff(props: FluffProps) {
 
       actT += dt; next -= dt;
       if (act !== "none" && actT > (LASTS[act] ?? 1.3)) act = "none";
-      if (next < 0 && !calm && !asleep) {
+      if (next < 0 && !calm && !asleep && p.to == null) {
         next = 2.5 + rnd() * 4.5;
         if (!speaking && !hop && x === goal) {
           const r = rnd();
@@ -91,7 +95,7 @@ export function Fluff(props: FluffProps) {
         } else if (speaking) gaze = [(rnd() - 0.5) * 0.7, (rnd() - 0.5) * 0.3];
       }
       if (calm) { goal = Math.max(-(p.roam ?? 0), goal); x = goal; vx = 0; }
-      const far = goal - x, top = 74 + p.size * 0.3;
+      const far = goal - x, top = p.to != null ? 330 : 74 + p.size * 0.3;
       vx += (Math.max(-top, Math.min(top, far * 3)) - vx) * (1 - Math.exp(-dt * 7));
       if (Math.abs(far) < 0.6 && Math.abs(vx) < 5) { x = goal; vx = 0; } else x += vx * dt;
       const pace = Math.min(1, Math.abs(vx) / 40);
@@ -120,7 +124,7 @@ export function Fluff(props: FluffProps) {
       ease("ear", 0);
       ease("touch", mouse.over ? 1 : 0);
       const swing = Math.sin(step) * 0.5 * pace, up = L.arms;
-      const both = doing === "juggle" ? 0.62 : doing === "wake" ? 1.15 * fade : doing === "flip" ? 0.9 : 0;
+      const both = p.carry ? 1.12 : doing === "juggle" ? 0.62 : doing === "wake" ? 1.15 * fade : doing === "flip" ? 0.9 : 0;
       ease("armL", doing === "dance" ? 0.55 + Math.sin(actT * 6.4) * 0.65 : doing === "chase" ? (fly[0] < 0 ? 0.95 : 0.1) : both ? both + (doing === "juggle" ? Math.sin(actT * 10.5) * 0.2 : 0) : up + swing + (speaking ? Math.max(0, Math.sin(t * 2.3)) * 0.45 : 0) + (L.energy > 1.4 ? Math.sin(t * 13) * 0.18 : 0));
       ease("armR", doing === "dance" ? 0.55 - Math.sin(actT * 6.4) * 0.65 : doing === "chase" ? (fly[0] >= 0 ? 0.95 : 0.1) : both ? both - (doing === "juggle" ? Math.sin(actT * 10.5) * 0.2 : 0) : act === "wave" ? 1.25 + Math.sin(actT * 15) * 0.28 : up - swing + (speaking ? Math.max(0, Math.sin(t * 1.9 + 2)) * 0.45 : 0) + (L.energy > 1.4 ? Math.sin(t * 13 + 1) * 0.18 : 0));
 
@@ -149,6 +153,7 @@ export function Fluff(props: FluffProps) {
       const coat: Coat = { parts, yaw: s.yaw.x, pitch: s.pitch.x, roll: 0, sway: [s.sx.x * 1.6 + Math.sin(t * 1.7) * 0.05, s.sy.x, 0], touch: [mx, my, s.touch.x], marks: [dir(-0.36, 0.03), dir(0.36, 0.03), dir(0, -0.235)], colour: furOf(p.fur) };
 
       el.style.transform = x ? `translateX(${x.toFixed(1)}px)` : "";
+      if (p.ride?.current) p.ride.current.style.transform = `translate(${x.toFixed(1)}px, ${(-(hop * 0.5 + bob) * R).toFixed(1)}px) rotate(${(s.roll.x * 0.6).toFixed(3)}rad)`;
       g.clearRect(0, 0, w, h);
       const air = Math.min(1, hop);
       g.save(); g.translate(cx, foot); g.scale((1.02 - air * 0.3) * kx, 0.13);
