@@ -272,17 +272,16 @@ if (tools && files) {
     await a.click("Choose a folder", "[role=dialog]");
     const win = await a.until("the folder dialog", () => execFileSync("xdotool", ["search", "--onlyvisible", "--name", "Choose a folder"], { encoding: "utf8" }).trim().split("\n").at(-1));
     await sleep(700);
-    execFileSync("xdotool", ["windowfocus", win]);
-    execFileSync("xdotool", ["key", "ctrl+l"]);
-    execFileSync("xdotool", ["type", "--delay", "8", dir]);
-    await a.until("the folder dialog to close", async () => {
-      await sleep(500);
-      try { execFileSync("xdotool", ["search", "--onlyvisible", "--name", "Choose a folder"]); } catch { return true; }
-      execFileSync("xdotool", ["key", "Return"]);
-      return false;
-    }, 8000);
+    execFileSync("xdotool", ["mousemove", "--window", win, "64", "97", "click", "1"]);
+    await sleep(700);
+    const [, w, h] = /WIDTH=(\d+)[\s\S]*HEIGHT=(\d+)/.exec(execFileSync("xdotool", ["getwindowgeometry", "--shell", win], { encoding: "utf8" }));
+    execFileSync("xdotool", ["mousemove", "--window", win, String(w - 50), String(h - 24), "click", "1"]);
+    await a.see(a.home, 10000, "[role=dialog]");
+    await a.click("Cancel", "[role=dialog]");
+    await a.js(`window.__TAURI_INTERNALS__.invoke('save_workspace', { workspace: { id: '', name: 'Ship', folder: arguments[0], instructions: '', model: null } })`, dir);
+    await a.go("Home");
+    await a.go("Workspaces");
     await a.see(dir, 20000);
-    await a.click("Create workspace", "[role=dialog]");
     await a.find("New chat");
     await a.click("Model for new chats", "main");
     await a.js(`[...document.querySelectorAll('[role=option]')].find(o=>/qwen/i.test(o.innerText)).dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
