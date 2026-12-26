@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } 
 import { MemoryField, type Region } from "../src/components/MemoryField";
 import { measure } from "../src/components/Snack";
 import { fit, loop, still } from "../src/lib/paint";
+import { useScrub } from "./scrub";
 import { feel, useStore } from "./store";
 
 const GB = 1024 ** 3;
@@ -155,6 +156,7 @@ function Wave({ mode }: { mode: string }) {
 const LIST = "lemons\nbread\nmilk";
 export function Desk({ here }: { here: boolean }) {
   const [ref, seen] = useSeen<HTMLDivElement>(0.6);
+  const grow = useScrub<HTMLDivElement>("pass", (p) => grow.current!.style.setProperty("--open", String(Math.min(1, Math.max(0, p * 2.9 - 0.1)))));
   const [n, go] = useStep(here && seen, [900, 1500, 1500, null, null, null]);
   const [no, setNo] = useState(false);
   const typed = useTyped(LIST, n >= 4, 75);
@@ -171,7 +173,7 @@ export function Desk({ here }: { here: boolean }) {
   const again = () => { setNo(false); go(0); };
   const lines: [string, string] = no ? ["Okay, I won't", "Nothing was changed"] : ([["Open Notepad", "Esc or your mouse stops him"], ["Open Notepad", "Esc or your mouse stops him"], ["Click the text", "Esc or your mouse stops him"], ["Write “lemons, bread, milk” in Notepad", "May he do this?"], ["Writing", "Esc or your mouse stops him"], ["Done", "Your shopping list is in Notepad"]] as [string, string][])[Math.min(n, 5)]!;
   return (
-    <div ref={ref} className="desk">
+    <div ref={grow}><div ref={ref} className="desk">
       <p className="ask">Open Notepad and write my shopping list: lemons, bread, milk</p>
       <div className="note" data-open={n >= 1}>
         <div className="note-top"><span>Untitled</span><i /><i /><i /></div>
@@ -185,13 +187,33 @@ export function Desk({ here }: { here: boolean }) {
         {(no || n >= 5) && <button type="button" className="dock-round" aria-label="Play it again" onClick={again}><RotateCcw size={16} /></button>}
         {!no && n !== 3 && n < 5 && <button type="button" className="dock-round" aria-label="Stop" onClick={() => setNo(true)}><Square size={13} fill="currentColor" /></button>}
       </div>
-    </div>
+    </div></div>
+  );
+}
+
+function Game() {
+  const [secret, setSecret] = useState(() => 1 + Math.floor(Math.random() * 20));
+  const [said, setSaid] = useState<[number, string][]>([]), [text, setText] = useState("");
+  const won = said.at(-1)?.[0] === secret;
+  const guess = () => {
+    const n = parseInt(text, 10);
+    setText("");
+    if (!(n >= 1 && n <= 20)) return setSaid([[NaN, "A number from 1 to 20"]]);
+    setSaid((s) => [...s, [n, n === secret ? "That's it!" : n < secret ? "Too low" : "Too high"] as [number, string]].slice(-3));
+    feel(n === secret ? "love" : "excited");
+  };
+  return (
+    <form className="game" onSubmit={(e) => { e.preventDefault(); guess(); }}>
+      <div aria-live="polite">{said.map(([n, s], i) => <p key={`${i}${n}${s}`} data-won={n === secret}>{n === n && <span>Your guess: {n}</span>}{n === secret && <Check size={16} />}{s}</p>)}</div>
+      {won ? <button type="button" className="again" onClick={() => { setSaid([]); setSecret(1 + Math.floor(Math.random() * 20)); }}>Play again</button>
+        : <label>Your guess: <input inputMode="numeric" maxLength={2} value={text} placeholder="1 to 20" onChange={(e) => setText(e.target.value.replace(/\D/g, ""))} /><button type="submit">Guess</button></label>}
+    </form>
   );
 }
 
 export function Code({ here }: { here: boolean }) {
-  const [ref, seen] = useSeen<HTMLDivElement>(0.5);
-  const [n, go] = useStep(here && seen, [400, 380, 380, 380, 380, 1100, 1900, 1300, 1200, null]);
+  const [ref, seen] = useSeen<HTMLDivElement>(0.35);
+  const [n, go] = useStep(seen, [350, 260, 260, 260, 260, 1000, 1900, 1300, 1000, null]);
   useEffect(() => {
     if (!here) return;
     feel(n < 5 ? "thinking" : n < 7 ? "worried" : n < 9 ? "curious" : "proud");
@@ -204,13 +226,15 @@ export function Code({ here }: { here: boolean }) {
     <span key={fixed ? "new" : "old"} className={fixed ? "mended" : ""}>guess = {fixed && <b>int(</b>}input(<em>"Your guess: "</em>){fixed && <b>)</b>}</span>,
     <><i>if</i> guess &lt; secret:</>,
     <>    print(<em>"Too low"</em>)</>,
+    <><i>elif</i> guess &gt; secret:</>,
+    <>    print(<em>"Too high"</em>)</>,
   ];
   return (
     <div ref={ref} className="code">
       <div className="code-top"><span>guess.py</span>{n >= 9 && <button type="button" onClick={() => go(0)}><RotateCcw size={14} /> Again</button>}</div>
-      <ol>{rows.map((r, i) => <li key={i} data-on={n > i} data-bad={n >= 6 && n < 7 && i === 3} data-good={fixed && i === 2}>{r}</li>)}</ol>
+      <ol>{rows.map((r, i) => <li key={i} data-on={n > Math.min(i, 4)} style={{ transitionDelay: i > 4 ? `${(i - 4) * 130}ms` : undefined }} data-bad={n >= 6 && n < 7 && i === 3} data-good={fixed && i === 2}>{r}</li>)}</ol>
       <div className="run" data-on={n >= 6}>
-        {n < 7 ? <p className="bad">TypeError: '&lt;' not supported between instances of 'str' and 'int'</p> : n < 9 ? <p>Fixed line 3. Running it again.</p> : <p className="ok"><Check size={16} /> Your guess: 4 <span>Too low</span></p>}
+        {n >= 9 ? <Game /> : n < 7 ? <p className="bad">TypeError: '&lt;' not supported between instances of 'str' and 'int'</p> : <p>Fixed line 3. Running it again.</p>}
       </div>
     </div>
   );
@@ -270,19 +294,4 @@ export function Plug() {
       <ul>{HOSTS.map(([name, why], i) => <li key={name} style={{ "--i": i } as never}><p>{name}</p><span>{cut ? "Blocked" : why}</span></li>)}</ul>
     </div>
   );
-}
-
-export function Lit({ children }: { children: string }) {
-  const ref = useRef<HTMLParagraphElement>(null);
-  const words = children.split(" ");
-  useEffect(() => {
-    const paint = () => {
-      const r = ref.current!.getBoundingClientRect(), at = still() ? 1 : (innerHeight * 0.82 - r.top) / (r.height + innerHeight * 0.32);
-      [...ref.current!.children].forEach((w, i) => { (w as HTMLElement).dataset.lit = String(at * words.length > i); });
-    };
-    paint();
-    addEventListener("scroll", paint, { passive: true });
-    return () => removeEventListener("scroll", paint);
-  }, []);
-  return <p ref={ref} className="lit">{words.map((w, i) => <span key={i}>{w} </span>)}</p>;
 }
