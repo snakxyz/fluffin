@@ -326,7 +326,8 @@ await step("a reminder is set from a sentence, and rings", async () => {
   await a.type("Remind me", "in 4 seconds to check the oven");
   await a.see("Check the oven, today at");
   await a.click("Add", "[role=dialog]");
-  await a.js(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+  await a.click("Close", "[role=dialog]");
+  await a.until("the dialog to go", () => a.js(`return !document.querySelector('[role=dialog]')`));
   await a.see("Pombo reminds you", 15000);
   await a.shot("50-reminder");
   await a.click("Done", "[role=alertdialog]");
@@ -349,7 +350,8 @@ await step("the talk key gives one permission to type, and only then", async () 
   await invoke("type_text", { text: "Olá, at 6\ncall Zoë" });
   await a.until("the words", () => a.js(`return document.querySelector('[aria-label="Remind me"]').value==='Olá, at 6 call Zoë'`), 5000).catch(async (e) => { throw new Error(`${e.message}: ${await a.js(`return document.querySelector('[aria-label="Remind me"]').value`)}`); });
   assert.equal(await refused("twice"), true);
-  await a.js(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+  await a.click("Close", "[role=dialog]");
+  await a.until("the dialog to go", () => a.js(`return !document.querySelector('[role=dialog]')`));
   await invoke("set_settings", { settings: { ...s, talkKey: null } });
 });
 await step("two features cannot share a key", async () => {
