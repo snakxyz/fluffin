@@ -251,8 +251,7 @@ using System; using System.IO; using System.Windows.Forms; class P { [STAThread]
     console.log(`      ${made.status}: ${made.steps.map((x) => `${x.title} [${x.state}] ${JSON.stringify(x.result)}`).join("; ")}`);
     assert.deepEqual(made.steps.map((x) => x.state), ["done", "done", "done", "done", "done"]);
     assert.match(made.steps[2].result, /sum 42/);
-    await sleep(3000);
-    assert.match(visible("after the page", true), /Pombo page/);
+    await until("the page", () => /Pombo page/.test(visible("after the page", true)), 40000);
     screen("5f-page");
     await main.js("window.__away=[];const i=window.__TAURI_INTERNALS__;await i.invoke('plugin:event|listen',{event:'main:away',target:{kind:'Any'},handler:i.transformCallback(e=>window.__away.push(e.payload))})");
     await bar.invoke("show_main");
