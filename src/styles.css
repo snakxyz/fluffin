@@ -474,3 +474,6 @@ main > * {
 [data-hidden] #root {
   filter: blur(18px);
 }
+
+[data-simple] .expert { display: none; }
+[data-simple] .model-row { grid-template-columns: minmax(0, 1fr) 7.5rem 5.5rem 10rem 4rem; }

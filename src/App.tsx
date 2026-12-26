@@ -41,6 +41,7 @@ function useAppearance(s: Settings | null) {
         setTimeout(() => delete root.dataset.fading, 240);
       }
       root.dataset.theme = theme;
+      root.toggleAttribute("data-simple", s.simple);
     };
     apply();
     light.addEventListener("change", apply);

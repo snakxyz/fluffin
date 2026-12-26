@@ -14,7 +14,7 @@ import { api, errorText } from "../lib/api";
 import { ago, ms, plain, time, tokens } from "../lib/format";
 import { clipNote, readVideo, type Clip } from "../lib/video";
 import { beginSpeaking, hear, speakText, stopSpeaking, useSpeech } from "../lib/speaker";
-import { attempt, go, modelName, startChat, toast, usableModels, useStore } from "../lib/store";
+import { attempt, go, modelName, startChat, toast, usableModels, useSimple, useStore } from "../lib/store";
 import type { ChatParams, Conversation, Message, ModelStateName, Step, Thinking } from "../lib/types";
 import { engineName } from "./Models";
 
@@ -94,18 +94,21 @@ function Num({ label, hint, value, placeholder, step, min, max, onChange }: { la
 
 function Params({ c, onSave, onClose }: { c: Conversation; onSave: (p: ChatParams) => void; onClose: () => void }) {
   const s = useStore((x) => x.settings);
+  const simple = useSimple();
   const [sys, setSys] = useState(c.params.systemPrompt);
   useEffect(() => setSys(c.params.systemPrompt), [c.id]);
   const set = (p: Partial<ChatParams>) => onSave({ ...c.params, systemPrompt: sys, ...p });
   return (
     <aside aria-label="Conversation settings" className="page w-76 shrink-0 space-y-5 overflow-y-auto px-6 py-3" style={{ "--dir": 1 } as CSSProperties}>
       <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Conversation settings</h2><IconButton label="Close settings" onClick={onClose}><X size={15} /></IconButton></div>
-      <label className="block"><span className="text-sm">System prompt</span><textarea className="field mt-1 h-32 w-full resize-y" placeholder="How the model should behave" value={sys} onChange={(e) => setSys(e.target.value)} onBlur={() => sys !== c.params.systemPrompt && set({ systemPrompt: sys })} /></label>
+      <label className="block"><span className="text-sm">{simple ? "How it should behave" : "System prompt"}</span><textarea className="field mt-1 h-32 w-full resize-y" placeholder={simple ? "Short answers, like a friend" : "How the model should behave"} value={sys} onChange={(e) => setSys(e.target.value)} onBlur={() => sys !== c.params.systemPrompt && set({ systemPrompt: sys })} /></label>
       <div><span className="text-sm">Thinking before it answers</span><Select label="Thinking" className="mt-1 w-full" value={c.params.thinking ?? ""} options={[{ value: "", label: `Default (${THINK[s.thinking].toLowerCase()})` }, ...Object.entries(THINK).map(([value, label]) => ({ value, label }))]} onChange={(v) => set({ thinking: (v || null) as Thinking | null })} /><span className="mt-1 block text-xs text-faint">Less thinking answers sooner. More helps with hard questions.</span></div>
+      {!simple && <>
       <Num label="Temperature" hint="Lower is more predictable, higher more varied." placeholder="Model default" min={0} max={2} step={0.1} value={c.params.temperature} onChange={(temperature) => set({ temperature })} />
       <Num label="Top-p" hint="Limits choices to the most likely words." placeholder="Model default" min={0} max={1} step={0.05} value={c.params.topP} onChange={(topP) => set({ topP })} />
       <Num label="Maximum reply length" hint="In tokens. Empty means no limit." placeholder="No limit" min={1} max={131072} step={128} value={c.params.maxTokens} onChange={(maxTokens) => set({ maxTokens })} />
       <Num label="Context length" hint={`How much the model remembers. More uses more memory. Changing it reloads the model. Limit ${tokens(s.maxContext)}.`} placeholder={`Default (${s.defaultContext})`} min={512} max={s.maxContext} step={1024} value={c.params.context} onChange={(context) => set({ context })} />
+      </>}
     </aside>
   );
 }
@@ -123,6 +126,7 @@ function ReadAloud({ m }: { m: Message }) {
 }
 
 const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Message; live: boolean; last: boolean; onEdit: (id: string, text: string) => void; onRetry: () => void }) {
+  const simple = useSimple();
   const [edit, setEdit] = useState<string | null>(null);
   const [think, setThink] = useState(false);
   const [wrote, setWrote] = useState(live);
@@ -152,7 +156,7 @@ const Bubble = memo(function Bubble({ m, live, last, onEdit, onRetry }: { m: Mes
       {err && <div className="mt-2"><Notice tone="bad" action={last ? <Button onClick={onRetry}>Try again</Button> : undefined}>{err}</Notice></div>}
       {!live && (
         <footer className="appear tnum mt-2 flex flex-wrap items-center gap-x-1 text-xs text-faint">
-          <span className="mr-1">{[time(m.createdAt), plain(modelName(m.model) ?? ""), st?.tokensPerSecond != null && `${st.tokensPerSecond.toFixed(1)} tokens/s`, st?.ttftMs != null && `first token ${ms(st.ttftMs)}`, m.status === "stopped" && "stopped", m.status === "interrupted" && "interrupted when the app closed", st?.finish === "length" && "cut at the length limit", !!st?.trimmed && `${st.trimmed} oldest messages left out to fit the context`].filter(Boolean).join(", ")}</span>
+          <span className="mr-1">{[time(m.createdAt), plain(modelName(m.model) ?? ""), !simple && st?.tokensPerSecond != null && `${st.tokensPerSecond.toFixed(1)} tokens/s`, !simple && st?.ttftMs != null && `first token ${ms(st.ttftMs)}`, m.status === "stopped" && "stopped", m.status === "interrupted" && "interrupted when the app closed", st?.finish === "length" && "cut at the length limit", !!st?.trimmed && `${st.trimmed} oldest messages left out, because the conversation got too long`].filter(Boolean).join(", ")}</span>
           <span className={cx("flex transition-opacity", !last && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100")}>{m.content && <CopyButton text={() => m.content} />}{m.content && <ReadAloud m={m} />}{last && !err && <button type="button" onClick={onRetry} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-muted hover:bg-raised hover:text-text"><RefreshCw size={13} />Regenerate</button>}</span>
         </footer>
       )}
@@ -165,6 +169,7 @@ const toBase64 = (f: Blob) => new Promise<string>((ok, no) => { const r = new Fi
 const accepted = new Set<string>();
 
 export function Chat() {
+  const simple = useSimple();
   const id = useStore((s) => s.conversationId);
   const local = useStore((s) => s.local);
   const saveHistory = useStore((s) => s.settings.saveHistory);
@@ -300,7 +305,7 @@ export function Chat() {
         {conv && (
           <div className="flex h-13 shrink-0 items-center gap-3 px-6">
             <Select label="Model" className="max-w-96 min-w-0 bg-transparent text-lg font-semibold tracking-tight -ml-3" disabled={live} value={conv.model ?? ""} onChange={(m) => patch({ model: m })}
-              options={[...(usable ? [] : [{ value: conv.model ?? "", label: conv.model ? `${modelName(conv.model)} (not available)` : "Choose a model" }]), ...models.map((m) => ({ value: m.reference, label: plain(m.name), hint: [m.quant, engineName(m.runtime)].filter(Boolean).join(", ") }))]} />
+              options={[...(usable ? [] : [{ value: conv.model ?? "", label: conv.model ? `${modelName(conv.model)} (not available)` : "Choose a model" }]), ...models.map((m) => ({ value: m.reference, label: plain(m.name), hint: simple ? undefined : [m.quant, engineName(m.runtime)].filter(Boolean).join(", ") }))]} />
             <StateDot model={conv.model} />
             {space && <button type="button" data-tip={space.folder} onClick={() => go("workspaces", { workspaceId: space.id })} className="flex min-w-0 items-center gap-1.5 text-sm text-muted hover:text-text"><FolderOpen size={14} className="shrink-0" /><span className="truncate">{space.name}</span></button>}
             <span className="flex-1" />

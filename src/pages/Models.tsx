@@ -6,7 +6,7 @@ import { Progress } from "../components/Progress";
 import { Button, Confirm, Empty, IconButton, Modal, Notice, Panel, Skeleton, Tag, Title, cx } from "../components/ui";
 import { api, errorText } from "../lib/api";
 import { RUNTIME, ago, bytes, plain, tokens } from "../lib/format";
-import { attempt, go, openModel, refreshEngines, refreshLocal, setupEngine, startChat, toast, updateSettings, useStore } from "../lib/store";
+import { attempt, go, openModel, refreshEngines, refreshLocal, setupEngine, startChat, toast, updateSettings, useSimple, useStore } from "../lib/store";
 import type { LlamaPlan, LocalModel } from "../lib/types";
 
 export const engineName = (id: string) => RUNTIME[id] ?? useStore.getState().settings.customServers.find((c) => c.id === id || `custom-${c.id}` === id)?.name ?? id;
@@ -111,6 +111,7 @@ export function Engines() {
 }
 
 function ModelRow({ m, onRemove }: { m: LocalModel; onRemove: () => void }) {
+  const simple = useSimple();
   const loaded = useStore((s) => s.local?.loaded.find((l) => l.reference === m.reference));
   const state = useStore((s) => s.modelStates[m.reference]);
   const isDefault = useStore((s) => s.settings.defaultModel === m.reference);
@@ -124,7 +125,7 @@ function ModelRow({ m, onRemove }: { m: LocalModel; onRemove: () => void }) {
       <Glyph seed={m.architecture ?? m.name} size={40} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-2"><button type="button" disabled={!m.key} onClick={() => openModel(m.key)} className="truncate font-medium text-lg tracking-tight enabled:hover:underline underline-offset-4" title={m.path ?? m.id}>{plain(m.name)}</button>{isDefault && <Tag>Default</Tag>}{m.vision && <Tag>Sees images</Tag>}{!m.chat && <Tag>Not a chat model</Tag>}</p>
-        <p className="tnum truncate text-sm text-muted">{[bytes(m.size), m.quant, m.params && `${m.params} parameters`, m.contextLength && `${tokens(m.contextLength)} context`, m.license ?? "unknown licence", m.modifiedAt && `added ${ago(m.modifiedAt)}`].filter(Boolean).join(", ")}</p>
+        <p className="tnum truncate text-sm text-muted">{[bytes(m.size), !simple && m.quant, !simple && m.params && `${m.params} parameters`, !simple && m.contextLength && `${tokens(m.contextLength)} context`, m.license ?? "unknown licence", m.modifiedAt && `added ${ago(m.modifiedAt)}`].filter(Boolean).join(", ")}</p>
         {loaded && <p className="tnum flex items-center gap-1.5 text-sm text-great"><span className="size-2 rounded-full bg-great" />In memory{loaded.memory ? `, ${bytes(loaded.memory)}` : ""}{loaded.vram ? `, ${bytes(loaded.vram)} on the GPU` : ""}{loaded.detail ? `, ${loaded.detail}` : ""}</p>}
         {m.missing && <p className="text-sm text-bad">The file is no longer at {m.path}. Remove this entry or put the file back.</p>}
         {state?.state === "error" && <p className="selectable text-sm text-bad">{state.detail}</p>}
