@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { rmSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -114,7 +114,12 @@ await step("memory and looks are kept", async () => {
   await main.see("My name is Test");
   await main.shot("3-pombo");
 });
-await step("text marked in another program is read and replaced", async () => {
+const FRONT = join(tmpdir(), "front.ps1");
+writeFileSync(FRONT, `Add-Type 'using System; using System.Text; using System.Runtime.InteropServices; public class F { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h,StringBuilder s,int n); [DllImport("user32.dll")] public static extern IntPtr GetOpenClipboardWindow(); [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber(); }'
+$s=New-Object System.Text.StringBuilder 200;[void][F]::GetWindowText([F]::GetForegroundWindow(),$s,200)
+"front=$s open=$([F]::GetOpenClipboardWindow()) changes=$([F]::GetClipboardSequenceNumber())"`);
+const front = () => execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", FRONT], { encoding: "utf8" }).trim();
+for (const round of [1, 2, 3]) await step(`text marked in another program is read and replaced (${round})`, async () => {
   const file = join(tmpdir(), "marked.txt"), script = join(tmpdir(), "marked.ps1");
   writeFileSync(script, `Add-Type -AssemblyName System.Windows.Forms
 $f=New-Object System.Windows.Forms.Form;$f.Text='Marked';$f.StartPosition='Manual';$f.Left=100;$f.Top=100;$f.TopMost=$true;$f.Width=700;$f.Height=300
@@ -122,6 +127,7 @@ $t=New-Object System.Windows.Forms.TextBox;$t.Multiline=$true;$t.Dock='Fill';$t.
 $f.Add_Shown({$f.Activate();$t.Focus();$t.Select(11,15)})
 $c=New-Object System.Windows.Forms.Timer;$c.Interval=200;$c.Add_Tick({[IO.File]::WriteAllText('${file}',$t.Text)});$c.Start()
 [System.Windows.Forms.Application]::Run($f)`);
+  rmSync(file, { force: true });
   shell("Set-Clipboard 'my own clipboard'");
   const other = spawn("powershell", ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", script], { stdio: "ignore" });
   try {
@@ -129,9 +135,10 @@ $c=New-Object System.Windows.Forms.Timer;$c.Interval=200;$c.Add_Tick({[IO.File]:
     await sleep(800);
     pointer("click", 300, 114);
     await sleep(300);
+    console.log(`      before: ${front()}`);
     press("^+e");
     const pombo = await windowNamed("pombo");
-    await pombo.see("i has a mistake", 15000);
+    await pombo.see("i has a mistake", 8000).catch((e) => { console.log(`      after: ${front()}`); screen("4-marked"); shell("(Get-Process fluffin).MainWindowTitle"); void pombo.invoke("hide_little").catch(() => {}); throw e; });
     screen("4-marked");
     assert.equal(shell("Get-Clipboard"), "my own clipboard");
     await pombo.invoke("replace_text", { text: "I made a mistake" });
@@ -247,6 +254,8 @@ await step("the installer updates the open program, which opens again with every
   screen("6-updated");
   shell(`Stop-Process -Id ${after[0]} -Force`);
   await until("it to end", () => !pids().length);
+  await until("its web view to end", () => fetch(`http://127.0.0.1:${PORT}/json`).then(() => false, () => true), 20000);
+  await sleep(1500);
   open();
   main = await windowNamed("main", 60000);
   await main.see("Welcome to Fluffin.", 30000);

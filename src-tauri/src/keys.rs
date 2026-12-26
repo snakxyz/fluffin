@@ -351,11 +351,17 @@ fn open_marked(app: &AppHandle) {
     let origin = front();
     let got = with_clipboard(app, |c| {
         let _ = c.clear();
-        press_with_control('c')?;
-        for _ in 0..40 {
-            std::thread::sleep(Duration::from_millis(20));
-            if let Some(t) = c.get_text().ok().filter(|t| !t.trim().is_empty()) {
-                return Ok(t);
+        for _ in 0..2 {
+            let before = clipboard_changes();
+            press_with_control('c')?;
+            for _ in 0..30 {
+                std::thread::sleep(Duration::from_millis(20));
+                if clipboard_changes() == before && cfg!(windows) {
+                    continue;
+                }
+                if let Some(t) = c.get_text().ok().filter(|t| !t.trim().is_empty()) {
+                    return Ok(t);
+                }
             }
         }
         Err(Error::Invalid("No text is marked. Mark some text first, then press the keys again.".into()))
@@ -442,6 +448,14 @@ fn press_with_control(letter: char) -> Result<()> {
     #[cfg(not(windows))]
     std::thread::sleep(Duration::from_millis(200));
     r.map_err(|e| bad(e.to_string()))
+}
+#[cfg(windows)]
+fn clipboard_changes() -> u32 {
+    unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() }
+}
+#[cfg(not(windows))]
+fn clipboard_changes() -> u32 {
+    0
 }
 #[cfg(windows)]
 fn front() -> isize {
