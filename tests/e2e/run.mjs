@@ -54,6 +54,8 @@ await step("settings change the app", async () => {
   await a.click("Light");
   await a.until("light theme", () => a.js(`return document.documentElement.dataset.theme==='light'`));
   await a.shot("10-light");
+  assert.equal(await a.js(`return document.querySelector('[role=switch][aria-label="Simple mode"]').getAttribute('aria-checked')`), "true");
+  await a.click("Simple mode");
   await a.click("Performance", "[role=tablist]");
   await a.type("Processor threads", "3\n");
   await a.see("Default context");
@@ -266,6 +268,7 @@ if (tools && files) {
   });
   await step("a workspace reads its folder, and saves and undoes a change after a yes", async () => {
     const dir = mkdtempSync(join(tmpdir(), "muse-space-"));
+    await a.js(`const { invoke } = window.__TAURI_INTERNALS__; Promise.all([invoke('list_extensions').then((l) => Promise.all(l.filter((e) => e.enabled).map((e) => invoke('enable_extension', { id: e.id, on: false })))), invoke('list_skills').then((l) => Promise.all(l.filter((e) => e.enabled).map((e) => invoke('enable_skill', { id: e.id, on: false }))))])`);
     writeFileSync(join(dir, "ship.txt"), "speed = 4\nlives = 3\n");
     await a.go("Workspaces");
     await a.click("New workspace", "main");
@@ -291,7 +294,17 @@ if (tools && files) {
     await a.find("Message");
     await a.type("Message", "Use edit_file on ship.txt with old_text speed = 4 and new_text speed = 8 /no_think");
     await a.click("Send");
-    await a.until("the change", () => a.js(`return [...document.querySelectorAll('section[role=group]')].some(e=>e.innerText.includes('Save this change?')&&e.innerText.includes('speed = 8'))`), 90000);
+    const asked = () => a.js(`return [...document.querySelectorAll('section[role=group]')].some(e=>e.innerText.includes('Save this change?')&&e.innerText.includes('speed = 8'))`);
+    const idle = () => a.js(`return !document.querySelector('[aria-label="Stop"]')`);
+    for (let n = 1; ; n++) {
+      await a.until("the change, or a reply without one", async () => (await asked()) || (await idle()), 90000);
+      if (await asked()) break;
+      if (readFileSync(join(dir, "ship.txt"), "utf8") !== "speed = 4\nlives = 3\n") throw new Error("the file changed without a question");
+      if (n === 4) throw new Error("the model never asked for the right change");
+      console.log(`      try ${n}: this small model called the tool wrongly, and nothing was changed`);
+      await a.click("Regenerate");
+      await sleep(600);
+    }
     await sleep(400);
     await a.shot("41-change");
     if (!readFileSync(join(dir, "ship.txt"), "utf8").startsWith("speed = 4\n")) throw new Error("the file changed before the answer");
@@ -320,6 +333,7 @@ await step("data survives a restart and nothing is left running", async () => {
   if (gguf) {
     await a.go("Chat");
     if (process.env.MUSE_E2E_TOOL_GGUF) {
+      await a.click("Use read_text_file on");
       await a.see("Notes: Write File, not allowed");
       await a.click("Name three primary colours.");
     }
