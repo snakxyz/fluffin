@@ -199,7 +199,7 @@ test("the companion sleeps without an engine and can be switched off", async () 
   await waitFor(() => expect(document.querySelector("[data-fluff=sleepy]")).toBeTruthy());
   await user.click(nav("Settings"));
   await user.click(await screen.findByRole("tab", { name: /Pombo/ }));
-  await user.click(await screen.findByRole("switch", { name: /Pombo/ }));
+  await user.click(await screen.findByRole("switch", { name: "Show Pombo" }));
   await waitFor(() => expect(of("set_settings").at(-1).settings.companion).toBe(false));
   await user.click(nav("Home"));
   expect(document.querySelector("[data-fluff]")).toBeNull();
@@ -323,4 +323,22 @@ test("simple mode hides technical words, and turning it off brings them back", a
   await flip();
   await open();
   expect(screen.getByText("Architecture")).toBeTruthy();
+});
+
+test("using the PC is off until confirmed, and each step says what it does", async () => {
+  const step = { id: "p1", function: "click", extension: "Your PC", title: "Click “Save” in notepad", args: '{"item":1}', reads: false, state: "asking" as const, result: null, at: 0 };
+  const { user, of } = await start({ list_conversations: () => [conv], get_messages: () => [u, a], active_chats: () => ["c1"], answer_tool: () => null });
+  await user.click(nav("Settings"));
+  await user.click(await screen.findByRole("tab", { name: /Pombo/ }));
+  await user.click(await screen.findByRole("switch", { name: "Let Pombo use your PC" }));
+  const d = await screen.findByRole("dialog", { name: "Let Pombo use your PC?" });
+  expect(d.textContent).toContain("F9");
+  expect(of("set_settings")).toHaveLength(0);
+  await user.click(within(d).getByRole("button", { name: "Turn on" }));
+  await waitFor(() => expect(of("set_settings").at(-1).settings.usePc).toBe(true));
+  await user.click(nav("Chat"));
+  act(() => emit("chat:steps", { conversationId: "c1", messageId: "a", steps: [step] }));
+  const card = await screen.findByRole("group", { name: "Let Pombo do this? Click “Save” in notepad" });
+  await user.click(within(card).getByRole("button", { name: "Allow for this task" }));
+  expect(of("answer_tool")).toEqual([{ step: "p1", answer: "chat" }]);
 });

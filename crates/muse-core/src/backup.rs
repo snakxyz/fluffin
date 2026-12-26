@@ -206,7 +206,7 @@ fn merge(now: &Settings, saved: Settings) -> Settings {
         models_dir: n.models_dir, llama_server_path: n.llama_server_path, default_model: n.default_model, call_model: n.call_model, default_runtime: n.default_runtime,
         gpu_offload: n.gpu_offload, gpu_layers: n.gpu_layers, cpu_threads: n.cpu_threads, ram_reserve_gb: n.ram_reserve_gb, vram_reserve_gb: n.vram_reserve_gb,
         default_context: n.default_context, max_context: n.max_context, onboarded: n.onboarded, local_only: n.local_only || saved.local_only,
-        delete_after_days: n.delete_after_days, clear_on_exit: n.clear_on_exit, save_history: n.save_history, web_search: n.web_search,
+        delete_after_days: n.delete_after_days, clear_on_exit: n.clear_on_exit, save_history: n.save_history, web_search: n.web_search, use_pc: n.use_pc,
         ..saved
     }
 }

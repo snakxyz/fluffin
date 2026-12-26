@@ -410,3 +410,40 @@ async fn a_prepared_call_answers_sooner() {
     }
     assert!(waits[1] < waits[0]);
 }
+
+#[cfg(windows)]
+#[test]
+#[ignore = "opens Notepad and types into it"]
+fn the_pc_is_seen_and_used() {
+    use muse_core::pc::{plan, show, windows::{act, look}, Look};
+    use serde_json::json;
+    let mut seen: Option<Look> = None;
+    let mut run = |tool: &str, args: serde_json::Value| {
+        let p = plan(tool, &args, seen.as_ref()).unwrap();
+        act(&p.act, &|| false).unwrap_or_else(|e| panic!("{}: {e}", p.title));
+        std::thread::sleep(Duration::from_millis(900));
+        let l = look(tool == "look_at_screen").unwrap();
+        println!("== {}\n{}", p.title, show(&l));
+        seen = Some(l.clone());
+        l
+    };
+    let l = run("open", json!({"what": "Notepad"}));
+    assert_eq!(l.program.to_lowercase(), "notepad");
+    let l = run("type_text", json!({"text": "Hello from Pombo, 25 € 🙂\nline two"}));
+    assert!(show(&l).contains("Hello from Pombo"), "the typed text is not seen");
+    let l = run("look_at_screen", json!({}));
+    assert!(l.picture.as_ref().is_some_and(|p| p.starts_with("/9j/") && p.len() > 4000));
+    let menu = l.items.iter().position(|i| i.kind == "menu" && i.name == "File").expect("no File menu") + 1;
+    let l = run("click", json!({"item": menu}));
+    assert!(l.items.iter().any(|i| i.name.contains("Save")), "the menu did not open");
+    run("press_keys", json!({"keys": "escape"}));
+    run("press_keys", json!({"keys": "escape"}));
+    run("press_keys", json!({"keys": "ctrl+a"}));
+    let l = run("type_text", json!({"text": "Gone"}));
+    assert!(!show(&l).contains("Hello from Pombo"), "ctrl+a did not mark all");
+    let l = run("open", json!({"what": "C:\\Windows\\Fonts"}));
+    assert!(l.program.eq_ignore_ascii_case("explorer"));
+    let l = run("switch_window", json!({"title": "Notepad"}));
+    assert_eq!(l.program.to_lowercase(), "notepad");
+    let _ = std::process::Command::new("taskkill").args(["/F", "/IM", "notepad.exe"]).output();
+}

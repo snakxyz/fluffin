@@ -83,6 +83,9 @@ Extensions give a model tools, under *Settings > Extensions*. They speak the Mod
 | Browser | Opens, reads and uses web pages in a separate Edge window | Yes |
 | Memory | Remembers facts between conversations, in a file on this computer | No |
 | Code documentation | Looks up programming libraries on context7.com | Yes |
+| Chrome | Opens and switches tabs in a separate Chrome window, reads, clicks and fills in | Yes |
+| Time and dates | Time zones and counting days | No |
+| Step by step | Lets a model write down and correct its plan | No |
 
 - **You are asked before a tool is used**, and see exactly what it gets. For tools that only read, by the extension's own word, you can allow the rest of the conversation.
 - The ready-made ones come from the npm registry in fixed versions with checksums for every part, and install scripts are not run. They need Node.js; if yours is missing or older than version 20, Fluffin downloads its own copy from nodejs.org.

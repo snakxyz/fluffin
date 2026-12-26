@@ -64,6 +64,8 @@ pub struct Settings {
     pub text_key: Option<String>,
     pub memory: bool,
     pub web_search: bool,
+    pub use_pc: bool,
+    pub exact: bool,
     pub playful: bool,
     pub onboarded: bool,
 }
@@ -122,6 +124,8 @@ impl Default for Settings {
             text_key: Some("Ctrl+Shift+KeyE".into()),
             memory: true,
             web_search: false,
+            use_pc: false,
+            exact: false,
             playful: true,
             onboarded: false,
         }

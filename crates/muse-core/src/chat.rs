@@ -1,4 +1,4 @@
-use crate::{skills::Skills, db::Db, memory::Memories, web::{self, Source, Web}, documents::{self, Document, DocumentInfo}, error::*, events::Events, extensions::{self, Extensions, Offer}, perf::Live, runtime::*, settings::Settings, util::*, workspaces::{self, Change, Workspace, Workspaces}};
+use crate::{pc, skills::Skills, db::Db, memory::Memories, web::{self, Source, Web}, documents::{self, Document, DocumentInfo}, error::*, events::Events, extensions::{self, Extensions, Offer}, perf::Live, runtime::*, settings::Settings, util::*, workspaces::{self, Change, Workspace, Workspaces}};
 use parking_lot::{Mutex, RwLock};
 use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -101,6 +101,23 @@ pub struct Chats {
     workspaces: Arc<Workspaces>,
     pub memories: Arc<Memories>,
     web: Web,
+    desk: std::sync::OnceLock<Arc<dyn pc::Desk>>,
+}
+
+struct Drive {
+    desk: Option<Arc<dyn pc::Desk>>,
+    started: bool,
+    task: bool,
+    seen: Option<pc::Look>,
+    pictures: bool,
+    fresh: Option<String>,
+}
+impl Drop for Drive {
+    fn drop(&mut self) {
+        if let Some(d) = self.desk.as_ref().filter(|_| self.started) {
+            d.end();
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -186,9 +203,13 @@ impl Chats {
     pub fn new(db: Arc<Db>, events: Events, settings: Arc<RwLock<Settings>>, live: Arc<Live>, extensions: Arc<Extensions>, skills: Arc<Skills>, workspaces: Arc<Workspaces>, web: Web) -> Result<Self> {
         db.lock().execute("UPDATE messages SET status='interrupted' WHERE status='streaming'", [])?;
         let memories = Arc::new(Memories::new(db.clone(), events.clone()));
-        let c = Self { db, events, settings, live, active: Default::default(), extensions, asking: Default::default(), allowed: Default::default(), skills, workspaces, memories, web };
+        let c = Self { db, events, settings, live, active: Default::default(), extensions, asking: Default::default(), allowed: Default::default(), skills, workspaces, memories, web, desk: Default::default() };
         c.forget_temporary()?;
         Ok(c)
+    }
+
+    pub fn set_desk(&self, d: Arc<dyn pc::Desk>) {
+        let _ = self.desk.set(d);
     }
 
     pub fn forget_temporary(&self) -> Result<()> {
@@ -456,6 +477,10 @@ impl Chats {
         let mut offers = if plain { vec![] } else { self.extensions.offers() };
         let place = space.as_ref().map(|w| w.prompt()).unwrap_or_default();
         offers.splice(0..0, space.iter().flat_map(|w| w.offers()));
+        if s.use_pc && !plain && self.desk.get().is_some() {
+            offers.extend(pc::offers());
+        }
+        let hands = offers.iter().any(|o| o.extension == pc::ID);
         let skills = if plain { String::new() } else { self.skills.prompt() };
         let skill_tokens = if skills.is_empty() { 0 } else { rough_tokens(&skills) };
         let tools: usize = offers.iter().map(extensions::tokens).sum::<usize>() + skill_tokens;
@@ -477,6 +502,7 @@ impl Chats {
         }
         let mut msgs: Vec<Msg> = vec![];
         let system = self.system(&place, &c.params, &skills, s.memory);
+        let system = [system.as_str(), if hands { pc::PROMPT } else { "" }, if s.exact { EXACT } else { "" }].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n\n");
         if !system.is_empty() {
             msgs.push(Msg { role: "system".into(), content: system, ..Default::default() });
         }
@@ -526,6 +552,8 @@ impl Chats {
         let (conv, id) = (m.conversation_id.clone(), m.id.clone());
         let mut total: Option<ChatStats> = None;
         let mut round = 0;
+        let mut drive = Drive { desk: self.desk.get().cloned(), started: false, task: false, seen: None, pictures: false, fresh: None };
+        let rounds = if offers.iter().any(|o| o.extension == pc::ID) { 40 } else { ROUNDS };
         let result = loop {
             let load_ms = match rt.load(&req.model, &req.load, &token).await {
                 Err(e) => break Err(e),
@@ -582,9 +610,17 @@ impl Chats {
             req.messages.push(Msg { role: "assistant".into(), content: said, calls: calls.clone(), ..Default::default() });
             self.live.end();
             let mut stopped = false;
+            if !drive.started && calls.iter().any(|c| c.name == pc::LOOK) {
+                drive.pictures = sees(&*rt, &req.model).await;
+            }
             for c in calls {
+                if pc::is_tool(&c.name) {
+                    for m in req.messages.iter_mut().filter(|m| m.answers.as_ref().is_some_and(|a| pc::is_tool(&a.name))) {
+                        m.content = pc_line(&m.content);
+                    }
+                }
                 let at = out.text.encode_utf16().count();
-                let r = self.use_tool(&mut m, &offers, space.as_ref(), &c, at, req.load.context, &token).await;
+                let r = self.use_tool(&mut m, &offers, space.as_ref(), &c, at, req.load.context, &token, &mut drive).await;
                 stopped |= r.is_err();
                 req.messages.push(Msg { role: "tool".into(), content: r.unwrap_or_default(), answers: Some(c), ..Default::default() });
                 if stopped {
@@ -595,12 +631,17 @@ impl Chats {
             if stopped {
                 break Err(Error::Cancelled);
             }
+            if let Some(p) = drive.fresh.take() {
+                req.messages.retain(|m| !(m.role == "user" && m.content == SCREEN));
+                req.messages.push(Msg { role: "user".into(), content: SCREEN.into(), images: vec![p], ..Default::default() });
+            }
             round += 1;
-            if round == ROUNDS {
+            if round == rounds {
                 req.tools.clear();
             }
             trim(&mut req.messages, req.load.context.saturating_sub(offers.iter().map(extensions::tokens).sum::<usize>() as u32), req.max_tokens.unwrap_or(1024));
         };
+        drop(drive);
         self.live.end();
         out.flush(&self.events, &m.conversation_id, &m.id);
         let (status, err) = match &result {
@@ -663,6 +704,46 @@ impl Chats {
         self.show_steps(m);
     }
 
+    async fn use_pc(&self, p: pc::Plan, drive: &mut Drive, token: &CancellationToken) -> Result<String> {
+        let desk = drive.desk.clone().ok_or_else(|| Error::Invalid("The PC cannot be used here.".into()))?;
+        if token.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        if !drive.started {
+            let t = token.clone();
+            desk.begin(Arc::new(move || t.cancel()))?;
+            drive.started = true;
+        }
+        let picture = drive.pictures && p.act == pc::Act::Look;
+        let (d, act, stop) = (desk.clone(), p.act.clone(), token.clone());
+        let work = tokio::task::spawn_blocking(move || {
+            d.step_aside();
+            if stop.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+            d.act(&act, &|| stop.is_cancelled())?;
+            if act != pc::Act::Look {
+                std::thread::sleep(Duration::from_millis(700));
+            }
+            Ok(d.look(picture))
+        });
+        let look = tokio::select! { _ = token.cancelled() => return Err(Error::Cancelled), r = work => r.map_err(|e| Error::Runtime(e.to_string()))?? };
+        let done = if p.act == pc::Act::Look { "This is on the screen now.".to_string() } else { format!("Done: {}.", p.title) };
+        match look {
+            Ok(mut l) => {
+                drive.fresh = l.picture.take();
+                let t = format!("{done}\n{}", pc::show(&l));
+                drive.seen = Some(l);
+                Ok(t)
+            }
+            Err(e) if p.act == pc::Act::Look => Err(e),
+            Err(e) => {
+                drive.seen = None;
+                Ok(format!("{done}\nThe screen after it could not be read: {e}"))
+            }
+        }
+    }
+
     pub fn answer(&self, step: &str, a: Answer) -> Result<()> {
         let tx = self.asking.lock().remove(step).ok_or_else(|| Error::NotFound("This question is no longer open.".into()))?;
         let _ = tx.send(a);
@@ -694,7 +775,7 @@ impl Chats {
         }
     }
 
-    async fn use_tool(&self, m: &mut Message, offers: &[Offer], space: Option<&Workspace>, c: &Call, at: usize, context: u32, token: &CancellationToken) -> Result<String> {
+    async fn use_tool(&self, m: &mut Message, offers: &[Offer], space: Option<&Workspace>, c: &Call, at: usize, context: u32, token: &CancellationToken, drive: &mut Drive) -> Result<String> {
         let args = if c.args.trim().is_empty() { Ok(serde_json::json!({})) } else { serde_json::from_str::<serde_json::Value>(&c.args) };
         let offer = offers.iter().find(|o| o.function == c.name);
         let i = m.steps.len();
@@ -734,17 +815,40 @@ impl Chats {
             let word = match offer.tool.name.as_str() { "read_file" => "Read", "search_files" => "Search for", "list_files" => "List files in", _ => "Change" };
             m.steps[i].title = format!("{word} {}", what.trim().chars().take(120).collect::<String>());
         }
+        let hands = offer.extension == pc::ID;
+        let plan = if hands {
+            match pc::plan(&offer.tool.name, &args, drive.seen.as_ref()) {
+                Ok(p) => {
+                    m.steps[i].title = p.title.clone();
+                    Some(p)
+                }
+                Err(e) => {
+                    (m.steps[i].state, m.steps[i].result) = ("failed".into(), Some(e.to_string()));
+                    self.show_steps(m);
+                    return Ok(format!("Error: {e}"));
+                }
+            }
+        } else {
+            None
+        };
         let key = (m.conversation_id.clone(), format!("{}/{}", offer.extension, offer.tool.name));
-        let allowed = offer.tool.reads && (space.is_some() || self.allowed.lock().contains(&key));
+        let allowed = match &plan {
+            Some(p) => drive.task && !p.careful,
+            None => offer.tool.reads && (space.is_some() || self.allowed.lock().contains(&key)),
+        };
         if !allowed {
             let (tx, rx) = oneshot::channel();
             let id = m.steps[i].id.clone();
             self.asking.lock().insert(id.clone(), tx);
             self.show_steps(m);
+            if let Some(d) = drive.desk.as_ref().filter(|_| hands && drive.started) {
+                d.come_back();
+            }
             let a = tokio::select! { _ = token.cancelled() => None, a = rx => a.ok() };
             self.asking.lock().remove(&id);
             match a {
                 Some(Answer::Once) => {}
+                Some(Answer::Chat) if hands => drive.task = true,
                 Some(Answer::Chat) if offer.tool.reads => {
                     self.allowed.lock().insert(key);
                 }
@@ -763,6 +867,7 @@ impl Chats {
         m.steps[i].state = "running".into();
         self.show_steps(m);
         let r = match (space, m.steps[i].change.as_ref()) {
+            _ if plan.is_some() => self.use_pc(plan.expect("checked"), drive, token).await.map(|t| (t, false)),
             (Some(w), Some(p)) => w.apply(p).map(|_| (format!("Saved {}.", p.path), false)),
             (Some(w), None) => {
                 let (w, tool) = (w.clone(), offer.tool.name.clone());
@@ -780,6 +885,7 @@ impl Chats {
             }
             Err(e) => ("failed", e.to_string()),
         };
+        let context = if hands { context.max(9000) } else { context };
         let text = shorten(text, context.max(2000) as usize);
         m.steps[i].state = state.into();
         m.steps[i].result = Some(text.clone());
@@ -789,6 +895,16 @@ impl Chats {
 }
 
 const ROUNDS: usize = 15;
+const SCREEN: &str = "This is a picture of the screen you just looked at.";
+const EXACT: &str = "Follow the user's words exactly. Do all of what they ask and nothing they did not ask for. Keep to the form, length, language and order they name. Do not add warnings, opinions, advice or closing questions. If one part cannot be done, do the rest and say in one short sentence which part and why. Never say something was done when it was not.";
+
+async fn sees(rt: &dyn Runtime, model: &str) -> bool {
+    let dull = rt.loaded().await.unwrap_or_default().into_iter().any(|l| l.detail.is_some_and(|d| d.starts_with("Text only")));
+    !dull && rt.models().await.unwrap_or_default().into_iter().any(|m| m.vision && split_ref(&m.reference).is_ok_and(|r| r.1 == model))
+}
+fn pc_line(t: &str) -> String {
+    t.lines().next().unwrap_or_default().into()
+}
 
 fn steps_json(s: &[Step]) -> Option<String> {
     (!s.is_empty()).then(|| serde_json::to_string(s).ok()).flatten()
@@ -825,7 +941,7 @@ fn replay(mut m: Message, tools: bool) -> Vec<Msg> {
         let at = group[0].at.max(from);
         let calls: Vec<Call> = group.iter().map(|s| Call { id: s.id.clone(), name: s.function.clone(), args: if serde_json::from_str::<serde_json::Value>(&s.args).is_ok() { s.args.clone() } else { "{}".into() } }).collect();
         out.push(Msg { calls: calls.clone(), ..plain(&cut(from, at)) });
-        out.extend(group.iter().zip(calls).map(|(s, c)| Msg { role: "tool".into(), content: s.result.clone().unwrap_or_else(|| "The user did not allow this, or it was stopped.".into()), answers: Some(c), ..Default::default() }));
+        out.extend(group.iter().zip(calls).map(|(s, c)| Msg { role: "tool".into(), content: s.result.as_deref().map(|r| if pc::is_tool(&s.function) { pc_line(r) } else { r.into() }).unwrap_or_else(|| "The user did not allow this, or it was stopped.".into()), answers: Some(c), ..Default::default() }));
         from = at;
     }
     let rest = cut(from, text.len());
@@ -1121,6 +1237,95 @@ mod tests {
         x.set_enabled(&x.list().last().unwrap().id, false).await.unwrap();
         assert!(play(vec![], vec![]).await.2[0].tools.is_empty());
         x.kill_now();
+    }
+
+    #[derive(Default)]
+    struct FakeDesk {
+        log: Mutex<Vec<String>>,
+        stop: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+        program: Mutex<String>,
+    }
+    impl pc::Desk for FakeDesk {
+        fn begin(&self, stop: Arc<dyn Fn() + Send + Sync>) -> Result<()> {
+            *self.stop.lock() = Some(stop);
+            self.log.lock().push("begin".into());
+            Ok(())
+        }
+        fn step_aside(&self) {}
+        fn come_back(&self) {
+            self.log.lock().push("back".into());
+        }
+        fn end(&self) {
+            self.log.lock().push("end".into());
+        }
+        fn look(&self, picture: bool) -> Result<pc::Look> {
+            let items = vec![pc::Item { kind: "button".into(), name: "Save".into(), x: 0, y: 0, w: 20, h: 20 }];
+            Ok(pc::Look { title: "Letter".into(), program: self.program.lock().clone(), area: (0, 0, 800, 600), items, windows: vec![], picture: picture.then(|| "AAAA".into()) })
+        }
+        fn act(&self, a: &pc::Act, _: &dyn Fn() -> bool) -> Result<()> {
+            if matches!(a, pc::Act::Keys(_)) {
+                self.stop.lock().as_ref().unwrap()();
+            }
+            if *a != pc::Act::Look {
+                self.log.lock().push(format!("{a:?}"));
+            }
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn the_pc_is_used_only_after_a_yes_and_stops_at_once() {
+        let settings = Arc::new(RwLock::new(Settings::default()));
+        let c = Arc::new(Chats::new(Arc::new(Db::open_in_memory().unwrap()), Events(Arc::new(NullSink)), settings.clone(), Default::default(), Arc::new(Extensions::new(Arc::new(Db::open_in_memory().unwrap()), crate::net::Net::new(false).unwrap(), Events(Arc::new(NullSink)), std::env::temp_dir().join("no-extensions"))), no_skills(), no_spaces(), no_web()).unwrap());
+        let desk = Arc::new(FakeDesk::default());
+        c.set_desk(desk.clone());
+        let conv = c.create(Some("script:m".into()), Default::default()).unwrap().id;
+        let play = |rounds: Vec<(&'static str, &'static str)>, mut answers: Vec<Answer>| {
+            let (c, conv, desk) = (c.clone(), conv.clone(), desk.clone());
+            async move {
+                desk.log.lock().clear();
+                let rt = Arc::new(Script { rounds: Mutex::new(rounds.into_iter().rev().collect()), seen: Default::default() });
+                c.add_user(&conv, "Go", vec![]).unwrap();
+                let id = c.generate(&conv, rt.clone(), "script:m", None).unwrap().id;
+                let mut asked = 0;
+                while c.is_active(&conv) {
+                    let open = c.asking.lock().keys().next().cloned();
+                    if let Some(s) = open {
+                        asked += 1;
+                        c.answer(&s, answers.remove(0)).unwrap();
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                let m = c.messages(&conv).unwrap().into_iter().find(|m| m.id == id).unwrap();
+                let (log, seen) = (desk.log.lock().clone(), rt.seen.lock().clone());
+                (m, asked, log, seen)
+            }
+        };
+        let states = |m: &Message| m.steps.iter().map(|s| s.state.clone()).collect::<Vec<_>>();
+        let click = ("click", r#"{"item":1}"#);
+        let (m, asked, log, seen) = play(vec![("look_at_screen", "{}")], vec![]).await;
+        assert_eq!((asked, states(&m), log.len(), seen[0].tools.len()), (0, vec!["failed".to_string()], 0, 0));
+
+        *settings.write() = Settings { use_pc: true, exact: true, ..Default::default() };
+        let (m, asked, log, seen) = play(vec![("look_at_screen", "{}"), click, ("type_text", r#"{"text":"hi"}"#)], vec![Answer::Chat]).await;
+        assert_eq!((asked, states(&m)), (1, vec!["done".to_string(); 3]));
+        assert_eq!(log, ["begin", "Click { x: 10, y: 10, right: false, double: false }", "Type(\"hi\")", "end"]);
+        assert_eq!(m.steps[1].title, "Click “Save” in Letter");
+        assert!(seen[0].messages[0].content.contains("Windows PC") && seen[0].messages[0].content.contains("exactly"));
+        let end = &seen.last().unwrap().messages;
+        assert_eq!(end.iter().filter(|m| m.content.contains("1 button “Save”")).count(), 1);
+
+        let (m, asked, log, _) = play(vec![("look_at_screen", "{}"), click], vec![Answer::Once, Answer::No]).await;
+        assert_eq!((asked, states(&m), log), (2, vec!["done".into(), "refused".to_string()], ["begin", "back", "end"].map(String::from).to_vec()));
+        let (m, asked, log, _) = play(vec![click], vec![]).await;
+        assert_eq!((asked, states(&m), log.len()), (0, vec!["failed".to_string()], 0));
+
+        let (m, _, log, _) = play(vec![("look_at_screen", "{}"), ("press_keys", r#"{"keys":"enter"}"#), click], vec![Answer::Chat]).await;
+        assert_eq!((m.status.as_str(), m.steps.len(), log.last().unwrap().as_str()), ("stopped", 2, "end"));
+
+        *desk.program.lock() = "WindowsTerminal".into();
+        let (_, asked, _, _) = play(vec![("look_at_screen", "{}"), ("type_text", r#"{"text":"dir"}"#), ("type_text", r#"{"text":"cls"}"#)], vec![Answer::Chat; 3]).await;
+        assert_eq!(asked, 3);
     }
 
     #[test]

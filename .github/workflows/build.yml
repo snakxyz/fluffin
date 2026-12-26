@@ -57,6 +57,17 @@ jobs:
           if (Get-Command node -ErrorAction SilentlyContinue) { throw "node is still on PATH" }
           cargo test -p muse-core --lib -- --nocapture ready_made_ones_work
           exit $LASTEXITCODE
+  pc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - name: Seeing and using the PC
+        run: cargo test -p muse-core --test live -- --ignored --nocapture the_pc_is
+      - name: Extensions
+        env:
+          MUSE_EXTENSIONS: "1"
+        run: cargo test -p muse-core --lib -- --nocapture ready_made_ones_work
   app:
     runs-on: windows-latest
     steps:

@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 const NODE: (&str, u64, &str) = ("https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip", 41_382_715, "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e");
 const NODE_DIR: &str = "node-v26.15.1-win-x64";
-const NODE_MIN: u32 = 20;
+const NODE_MIN: u32 = if cfg!(windows) { 24 } else { 20 };
 const START: Duration = Duration::from_secs(60);
 const CALL: Duration = Duration::from_secs(180);
 const MAX_LINE: u64 = 32 << 20;
@@ -66,6 +66,26 @@ const READY: &[Ready] = &[
         url: "https://github.com/upstash/context7", license: "MIT", size: 14 << 20, online: true, folder: false,
         entry: "@upstash/context7-mcp/dist/index.js", args: &[], tools: &[],
         package: package!("docs").0, lock: package!("docs").1,
+    },
+    Ready {
+        id: "chrome", name: "Chrome", maker: "Google", about: "Opens and switches tabs in a separate Chrome window, reads pages, clicks and fills in forms. Needs Google Chrome.",
+        url: "https://github.com/ChromeDevTools/chrome-devtools-mcp", license: "BSD-3-Clause", size: 3 << 20, online: true, folder: false,
+        entry: "chrome-devtools-mcp/out/Default/gen/src/bin/chrome-devtools-mcp.js",
+        args: &["--isolated", "--no-usage-statistics", "--no-performance-crux", "--no-javascript-evaluation", "--no-file-navigations"],
+        tools: &["list_pages", "new_page", "select_page", "close_page", "navigate_page", "take_snapshot", "click", "fill", "press_key", "wait_for"],
+        package: package!("chrome").0, lock: package!("chrome").1,
+    },
+    Ready {
+        id: "time", name: "Time and dates", maker: "yokingma", about: "Tells the time anywhere, counts days and changes time zones. Models are bad at this alone.",
+        url: "https://github.com/yokingma/time-mcp", license: "MIT", size: 6 << 20, online: false, folder: false,
+        entry: "time-mcp/dist/index.js", args: &[], tools: &["current_time", "relative_time", "days_in_month", "convert_time", "get_week_year"],
+        package: package!("time").0, lock: package!("time").1,
+    },
+    Ready {
+        id: "thinking", name: "Step by step", maker: "the Model Context Protocol project", about: "Lets a model write its plan down in steps and correct it, for hard questions.",
+        url: "https://github.com/modelcontextprotocol/servers", license: "MIT and Apache-2.0", size: 5 << 20, online: false, folder: false,
+        entry: "@modelcontextprotocol/server-sequential-thinking/dist/index.js", args: &[], tools: &[],
+        package: package!("thinking").0, lock: package!("thinking").1,
     },
 ];
 fn ready(id: &str) -> Option<&'static Ready> {
@@ -921,12 +941,12 @@ mod tests {
         std::fs::create_dir_all(&notes).unwrap();
         std::fs::write(notes.join("shopping.txt"), "3 lemons").unwrap();
         x.add("files", Some(notes.to_string_lossy().into())).await.unwrap();
-        for id in ["memory", "browser", "docs"] {
+        for id in ["memory", "browser", "docs", "chrome", "time", "thinking"] {
             x.add(id, None).await.unwrap();
         }
         for e in x.list() {
             println!("{}: {} tools, {} tokens", e.name, e.tools.len(), e.tokens);
-            assert!(e.running && (e.id == "docs" || e.tools.len() == ready(&e.id).unwrap().tools.len()), "{}", e.id);
+            assert!(e.running && (ready(&e.id).unwrap().tools.is_empty() || e.tools.len() == ready(&e.id).unwrap().tools.len()), "{}", e.id);
         }
         let (o, t) = (x.offers(), CancellationToken::new());
         let by = |n: &str| o.iter().find(|o| o.tool.name == n).unwrap();
@@ -939,6 +959,17 @@ mod tests {
         assert!(x.call(by("read_text_file"), json!({"path": d.path().join("data/muse.db")}), &t).await.unwrap().1);
         assert!(!x.call(by("create_entities"), json!({"entities": [{"name": "User", "entityType": "person", "observations": ["likes tea"]}]}), &t).await.unwrap().1);
         assert!(x.call(by("search_nodes"), json!({"query": "tea"}), &t).await.unwrap().0.contains("likes tea"));
+        let (r, bad) = x.call(by("days_in_month"), json!({"date": "2028-02-10"}), &t).await.unwrap();
+        assert!(!bad && r.contains("29"), "{r}");
+        let (r, bad) = x.call(by("sequentialthinking"), json!({"thought": "First, count.", "nextThoughtNeeded": false, "thoughtNumber": 1, "totalThoughts": 1}), &t).await.unwrap();
+        assert!(!bad, "{r}");
+        if cfg!(windows) {
+            let (r, bad) = x.call(by("new_page"), json!({"url": "https://example.com"}), &t).await.unwrap();
+            assert!(!bad && r.contains("example.com"), "{r}");
+            let (r, bad) = x.call(by("take_snapshot"), json!({}), &t).await.unwrap();
+            assert!(!bad && r.contains("Example Domain"), "{r}");
+            assert!(!x.call(by("navigate_page"), json!({"type": "url", "url": "file:///C:/Windows/win.ini"}), &t).await.unwrap().0.contains("[fonts]"));
+        }
         if cfg!(windows) {
             let (r, bad) = x.call(by("browser_navigate"), json!({"url": "https://example.com"}), &t).await.unwrap();
             println!("{r}");

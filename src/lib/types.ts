@@ -95,6 +95,8 @@ export interface Settings {
   textKey: string | null;
   memory: boolean;
   webSearch: boolean;
+  usePc: boolean;
+  exact: boolean;
   playful: boolean;
   onboarded: boolean;
 }

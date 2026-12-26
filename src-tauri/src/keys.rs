@@ -35,6 +35,7 @@ struct State {
     permit: Option<Instant>,
     problems: Vec<String>,
     left: Option<Instant>,
+    stop: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 #[derive(Clone, Default, serde::Serialize)]
@@ -64,6 +65,12 @@ fn pressed(app: &AppHandle, key: &Shortcut, e: ShortcutEvent) {
     let keys = app.state::<Keys>();
     let mut s = keys.0.lock();
     let down = e.state() == ShortcutState::Pressed;
+    if *key == stop_key() {
+        if let Some(stop) = s.stop.clone().filter(|_| down) {
+            stop();
+        }
+        return;
+    }
     if s.little.as_ref() == Some(key) {
         drop(s);
         if down {
@@ -208,6 +215,48 @@ pub fn little_height(app: &AppHandle, height: f64) {
 pub fn hide_little(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(LITTLE) {
         let _ = w.hide();
+    }
+}
+
+fn stop_key() -> Shortcut {
+    Shortcut::new(None, Code::F9)
+}
+#[cfg(windows)]
+pub struct Hands(pub AppHandle);
+#[cfg(windows)]
+impl muse_core::pc::Desk for Hands {
+    fn begin(&self, stop: Arc<dyn Fn() + Send + Sync>) -> Result<()> {
+        self.0.global_shortcut().register(stop_key()).map_err(|_| Error::Invalid("F9 must be free so you can stop Pombo, but another program or one of Pombo's own keys uses it. He did not touch anything.".into()))?;
+        self.0.state::<Keys>().0.lock().stop = Some(stop);
+        ear(&self.0, Some("using".into()));
+        if let Some(w) = self.0.get_webview_window(EAR) {
+            let _ = w.set_content_protected(true);
+        }
+        Ok(())
+    }
+    fn step_aside(&self) {
+        hide_little(&self.0);
+        if let Some(w) = self.0.get_webview_window("main") {
+            if w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false) {
+                let _ = w.minimize();
+                std::thread::sleep(Duration::from_millis(450));
+            }
+        }
+    }
+    fn come_back(&self) {
+        reveal(&self.0);
+    }
+    fn end(&self) {
+        let _ = self.0.global_shortcut().unregister(stop_key());
+        self.0.state::<Keys>().0.lock().stop = None;
+        ear(&self.0, None);
+        reveal(&self.0);
+    }
+    fn look(&self, picture: bool) -> Result<muse_core::pc::Look> {
+        muse_core::pc::windows::look(picture)
+    }
+    fn act(&self, a: &muse_core::pc::Act, stopped: &dyn Fn() -> bool) -> Result<()> {
+        muse_core::pc::windows::act(a, stopped)
     }
 }
 

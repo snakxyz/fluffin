@@ -50,6 +50,8 @@ fn main() {
                 let _ = w.set_content_protected(muse.settings.read().hide_from_capture);
             }
             let settings = muse.settings.read().clone();
+            #[cfg(windows)]
+            muse.chats.set_desk(Arc::new(keys::Hands(app.handle().clone())));
             app.manage(muse);
             keys::start(app.handle(), &settings);
             Ok(())

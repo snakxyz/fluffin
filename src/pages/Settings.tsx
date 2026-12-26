@@ -60,6 +60,7 @@ function Anywhere({ s }: { s: S }) {
   const [problems, setProblems] = useState<string[]>([]);
   const [hearing, setHearing] = useState<HearingStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [hands, setHands] = useState(false);
   const look = () => { void api.keyProblems().then(setProblems, () => {}); void api.hearingStatus().then(setHearing, () => {}); };
   useEffect(look, [s.pomboKey, s.talkKey, s.textKey]);
   const get = async () => { setBusy(true); await attempt(api.setupHearing()); setBusy(false); look(); };
@@ -70,7 +71,12 @@ function Anywhere({ s }: { s: S }) {
       <Row title="Explain or rewrite" hint="Mark text in any program, then press these keys. Pombo explains it, fixes it or rewrites it, and can put the new text in its place. He copies the marked text to read it, and puts your clipboard back."><KeyField label="Explain or rewrite" value={s.textKey} onSave={(textKey) => void updateSettings({ textKey })} /></Row>
       <Row title="Talk to type" hint="Hold the keys and speak. When you let go, your words are typed where the cursor is. The microphone is on only while you hold them, and nothing leaves this computer."><KeyField label="Talk to type" value={s.talkKey} onSave={(talkKey) => void updateSettings({ talkKey })} /></Row>
       {s.talkKey && hearing && !hearing.ready && <Row title="Pombo's hearing" hint={`Talk to type needs it. Downloads ${bytes(hearing.download)} once, from Hugging Face and GitHub.`}><Button variant="primary" busy={busy} disabled={s.localOnly} onClick={get}>Download {bytes(hearing.download)}</Button></Row>}
+      <Row title="Let Pombo use your PC" hint="Every model that can use tools can then see your screen, click, type and open things when you ask in a chat. He asks first, F9 stops him, and command windows ask every single time. Small models click wrong more often."><Toggle label="Let Pombo use your PC" checked={s.usePc} onChange={(on) => (on ? setHands(true) : void updateSettings({ usePc: false }))} /></Row>
       <Row title="Stay by the clock" hint="Closing the window keeps Fluffin running, so the keys still work. Quit from its icon by the clock."><Toggle label="Stay by the clock" checked={s.stay} onChange={(stay) => updateSettings({ stay })} /></Row>
+      <Confirm open={hands} title="Let Pombo use your PC?" action="Turn on" onClose={() => setHands(false)} onConfirm={async () => { setHands(false); await updateSettings({ usePc: true }); }}>
+        <p>When you ask for something on your PC, he can see the window in front, click, type, press keys and open programs, pages and files.</p>
+        <p className="mt-2">He can get things wrong: a wrong click can send, buy or delete something. Watch him, and press F9 to stop. Close anything he should not see, such as your bank.</p>
+      </Confirm>
     </Group>
   );
 }
@@ -138,6 +144,7 @@ function ModelsTab({ s }: { s: S }) {
         <Row title="Run models with" hint="Breaks the tie when no default model is set."><Select label="Run models with" className="min-w-44" value={s.defaultRuntime} options={[{ value: "auto", label: "Automatic" }, { value: "ollama", label: "Ollama" }, { value: "llamacpp", label: "llama.cpp" }]} onChange={(v) => updateSettings({ defaultRuntime: v as S["defaultRuntime"] })} /></Row>
       </Group>
       <Group title="Answers">
+        <Row title="Do exactly what I say" hint="Every model is told to follow your words to the letter, with no extra advice, warnings or questions. A model can still refuse something: its makers trained that in."><Toggle label="Do exactly what I say" checked={s.exact} onChange={(exact) => updateSettings({ exact })} /></Row>
         <Row title="Thinking before it answers" hint="Many new models think for a long time before the first word. Hardly any is the fastest. You can change it for one conversation too."><Select label="Thinking before it answers" className="min-w-52" value={s.thinking} options={Object.entries(THINK).map(([value, label]) => ({ value, label }))} onChange={(v) => updateSettings({ thinking: v as S["thinking"] })} /></Row>
       </Group>
       <Group title="Catalogue and downloads">

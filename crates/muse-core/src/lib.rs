@@ -21,6 +21,7 @@ pub mod hearing;
 pub mod skills;
 pub mod net;
 pub mod ocr;
+pub mod pc;
 pub mod perf;
 pub mod runtime;
 pub mod settings;

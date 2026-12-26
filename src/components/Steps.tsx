@@ -34,6 +34,19 @@ function Ask({ s }: { s: Step }) {
         <div className="mt-4 flex flex-wrap gap-2"><Button variant="primary" disabled={busy} onClick={() => say("once")}>{s.change.before == null ? "Create file" : "Save change"}</Button><Button variant="ghost" disabled={busy} onClick={() => say("no")}>Don't save</Button></div>
       </section>
     );
+  if (s.extension === "Your PC")
+    return (
+      <section ref={ref} role="group" aria-label={`Let Pombo do this? ${s.title}`} className="pop my-3 rounded-xl bg-panel px-5 py-4">
+        <p className="text-sm text-muted">Let Pombo do this on your PC?</p>
+        <p className="mt-0.5 text-lg font-semibold tracking-tight break-words">{s.title}</p>
+        <p className="mt-1.5 text-sm text-muted">{s.reads ? "He sees the window in front, on this computer only unless your model runs elsewhere." : "Fluffin steps aside while he does it."} F9 stops him at any time.</p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button variant="primary" disabled={busy} onClick={() => say("once")}>Just this step</Button>
+          <Button disabled={busy} onClick={() => say("chat")}>Allow for this task</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => say("no")}>Don't allow</Button>
+        </div>
+      </section>
+    );
   return (
     <section ref={ref} role="group" aria-label={`Allow ${s.extension}: ${s.title}?`} className="pop my-3 rounded-xl bg-panel px-5 py-4">
       <p className="text-lg font-semibold tracking-tight">Allow {s.extension}: {s.title}?</p>
